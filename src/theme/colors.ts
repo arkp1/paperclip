@@ -151,15 +151,15 @@ export const brandColors = {
  * colours, and each pair is chosen so the label stays readable on the tint.
  */
 export const folderColors = {
-  lavender: { background: "#D9CFF2", foreground: "#3B2F63" },
-  mint: { background: "#C9DFD0", foreground: "#244A36" },
-  sage: { background: "#8FAF9B", foreground: "#1E3629" },
-  peach: { background: "#F4C9B5", foreground: "#57352D" },
-  coral: { background: "#D98372", foreground: "#3F1912" },
-  butter: { background: "#F1DDAE", foreground: "#57430F" },
-  sky: { background: "#C7DDE9", foreground: "#23414F" },
-  blue: { background: "#6A91A7", foreground: "#102B38" },
-  lilac: { background: "#B9A8E2", foreground: "#2F2252" },
+  lavender: { background: "#E4DCF3", foreground: "#4A3E6B" },
+  mint: { background: "#D8E8DD", foreground: "#2F4D3A" },
+  sage: { background: "#C9D8CF", foreground: "#32493B" },
+  peach: { background: "#F3DCD2", foreground: "#5C4038" },
+  coral: { background: "#EAC5BD", foreground: "#5A2E26" },
+  butter: { background: "#F4E7C7", foreground: "#5C4A20" },
+  sky: { background: "#D8E8F0", foreground: "#2D4B5A" },
+  blue: { background: "#C6D8E2", foreground: "#27424F" },
+  lilac: { background: "#DDD4F0", foreground: "#453763" },
 } as const;
 
 export type FolderColorKey = keyof typeof folderColors;
