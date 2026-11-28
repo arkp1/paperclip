@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Children, useEffect, useRef, useState, type ReactNode } from "react";
 import {
   BackHandler,
   Pressable,
@@ -20,7 +20,7 @@ import Animated, {
 import { useReducedMotion } from "@/shared/hooks/useReducedMotion";
 import type { MenuAnchor } from "@/shared/ui/MenuAnchor";
 import { styles } from "@/styles/shared/ui/OverflowMenu.styles";
-import { motion, useTheme } from "@/theme";
+import { motion, spacing, useTheme } from "@/theme";
 
 type OverflowMenuProps = {
   visible: boolean;
@@ -111,17 +111,23 @@ export function OverflowMenu({
     return null;
   }
 
-  const top = Math.max(
-    insets.top + 8,
-    Math.min(anchor.y + 8, height - insets.bottom - 220)
-  );
   const menuWidth = Math.min(MENU_WIDTH, width - 24);
   const anchorX = anchor.x > 0 ? anchor.x : width - 12;
   const right = Math.min(
     Math.max(12, width - anchorX),
     Math.max(12, width - menuWidth - 12)
   );
-  const maxHeight = Math.max(160, height - top - insets.bottom - 16);
+  const bottomLimit = height - insets.bottom - 88;
+  const estimatedHeight = Math.min(
+    360,
+    Children.count(children) * 52 + spacing[2]
+  );
+  const belowTop = anchor.y + 8;
+  const top =
+    belowTop + estimatedHeight <= bottomLimit
+      ? belowTop
+      : Math.max(insets.top + 8, anchor.y - estimatedHeight - 8);
+  const maxHeight = Math.min(360, Math.max(120, bottomLimit - top));
 
   return (
     <View style={styles.root}>
