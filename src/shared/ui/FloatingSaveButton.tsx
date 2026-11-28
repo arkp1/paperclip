@@ -60,8 +60,7 @@ export function FloatingSaveButton({
   const buttonStyle = useAnimatedStyle(() => ({
     opacity: presence.value,
     transform: [
-      { translateX: (1 - presence.value) * -26 },
-      { translateY: (1 - presence.value) * 16 },
+      { translateX: (1 - presence.value) * -48 },
       { scale: 0.86 + presence.value * 0.14 },
     ],
   }));
