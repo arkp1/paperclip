@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { BackHandler, Easing, View } from "react-native";
 
 import { SaveLinkSheet } from "@/features/save-link/components/SaveLinkSheet";
+import { requestCreateFolder } from "@/features/folders/createFolderEvents";
 import { useReducedMotion } from "@/shared/hooks/useReducedMotion";
 import { FloatingBottomNavigation } from "@/shared/ui/FloatingBottomNavigation";
 import { FloatingSaveButton } from "@/shared/ui/FloatingSaveButton";
@@ -15,6 +16,12 @@ export default function MainLayout() {
   const router = useRouter();
   const pathname = usePathname();
   const [saveVisible, setSaveVisible] = useState(false);
+  const fabMode =
+    pathname === "/settings"
+      ? "hidden"
+      : pathname === "/folders"
+        ? "create"
+        : "save";
 
   useEffect(() => {
     const subscription = BackHandler.addEventListener(
@@ -78,7 +85,16 @@ export default function MainLayout() {
         </Tabs>
       </TabSwipeArea>
 
-      <FloatingSaveButton onPress={() => setSaveVisible(true)} />
+      <FloatingSaveButton
+        mode={fabMode}
+        onPress={() => {
+          if (fabMode === "create") {
+            requestCreateFolder();
+          } else {
+            setSaveVisible(true);
+          }
+        }}
+      />
       <SaveLinkSheet
         visible={saveVisible}
         onClose={() => setSaveVisible(false)}

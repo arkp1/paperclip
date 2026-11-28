@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { FlatList, RefreshControl, View } from "react-native";
 
 import { appAlert as Alert } from "@/shared/ui/appAlert";
@@ -6,6 +6,7 @@ import { appSnackbar } from "@/shared/ui/appSnackbar";
 import { useRouter } from "expo-router";
 
 import { useCollectionCounts } from "@/features/bookmarks/hooks/useCollectionCounts";
+import { subscribeCreateFolder } from "@/features/folders/createFolderEvents";
 import { describeFolderError } from "@/features/folders/errors";
 import { DeleteFolderDialog } from "@/features/folders/components/DeleteFolderDialog";
 import { FolderActionsDialog } from "@/features/folders/components/FolderActionsDialog";
@@ -21,7 +22,6 @@ import { AppText } from "@/shared/ui/AppText";
 import { EmptyState } from "@/shared/ui/EmptyState";
 import { ErrorState } from "@/shared/ui/ErrorState";
 import { useFloatingNavigationInset } from "@/shared/ui/FloatingBottomNavigation";
-import { IconButton } from "@/shared/ui/IconButton";
 import type { MenuAnchor } from "@/shared/ui/MenuAnchor";
 import { LoadingState } from "@/shared/ui/LoadingState";
 import { Screen } from "@/shared/ui/Screen";
@@ -59,6 +59,11 @@ export function FoldersScreen() {
   const [actionsAnchor, setActionsAnchor] = useState<MenuAnchor | null>(null);
   const [renameFolder, setRenameFolder] = useState<Folder | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Folder | null>(null);
+
+  useEffect(
+    () => subscribeCreateFolder(() => setCreateVisible(true)),
+    []
+  );
 
   const handleCreate = async (
     name: string,
@@ -138,25 +143,7 @@ export function FoldersScreen() {
 
   return (
     <Screen>
-      <TopAppBar
-        title="Folders"
-        icon="folder-outline"
-        actions={
-          <>
-            <IconButton
-              icon="magnify"
-              label="Search bookmarks"
-              onPress={() => router.push("/search")}
-            />
-            <IconButton
-              icon="plus"
-              label="Create folder"
-              onPress={() => setCreateVisible(true)}
-              inkColor={theme.colors.primary}
-            />
-          </>
-        }
-      />
+      <TopAppBar title="Folders" icon="folder-outline" />
 
       <FlatList
         data={folders}
