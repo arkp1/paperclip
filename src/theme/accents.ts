@@ -21,72 +21,72 @@ export const accentOptions: {
 const accentPalettes: Record<AccentKey, AccentPalette> = {
   violet: {
     light: {
-      primary: "#6853B8",
+      primary: "#7663A8",
       onPrimary: "#FFFFFF",
-      primaryContainer: "#E9E2FA",
-      onPrimaryContainer: "#49378D",
+      primaryContainer: "#E7E0F5",
+      onPrimaryContainer: "#44356D",
     },
     dark: {
-      primary: "#B9A8E2",
+      primary: "#C9BDE5",
       onPrimary: "#30234F",
-      primaryContainer: "#51466D",
-      onPrimaryContainer: "#F2ECFF",
+      primaryContainer: "#4A4160",
+      onPrimaryContainer: "#EFE9FA",
     },
   },
   coral: {
     light: {
-      primary: "#B23A2E",
+      primary: "#A8574B",
       onPrimary: "#FFFFFF",
-      primaryContainer: "#FFDAD2",
-      onPrimaryContainer: "#410B00",
+      primaryContainer: "#F9DDD7",
+      onPrimaryContainer: "#4A1710",
     },
     dark: {
-      primary: "#FFB4A6",
-      onPrimary: "#690005",
-      primaryContainer: "#8A1F12",
-      onPrimaryContainer: "#FFDAD2",
+      primary: "#E6B4AA",
+      onPrimary: "#4A211B",
+      primaryContainer: "#5E3A34",
+      onPrimaryContainer: "#F7DED8",
     },
   },
   moss: {
     light: {
-      primary: "#3F6B4A",
+      primary: "#55745E",
       onPrimary: "#FFFFFF",
-      primaryContainer: "#C9EBCF",
-      onPrimaryContainer: "#0B2A14",
+      primaryContainer: "#D6E9D9",
+      onPrimaryContainer: "#1B3322",
     },
     dark: {
-      primary: "#A9D5B5",
+      primary: "#B5CEBC",
       onPrimary: "#14351F",
-      primaryContainer: "#2A5137",
-      onPrimaryContainer: "#C9EBCF",
+      primaryContainer: "#35503E",
+      onPrimaryContainer: "#DCEFE1",
     },
   },
   ocean: {
     light: {
-      primary: "#24617A",
+      primary: "#4E7180",
       onPrimary: "#FFFFFF",
-      primaryContainer: "#C7E8F5",
-      onPrimaryContainer: "#003544",
+      primaryContainer: "#D5E8EE",
+      onPrimaryContainer: "#18343D",
     },
     dark: {
-      primary: "#8DD0E8",
-      onPrimary: "#003544",
-      primaryContainer: "#0B4A60",
-      onPrimaryContainer: "#C7E8F5",
+      primary: "#A9C7D2",
+      onPrimary: "#17343D",
+      primaryContainer: "#2E4B55",
+      onPrimaryContainer: "#DCEEF4",
     },
   },
   amber: {
     light: {
-      primary: "#7A5900",
+      primary: "#7F6934",
       onPrimary: "#FFFFFF",
-      primaryContainer: "#FFE08A",
-      onPrimaryContainer: "#261A00",
+      primaryContainer: "#F2E5BE",
+      onPrimaryContainer: "#33280B",
     },
     dark: {
-      primary: "#F1C66D",
-      onPrimary: "#402D00",
-      primaryContainer: "#5C4300",
-      onPrimaryContainer: "#FFE08A",
+      primary: "#DCC795",
+      onPrimary: "#3B2F0C",
+      primaryContainer: "#55482E",
+      onPrimaryContainer: "#F5E8C3",
     },
   },
 };
@@ -104,5 +104,9 @@ export function applyAccent(
 }
 
 export function accentSwatch(accent: AccentKey): string {
-  return accentPalettes[accent].light.primary ?? "#6853B8";
+  return (
+    accentPalettes[accent].light.primaryContainer ??
+    accentPalettes[accent].light.primary ??
+    "#E7E0F5"
+  );
 }
