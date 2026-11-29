@@ -11,6 +11,11 @@ export const styles = StyleSheet.create({
   header: {
     gap: spacing[6],
   },
+  fixedHeader: {
+    flex: 1,
+    justifyContent: "center",
+    paddingHorizontal: spacing[6],
+  },
   wordmark: {
     fontWeight: "700",
     letterSpacing: -0.4,

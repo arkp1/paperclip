@@ -15,6 +15,8 @@ import {
   View,
 } from "react-native";
 import { Image } from "expo-image";
+import { BlurTargetView } from "expo-blur";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   LegacyScrollView,
 } from "react-native-gesture-handler";
@@ -46,6 +48,10 @@ import { useTabSwipeCarouselControl } from "@/shared/ui/TabSwipeArea";
 import { LoadingState } from "@/shared/ui/LoadingState";
 import { ScalePressable } from "@/shared/ui/ScalePressable";
 import { Screen } from "@/shared/ui/Screen";
+import {
+  FrostedHeader,
+  FROSTED_HEADER_HEIGHT,
+} from "@/shared/ui/FrostedHeader";
 import { MaterialCommunityIcons } from "@/shared/ui/icons";
 import { styles } from "@/styles/features/home/HomeScreen.styles";
 import { spacing, useTheme } from "@/theme";
@@ -57,7 +63,9 @@ export function HomeScreen() {
   const { theme } = useTheme();
   const router = useRouter();
   const { width } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
   const bottomInset = useFloatingNavigationInset();
+  const blurTarget = useRef<ComponentRef<typeof BlurTargetView> | null>(null);
   const setCarouselActive = useTabSwipeCarouselControl();
   const reduceMotion = useReducedMotion();
   const overviewWidth = Math.max(240, width - spacing[6] * 2);
@@ -238,10 +246,28 @@ export function HomeScreen() {
   }, [refreshBookmarks, refreshFolders]);
 
   return (
-    <Screen>
+    <Screen topInset={false}>
+      <FrostedHeader blurTarget={blurTarget}>
+        <View style={styles.fixedHeader}>
+          <AppText
+            variant="titleLarge"
+            style={styles.wordmark}
+            accessibilityRole="header"
+          >
+            paperclip
+          </AppText>
+        </View>
+      </FrostedHeader>
+      <BlurTargetView ref={blurTarget} style={{ flex: 1 }}>
       <ScrollView
         scrollEventThrottle={16}
-        contentContainerStyle={[styles.content, { paddingBottom: bottomInset }]}
+        contentContainerStyle={[
+          styles.content,
+          {
+            paddingTop: insets.top + FROSTED_HEADER_HEIGHT + spacing[4],
+            paddingBottom: bottomInset,
+          },
+        ]}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
@@ -254,14 +280,6 @@ export function HomeScreen() {
         }
       >
         <View style={styles.header}>
-          <AppText
-            variant="titleLarge"
-            style={styles.wordmark}
-            accessibilityRole="header"
-          >
-            paperclip
-          </AppText>
-
           <View style={styles.hero}>
             <AppText variant="eyebrow" color={theme.colors.primary}>
               Your own little corner
@@ -489,6 +507,7 @@ export function HomeScreen() {
           </View>
         )}
       </ScrollView>
+      </BlurTargetView>
 
       <BookmarkActionsDialog
         bookmark={selectedBookmark}

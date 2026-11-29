@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ComponentRef } from "react";
 import { FlatList, RefreshControl, View } from "react-native";
+import { BlurTargetView } from "expo-blur";
 
 import { appAlert as Alert } from "@/shared/ui/appAlert";
 import { appSnackbar } from "@/shared/ui/appSnackbar";
 import { useRouter } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useCollectionCounts } from "@/features/bookmarks/hooks/useCollectionCounts";
 import { subscribeCreateFolder } from "@/features/folders/createFolderEvents";
@@ -22,18 +24,24 @@ import { AppText } from "@/shared/ui/AppText";
 import { EmptyState } from "@/shared/ui/EmptyState";
 import { ErrorState } from "@/shared/ui/ErrorState";
 import { useFloatingNavigationInset } from "@/shared/ui/FloatingBottomNavigation";
+import {
+  FrostedHeader,
+  FROSTED_HEADER_HEIGHT,
+} from "@/shared/ui/FrostedHeader";
 import type { MenuAnchor } from "@/shared/ui/MenuAnchor";
 import { LoadingState } from "@/shared/ui/LoadingState";
 import { Screen } from "@/shared/ui/Screen";
 import { TopAppBar } from "@/shared/ui/TopAppBar";
 import { haptics } from "@/shared/utils/haptics";
 import { styles } from "@/styles/features/folders/FoldersScreen.styles";
-import { useTheme } from "@/theme";
+import { spacing, useTheme } from "@/theme";
 
 export function FoldersScreen() {
   const { theme } = useTheme();
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const bottomInset = useFloatingNavigationInset();
+  const blurTarget = useRef<ComponentRef<typeof BlurTargetView> | null>(null);
 
   const {
     folders,
@@ -142,9 +150,12 @@ export function FoldersScreen() {
   );
 
   return (
-    <Screen>
-      <TopAppBar title="Folders" icon="folder-outline" />
+    <Screen topInset={false}>
+      <FrostedHeader blurTarget={blurTarget}>
+        <TopAppBar title="Folders" icon="folder-outline" />
+      </FrostedHeader>
 
+      <BlurTargetView ref={blurTarget} style={{ flex: 1 }}>
       <FlatList
         data={folders}
         scrollEventThrottle={16}
@@ -154,7 +165,13 @@ export function FoldersScreen() {
         windowSize={7}
         updateCellsBatchingPeriod={50}
         removeClippedSubviews
-        contentContainerStyle={[styles.listContent, { paddingBottom: bottomInset }]}
+        contentContainerStyle={[
+          styles.listContent,
+          {
+            paddingTop: insets.top + FROSTED_HEADER_HEIGHT + spacing[2],
+            paddingBottom: bottomInset,
+          },
+        ]}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
@@ -244,6 +261,7 @@ export function FoldersScreen() {
           />
         )}
       />
+      </BlurTargetView>
 
       <FolderNameDialog
         visible={createVisible}

@@ -2,13 +2,19 @@ import { Switch } from "@expo/ui/jetpack-compose";
 import { semantics } from "@expo/ui/jetpack-compose/modifiers";
 import Constants from "expo-constants";
 import { useRouter } from "expo-router";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type ComponentRef } from "react";
 import { ScrollView, View } from "react-native";
+import { BlurTargetView } from "expo-blur";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { appAlert as Alert } from "@/shared/ui/appAlert";
 
 import { AppText } from "@/shared/ui/AppText";
 import { Button } from "@/shared/ui/Button";
+import {
+  FrostedHeader,
+  FROSTED_HEADER_HEIGHT,
+} from "@/shared/ui/FrostedHeader";
 import { useFloatingNavigationInset } from "@/shared/ui/FloatingBottomNavigation";
 import { MaterialCommunityIcons, type IconName } from "@/shared/ui/icons";
 import { MaterialHost } from "@/shared/ui/MaterialHost";
@@ -17,7 +23,7 @@ import { Screen } from "@/shared/ui/Screen";
 import { SegmentedControl } from "@/shared/ui/SegmentedControl";
 import { TopAppBar } from "@/shared/ui/TopAppBar";
 import { styles } from "@/styles/features/settings/SettingsScreen.styles";
-import { accentOptions, accentSwatch, useTheme } from "@/theme";
+import { accentOptions, accentSwatch, spacing, useTheme } from "@/theme";
 import type { ThemeMode } from "@/theme/ThemeProvider";
 import { resetPrivateVault } from "@/core/database/privateVault";
 import { resetLegacyPrivateDataInPublicDatabase } from "@/core/database/vaultTransfers";
@@ -54,7 +60,9 @@ export function SettingsScreen() {
     setFolderTonal,
   } = useTheme();
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const bottomInset = useFloatingNavigationInset();
+  const blurTarget = useRef<ComponentRef<typeof BlurTargetView> | null>(null);
   const version = Constants.expoConfig?.version ?? "1.0.0";
   const [openLinks, setOpenLinks] = useState<"reader" | "browser">("reader");
 
@@ -67,17 +75,26 @@ export function SettingsScreen() {
   }, []);
 
   return (
-    <Screen>
-      <TopAppBar title="Settings" icon="cog-outline" />
+    <Screen topInset={false}>
+      <FrostedHeader blurTarget={blurTarget}>
+        <TopAppBar title="Settings" icon="cog-outline" />
+      </FrostedHeader>
 
-      <View style={styles.subtitle}>
-        <AppText variant="bodyMedium" color={theme.colors.onSurfaceVariant}>
-          Make Paperclip feel like yours.
-        </AppText>
-      </View>
+      <BlurTargetView ref={blurTarget} style={{ flex: 1 }}>
       <ScrollView
-        contentContainerStyle={[styles.content, { paddingBottom: bottomInset }]}
+        contentContainerStyle={[
+          styles.content,
+          {
+            paddingTop: insets.top + FROSTED_HEADER_HEIGHT + spacing[2],
+            paddingBottom: bottomInset,
+          },
+        ]}
       >
+        <View style={{ paddingBottom: spacing[2] }}>
+          <AppText variant="bodyMedium" color={theme.colors.onSurfaceVariant}>
+            Make Paperclip feel like yours.
+          </AppText>
+        </View>
         <View style={styles.section}>
           <AppText variant="eyebrow" color={theme.colors.primary}>
             Appearance
@@ -350,6 +367,7 @@ export function SettingsScreen() {
           </View>
         </View>
       </ScrollView>
+      </BlurTargetView>
     </Screen>
   );
 }
