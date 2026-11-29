@@ -21,7 +21,7 @@ import {
   View,
 } from "react-native";
 import { Image } from "expo-image";
-import { useFonts } from "expo-font";
+import { isLoaded } from "expo-font";
 import Animated, { FadeInDown, FadeOutUp } from "react-native-reanimated";
 import { useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
@@ -95,10 +95,6 @@ type ReaderScreenProps = {
  */
 export function ReaderScreen({ bookmarkId }: ReaderScreenProps) {
   const router = useRouter();
-  const [readerFontsLoaded] = useFonts({
-    "NotoSerif-Regular": require("../../../../assets/fonts/NotoSerif-Variable.ttf"),
-    "JetBrainsMono-Regular": require("../../../../assets/fonts/JetBrainsMono-Variable.ttf"),
-  });
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const reduceMotion = useReducedMotion();
@@ -195,9 +191,14 @@ export function ReaderScreen({ bookmarkId }: ReaderScreenProps) {
   const { play: playAudio, clear: clearAudio } = useReaderAudio();
   const fallbackHandledRef = useRef(false);
   const palette = readerPalette(preferences.background);
-  const fontFamily = readerFontsLoaded
-    ? readerFontFamily(preferences.font)
-    : "GoogleSansFlex-Regular";
+  const requestedFontFamily = readerFontFamily(preferences.font);
+  const fontFamily = isLoaded(requestedFontFamily)
+    ? requestedFontFamily
+    : preferences.font === "serif"
+      ? Platform.select({ android: "serif", default: "serif" })
+      : preferences.font === "mono"
+        ? Platform.select({ android: "monospace", default: "monospace" })
+        : requestedFontFamily;
   const lineHeightMultiplier = readerLineHeightMultiplier(
     preferences.font,
     preferences.lineHeight
