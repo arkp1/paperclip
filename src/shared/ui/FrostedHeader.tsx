@@ -11,7 +11,6 @@ import Animated, {
 } from "react-native-reanimated";
 
 import { useReducedMotion } from "@/shared/hooks/useReducedMotion";
-import { useTheme } from "@/theme";
 
 export const FROSTED_HEADER_HEIGHT = 64;
 
@@ -24,10 +23,8 @@ export function FrostedHeader({
   blurTarget?: RefObject<ComponentRef<typeof BlurTargetView> | null>;
   scrolled?: boolean;
 }) {
-  const { theme } = useTheme();
   const insets = useSafeAreaInsets();
   const reduceMotion = useReducedMotion();
-  const dark = theme.scheme === "dark";
   const presence = useSharedValue(scrolled ? 1 : 0);
 
   useEffect(() => {
@@ -56,30 +53,12 @@ export function FrostedHeader({
         <BlurView
           blurTarget={blurTarget}
           blurMethod="dimezisBlurViewSdk31Plus"
-          tint={dark ? "dark" : "light"}
+          tint="default"
           intensity={80}
           style={StyleSheet.absoluteFill}
         />
-        <View
-          style={[
-            StyleSheet.absoluteFill,
-            {
-              backgroundColor: dark
-                ? "rgba(37, 35, 49, 0.38)"
-                : "rgba(247, 244, 238, 0.34)",
-            },
-          ]}
-        />
       </Animated.View>
       <View style={{ paddingTop: insets.top, flex: 1 }}>{children}</View>
-      <Animated.View
-        pointerEvents="none"
-        style={[
-          styles.edge,
-          { backgroundColor: theme.colors.outlineVariant },
-          surfaceStyle,
-        ]}
-      />
     </View>
   );
 }
@@ -92,13 +71,5 @@ const styles = StyleSheet.create({
     right: 0,
     zIndex: 30,
     overflow: "hidden",
-  },
-  edge: {
-    position: "absolute",
-    left: 0,
-    right: 0,
-    bottom: 0,
-    height: StyleSheet.hairlineWidth,
-    opacity: 0.55,
   },
 });
