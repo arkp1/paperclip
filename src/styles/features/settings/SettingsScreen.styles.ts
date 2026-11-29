@@ -31,6 +31,7 @@ export const styles = StyleSheet.create({
   accentRow: {
     flexDirection: "row",
     alignItems: "center",
+    flexWrap: "wrap",
     gap: spacing[3],
   },
   swatch: {

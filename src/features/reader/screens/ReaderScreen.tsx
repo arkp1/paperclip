@@ -49,6 +49,7 @@ import {
   useReaderPreferences,
 } from "@/features/reader/hooks/useReaderPreferences";
 import type { ArticleBlock } from "@/features/reader/services/articleService";
+import { resolvePreviewImageUri } from "@/core/files/previewFileStore";
 import {
   annotationTints,
   blockAnnotationKey,
@@ -1519,6 +1520,14 @@ function ArticleImageBlock({
   onOpen: (image: { src: string; alt: string }) => void;
 }) {
   const [hidden, setHidden] = useState(false);
+  const localSource = block.localSrc
+    ? resolvePreviewImageUri(block.localSrc)
+    : null;
+  const [source, setSource] = useState(localSource ?? block.src);
+
+  useEffect(() => {
+    setSource(localSource ?? block.src);
+  }, [block.src, localSource]);
 
   if (hidden) {
     return null;
@@ -1526,13 +1535,13 @@ function ArticleImageBlock({
 
   return (
     <Pressable
-      onPress={() => onOpen({ src: block.src, alt: block.alt })}
+      onPress={() => onOpen({ src: source, alt: block.alt })}
       accessibilityRole="imagebutton"
       accessibilityLabel={block.alt || "View article image"}
     >
       <View style={styles.imageBlock}>
         <Image
-          source={{ uri: block.src }}
+          source={{ uri: source }}
           style={[styles.image, paginated && styles.pageImage]}
           contentFit="cover"
           cachePolicy="memory"
@@ -1543,7 +1552,13 @@ function ArticleImageBlock({
               setHidden(true);
             }
           }}
-          onError={() => setHidden(true)}
+          onError={() => {
+            if (source !== block.src) {
+              setSource(block.src);
+            } else {
+              setHidden(true);
+            }
+          }}
         />
         {block.alt && block.alt !== "Article image" ? (
           <Text

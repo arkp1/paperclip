@@ -16,12 +16,12 @@ type MaterialHostProps = {
  * theme instead of the device wallpaper.
  */
 export function MaterialHost({ children, style, matchContents }: MaterialHostProps) {
-  const { theme, dynamic } = useTheme();
+  const { theme } = useTheme();
 
   return (
     <Host
       colorScheme={theme.scheme}
-      {...(dynamic ? {} : { seedColor: theme.colors.primary })}
+      seedColor={theme.colors.primary}
       style={style}
       matchContents={matchContents}
     >

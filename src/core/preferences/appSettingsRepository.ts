@@ -3,7 +3,6 @@ import { getDatabase } from "@/core/database/database";
 export type AppSettingKey =
   | "theme_mode"
   | "theme_amoled"
-  | "theme_dynamic"
   | "folder_tonal_cards"
   | "accent_color"
   | "bookmark_view"

@@ -1,6 +1,12 @@
 import type { ColorScheme } from "./colors";
 
-export type AccentKey = "violet" | "coral" | "moss" | "ocean" | "amber";
+export type AccentKey =
+  | "violet"
+  | "coral"
+  | "moss"
+  | "ocean"
+  | "amber"
+  | "black";
 
 type AccentPalette = {
   light: Partial<ColorScheme>;
@@ -16,6 +22,7 @@ export const accentOptions: {
   { key: "moss", label: "Moss" },
   { key: "ocean", label: "Ocean" },
   { key: "amber", label: "Amber" },
+  { key: "black", label: "Black" },
 ];
 
 const accentPalettes: Record<AccentKey, AccentPalette> = {
@@ -87,6 +94,20 @@ const accentPalettes: Record<AccentKey, AccentPalette> = {
       onPrimary: "#3B2F0C",
       primaryContainer: "#55482E",
       onPrimaryContainer: "#F5E8C3",
+    },
+  },
+  black: {
+    light: {
+      primary: "#2E2A31",
+      onPrimary: "#FFFFFF",
+      primaryContainer: "#E9E6EA",
+      onPrimaryContainer: "#1E1B22",
+    },
+    dark: {
+      primary: "#D8D2DE",
+      onPrimary: "#201D24",
+      primaryContainer: "#47424C",
+      onPrimaryContainer: "#F2EEF4",
     },
   },
 };

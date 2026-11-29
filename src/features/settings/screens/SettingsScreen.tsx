@@ -3,7 +3,7 @@ import { semantics } from "@expo/ui/jetpack-compose/modifiers";
 import Constants from "expo-constants";
 import { useRouter } from "expo-router";
 import { useEffect, useState } from "react";
-import { Platform, ScrollView, View } from "react-native";
+import { ScrollView, View } from "react-native";
 
 import { appAlert as Alert } from "@/shared/ui/appAlert";
 
@@ -50,8 +50,6 @@ export function SettingsScreen() {
     setAccent,
     amoled,
     setAmoled,
-    dynamic,
-    setDynamic,
     folderTonal,
     setFolderTonal,
   } = useTheme();
@@ -186,37 +184,6 @@ export function SettingsScreen() {
                 />
               </MaterialHost>
             </View>
-
-            {Platform.OS === "android" && Number(Platform.Version) >= 31 ? (
-              <View
-                style={[
-                  styles.row,
-                  {
-                    borderTopWidth: 1,
-                    borderTopColor: theme.colors.outlineVariant,
-                  },
-                ]}
-              >
-                <View style={styles.rowCopy}>
-                  <AppText variant="bodyLarge">Dynamic colour</AppText>
-                  <AppText
-                    variant="bodySmall"
-                    color={theme.colors.onSurfaceVariant}
-                  >
-                    Match native controls to your wallpaper.
-                  </AppText>
-                </View>
-                <MaterialHost matchContents>
-                  <Switch
-                    value={dynamic}
-                    onCheckedChange={setDynamic}
-                    modifiers={[
-                      semantics({ contentDescription: "Dynamic colour" }),
-                    ]}
-                  />
-                </MaterialHost>
-              </View>
-            ) : null}
           </View>
 
           <View

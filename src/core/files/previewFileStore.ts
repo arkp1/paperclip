@@ -217,6 +217,56 @@ export async function cachePreviewImage(
   return writePreviewImageBytes(bookmarkId, downloaded);
 }
 
+const ARTICLE_IMAGE_EXTENSIONS = ["jpg", "png", "webp", "gif", "avif", "img"];
+const articleImagePromises = new Map<string, Promise<string | null>>();
+
+function articleImageHash(value: string): string {
+  let hash = 2166136261;
+  for (let index = 0; index < value.length; index += 1) {
+    hash ^= value.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0).toString(36);
+}
+
+/**
+ * Downloads an article image once and stores it under a deterministic name so
+ * duplicate references across articles reuse the same persistent file.
+ */
+export async function cacheArticleImage(
+  imageUrl: string
+): Promise<string | null> {
+  const inFlight = articleImagePromises.get(imageUrl);
+  if (inFlight) {
+    return inFlight;
+  }
+  const operation = (async () => {
+    if (!isSafeRemoteHttpUrl(imageUrl)) {
+      return null;
+    }
+    const prefix = `article-${articleImageHash(imageUrl)}`;
+    const directory = getPreviewDirectory();
+    for (const extension of ARTICLE_IMAGE_EXTENSIONS) {
+      const existing = new File(directory, `${prefix}.${extension}`);
+      if (existing.exists) {
+        return `${PREVIEW_DIRECTORY_PATH}/${prefix}.${extension}`;
+      }
+    }
+    const downloaded = await downloadPreviewImage(imageUrl);
+    const filename = `${prefix}.${downloaded.extension}`;
+    const file = new File(directory, filename);
+    file.create({ intermediates: true });
+    await file.write(new Uint8Array(downloaded.bytes));
+    return `${PREVIEW_DIRECTORY_PATH}/${filename}`;
+  })()
+    .catch(() => null)
+    .finally(() => {
+      articleImagePromises.delete(imageUrl);
+    });
+  articleImagePromises.set(imageUrl, operation);
+  return operation;
+}
+
 export function tryDeletePreviewImage(relativePath: string | null): boolean {
   if (!relativePath) {
     return true;

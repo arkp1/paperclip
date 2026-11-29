@@ -10,6 +10,11 @@ import { isReadableArticleUrl } from "@/features/reader/utils/isReadableArticleU
 import { isSafeRemoteHttpUrl } from "@/shared/utils/safeRemoteUrl";
 import { fetchSafeRemote } from "@/shared/utils/safeFetch";
 import { readBoundedText } from "@/shared/utils/boundedResponse";
+import {
+  cacheArticleImage,
+  resolvePreviewImageUri,
+} from "@/core/files/previewFileStore";
+import { runWithConcurrency } from "@/shared/utils/runWithConcurrency";
 
 export type ArticleBlock =
   | {
@@ -21,6 +26,7 @@ export type ArticleBlock =
       type: "image";
       src: string;
       alt: string;
+      localSrc?: string;
       sourceKey?: string;
     };
 
@@ -32,6 +38,7 @@ export type CachedArticle = {
 
 const CACHE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 const ARTICLE_CACHE_VERSION = 2;
+const MAX_ARTICLE_IMAGES = 20;
 const MAX_HTML_CHARACTERS = 1_500_000;
 const MAX_HTML_BYTES = 3_000_000;
 const REQUEST_TIMEOUT_MS = 10_000;
@@ -53,10 +60,12 @@ export async function loadArticle(
   if (!force) {
     const cached = await getCachedArticle(bookmarkId);
     if (cached) {
+      void hydrateCachedArticleImages(bookmarkId, cached);
       return cached;
     }
   }
 
+  const privacy = await getBookmarkPrivacy(bookmarkId);
   let fetched: CachedArticle;
   try {
     fetched = await fetchArticle(bookmark.originalUrl);
@@ -69,6 +78,7 @@ export async function loadArticle(
   }
 
   await saveArticle(bookmarkId, fetched);
+  void cacheArticleImagesForBookmark(bookmarkId, fetched, privacy);
   return fetched;
 }
 
@@ -372,6 +382,63 @@ function safeCodePoint(code: number): string {
   } catch {
     return "\uFFFD";
   }
+}
+
+async function cacheArticleImages(
+  blocks: ArticleBlock[]
+): Promise<ArticleBlock[]> {
+  const images = blocks
+    .filter(
+      (block): block is Extract<ArticleBlock, { type: "image" }> =>
+        block.type === "image" &&
+        (block.localSrc === undefined ||
+          resolvePreviewImageUri(block.localSrc) === null)
+    )
+    .slice(0, MAX_ARTICLE_IMAGES);
+  if (images.length === 0) {
+    return blocks;
+  }
+
+  const localized = new Map<string, string>();
+  await runWithConcurrency(images, 3, async (block) => {
+    const localSrc = await cacheArticleImage(block.src);
+    if (localSrc) {
+      localized.set(block.src, localSrc);
+    }
+  });
+  if (localized.size === 0) {
+    return blocks;
+  }
+  return blocks.map((block) =>
+    block.type === "image"
+      ? { ...block, localSrc: localized.get(block.src) ?? block.localSrc }
+      : block
+  );
+}
+
+async function cacheArticleImagesForBookmark(
+  bookmarkId: string,
+  article: CachedArticle,
+  privacy: Awaited<ReturnType<typeof getBookmarkPrivacy>>
+): Promise<void> {
+  if (privacy !== "public") {
+    return;
+  }
+  const blocks = await cacheArticleImages(article.blocks);
+  if (blocks === article.blocks) {
+    return;
+  }
+  await saveArticle(bookmarkId, { ...article, blocks });
+}
+
+async function hydrateCachedArticleImages(
+  bookmarkId: string,
+  article: CachedArticle
+): Promise<void> {
+  const privacy = await getBookmarkPrivacy(bookmarkId).catch(
+    () => "unavailable" as const
+  );
+  await cacheArticleImagesForBookmark(bookmarkId, article, privacy);
 }
 
 function isArticleBlock(value: unknown): value is ArticleBlock {

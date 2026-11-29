@@ -19,7 +19,6 @@ export type ThemeMode = "system" | "light" | "dark";
 
 const THEME_MODE_SETTING_KEY = "theme_mode";
 const AMOLED_SETTING_KEY = "theme_amoled";
-const DYNAMIC_SETTING_KEY = "theme_dynamic";
 const FOLDER_TONAL_SETTING_KEY = "folder_tonal_cards";
 const ACCENT_SETTING_KEY = "accent_color";
 
@@ -29,12 +28,10 @@ type ThemeContextValue = {
   mode: ThemeMode;
   accent: AccentKey;
   amoled: boolean;
-  dynamic: boolean;
   folderTonal: boolean;
   setMode: (mode: ThemeMode) => void;
   setAccent: (accent: AccentKey) => void;
   setAmoled: (enabled: boolean) => void;
-  setDynamic: (enabled: boolean) => void;
   setFolderTonal: (enabled: boolean) => void;
 };
 
@@ -56,7 +53,6 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   const [mode, setModeState] = useState<ThemeMode>("system");
   const [accent, setAccentState] = useState<AccentKey>("violet");
   const [amoled, setAmoledState] = useState(false);
-  const [dynamic, setDynamicState] = useState(false);
   const [folderTonal, setFolderTonalState] = useState(false);
   const folderTonalEdited = useRef(false);
 
@@ -66,7 +62,6 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     void Promise.all([
       getSetting(THEME_MODE_SETTING_KEY),
       getSetting(AMOLED_SETTING_KEY),
-      getSetting(DYNAMIC_SETTING_KEY),
       getSetting(FOLDER_TONAL_SETTING_KEY),
       getSetting(ACCENT_SETTING_KEY),
     ])
@@ -74,7 +69,6 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
         ([
           storedMode,
           storedAmoled,
-          storedDynamic,
           storedFolderTonal,
           storedAccent,
         ]) => {
@@ -86,9 +80,6 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
           }
           if (storedAmoled === "true") {
             setAmoledState(true);
-          }
-          if (storedDynamic === "true") {
-            setDynamicState(true);
           }
           if (!folderTonalEdited.current && storedFolderTonal === "true") {
             setFolderTonalState(true);
@@ -133,13 +124,6 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
-  const setDynamic = useCallback((enabled: boolean) => {
-    setDynamicState(enabled);
-    void setSetting(DYNAMIC_SETTING_KEY, enabled ? "true" : "false").catch(() => {
-      console.warn("Could not persist the dynamic colour preference.");
-    });
-  }, []);
-
   const setFolderTonal = useCallback((enabled: boolean) => {
     folderTonalEdited.current = true;
     setFolderTonalState(enabled);
@@ -167,24 +151,20 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       mode,
       accent,
       amoled,
-      dynamic,
       folderTonal,
       setMode,
       setAccent,
       setAmoled,
-      setDynamic,
       setFolderTonal,
     }),
     [
       accent,
       amoled,
-      dynamic,
       folderTonal,
       isDark,
       mode,
       setAccent,
       setAmoled,
-      setDynamic,
       setFolderTonal,
       setMode,
       theme,
