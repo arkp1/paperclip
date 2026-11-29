@@ -76,10 +76,6 @@ export function SettingsScreen() {
 
   return (
     <Screen topInset={false}>
-      <FrostedHeader blurTarget={blurTarget}>
-        <TopAppBar title="Settings" icon="cog-outline" />
-      </FrostedHeader>
-
       <BlurTargetView ref={blurTarget} style={{ flex: 1 }}>
       <ScrollView
         contentContainerStyle={[
@@ -368,6 +364,10 @@ export function SettingsScreen() {
         </View>
       </ScrollView>
       </BlurTargetView>
+
+      <FrostedHeader blurTarget={blurTarget}>
+        <TopAppBar title="Settings" icon="cog-outline" />
+      </FrostedHeader>
     </Screen>
   );
 }

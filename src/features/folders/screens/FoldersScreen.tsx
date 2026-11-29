@@ -151,10 +151,6 @@ export function FoldersScreen() {
 
   return (
     <Screen topInset={false}>
-      <FrostedHeader blurTarget={blurTarget}>
-        <TopAppBar title="Folders" icon="folder-outline" />
-      </FrostedHeader>
-
       <BlurTargetView ref={blurTarget} style={{ flex: 1 }}>
       <FlatList
         data={folders}
@@ -262,6 +258,10 @@ export function FoldersScreen() {
         )}
       />
       </BlurTargetView>
+
+      <FrostedHeader blurTarget={blurTarget}>
+        <TopAppBar title="Folders" icon="folder-outline" />
+      </FrostedHeader>
 
       <FolderNameDialog
         visible={createVisible}

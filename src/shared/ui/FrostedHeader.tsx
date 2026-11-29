@@ -28,7 +28,7 @@ export function FrostedHeader({
         blurTarget={blurTarget}
         blurMethod="dimezisBlurViewSdk31Plus"
         tint={dark ? "dark" : "light"}
-        intensity={55}
+        intensity={80}
         style={StyleSheet.absoluteFill}
       />
       <View
@@ -37,8 +37,8 @@ export function FrostedHeader({
           StyleSheet.absoluteFill,
           {
             backgroundColor: dark
-              ? "rgba(37, 35, 49, 0.58)"
-              : "rgba(247, 244, 238, 0.58)",
+              ? "rgba(37, 35, 49, 0.38)"
+              : "rgba(247, 244, 238, 0.34)",
           },
         ]}
       />

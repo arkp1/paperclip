@@ -247,17 +247,6 @@ export function HomeScreen() {
 
   return (
     <Screen topInset={false}>
-      <FrostedHeader blurTarget={blurTarget}>
-        <View style={styles.fixedHeader}>
-          <AppText
-            variant="titleLarge"
-            style={styles.wordmark}
-            accessibilityRole="header"
-          >
-            paperclip
-          </AppText>
-        </View>
-      </FrostedHeader>
       <BlurTargetView ref={blurTarget} style={{ flex: 1 }}>
       <ScrollView
         scrollEventThrottle={16}
@@ -508,6 +497,18 @@ export function HomeScreen() {
         )}
       </ScrollView>
       </BlurTargetView>
+
+      <FrostedHeader blurTarget={blurTarget}>
+        <View style={styles.fixedHeader}>
+          <AppText
+            variant="titleLarge"
+            style={styles.wordmark}
+            accessibilityRole="header"
+          >
+            paperclip
+          </AppText>
+        </View>
+      </FrostedHeader>
 
       <BookmarkActionsDialog
         bookmark={selectedBookmark}
