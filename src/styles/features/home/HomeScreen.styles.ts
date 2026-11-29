@@ -11,14 +11,26 @@ export const styles = StyleSheet.create({
   header: {
     gap: spacing[6],
   },
-  fixedHeader: {
-    flex: 1,
-    justifyContent: "center",
-    paddingHorizontal: spacing[6],
-  },
   wordmark: {
     fontWeight: "700",
     letterSpacing: -0.4,
+  },
+  wordmarkRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing[2],
+  },
+  betaBadge: {
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 999,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  betaText: {
+    fontSize: 9,
+    lineHeight: 12,
+    fontWeight: "700",
+    letterSpacing: 0.8,
   },
   hero: {
     gap: spacing[2],

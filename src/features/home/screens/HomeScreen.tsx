@@ -254,13 +254,32 @@ export function HomeScreen() {
         }
       >
         <View style={styles.header}>
-          <AppText
-            variant="titleLarge"
-            style={styles.wordmark}
-            accessibilityRole="header"
-          >
-            paperclip
-          </AppText>
+          <View style={styles.wordmarkRow}>
+            <AppText
+              variant="titleLarge"
+              style={styles.wordmark}
+              accessibilityRole="header"
+            >
+              paperclip
+            </AppText>
+            <View
+              style={[
+                styles.betaBadge,
+                {
+                  backgroundColor: theme.colors.primaryContainer,
+                  borderColor: theme.colors.outlineVariant,
+                },
+              ]}
+            >
+              <AppText
+                variant="bodySmall"
+                color={theme.colors.onPrimaryContainer}
+                style={styles.betaText}
+              >
+                BETA
+              </AppText>
+            </View>
+          </View>
 
           <View style={styles.hero}>
             <AppText variant="eyebrow" color={theme.colors.primary}>
