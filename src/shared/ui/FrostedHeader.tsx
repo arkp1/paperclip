@@ -56,7 +56,8 @@ export function FrostedHeader({
           blurTarget={blurTarget}
           blurMethod="dimezisBlurViewSdk31Plus"
           tint={theme.scheme === "dark" ? "dark" : "extraLight"}
-          intensity={60}
+          intensity={75}
+          blurReductionFactor={3}
           style={StyleSheet.absoluteFill}
         />
         <View
@@ -64,7 +65,7 @@ export function FrostedHeader({
             StyleSheet.absoluteFill,
             {
               backgroundColor: theme.colors.background,
-              opacity: 0.86,
+              opacity: 0.42,
             },
           ]}
         />

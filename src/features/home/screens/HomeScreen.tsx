@@ -249,7 +249,10 @@ export function HomeScreen() {
 
   return (
     <Screen topInset={false}>
-      <BlurTargetView ref={blurTarget} style={{ flex: 1 }}>
+      <BlurTargetView
+        ref={blurTarget}
+        style={{ flex: 1, backgroundColor: theme.colors.background }}
+      >
       <ScrollView
         scrollEventThrottle={16}
         onScroll={(event) => {

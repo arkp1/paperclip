@@ -153,7 +153,10 @@ export function FoldersScreen() {
 
   return (
     <Screen topInset={false}>
-      <BlurTargetView ref={blurTarget} style={{ flex: 1 }}>
+      <BlurTargetView
+        ref={blurTarget}
+        style={{ flex: 1, backgroundColor: theme.colors.background }}
+      >
       <FlatList
         data={folders}
         scrollEventThrottle={16}
