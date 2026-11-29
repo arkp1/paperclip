@@ -25,6 +25,7 @@ export const styles = StyleSheet.create({
     paddingVertical: 2,
     borderRadius: 999,
     borderWidth: StyleSheet.hairlineWidth,
+    marginTop: 3,
   },
   betaText: {
     fontSize: 9,
