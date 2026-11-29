@@ -67,6 +67,8 @@ export function FoldersScreen() {
   const [actionsAnchor, setActionsAnchor] = useState<MenuAnchor | null>(null);
   const [renameFolder, setRenameFolder] = useState<Folder | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Folder | null>(null);
+  const [headerScrolled, setHeaderScrolled] = useState(false);
+  const headerScrolledRef = useRef(false);
 
   useEffect(
     () => subscribeCreateFolder(() => setCreateVisible(true)),
@@ -155,6 +157,13 @@ export function FoldersScreen() {
       <FlatList
         data={folders}
         scrollEventThrottle={16}
+        onScroll={(event) => {
+          const next = event.nativeEvent.contentOffset.y > 8;
+          if (next !== headerScrolledRef.current) {
+            headerScrolledRef.current = next;
+            setHeaderScrolled(next);
+          }
+        }}
         keyExtractor={(folder) => folder.id}
         initialNumToRender={8}
         maxToRenderPerBatch={8}
@@ -259,7 +268,7 @@ export function FoldersScreen() {
       />
       </BlurTargetView>
 
-      <FrostedHeader blurTarget={blurTarget}>
+      <FrostedHeader blurTarget={blurTarget} scrolled={headerScrolled}>
         <TopAppBar title="Folders" icon="folder-outline" />
       </FrostedHeader>
 

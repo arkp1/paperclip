@@ -65,6 +65,8 @@ export function SettingsScreen() {
   const blurTarget = useRef<ComponentRef<typeof BlurTargetView> | null>(null);
   const version = Constants.expoConfig?.version ?? "1.0.0";
   const [openLinks, setOpenLinks] = useState<"reader" | "browser">("reader");
+  const [headerScrolled, setHeaderScrolled] = useState(false);
+  const headerScrolledRef = useRef(false);
 
   useEffect(() => {
     void getSetting("reader_open_links")
@@ -78,6 +80,14 @@ export function SettingsScreen() {
     <Screen topInset={false}>
       <BlurTargetView ref={blurTarget} style={{ flex: 1 }}>
       <ScrollView
+        scrollEventThrottle={16}
+        onScroll={(event) => {
+          const next = event.nativeEvent.contentOffset.y > 8;
+          if (next !== headerScrolledRef.current) {
+            headerScrolledRef.current = next;
+            setHeaderScrolled(next);
+          }
+        }}
         contentContainerStyle={[
           styles.content,
           {
@@ -365,7 +375,7 @@ export function SettingsScreen() {
       </ScrollView>
       </BlurTargetView>
 
-      <FrostedHeader blurTarget={blurTarget}>
+      <FrostedHeader blurTarget={blurTarget} scrolled={headerScrolled}>
         <TopAppBar title="Settings" icon="cog-outline" />
       </FrostedHeader>
     </Screen>

@@ -204,6 +204,8 @@ export function HomeScreen() {
   const [selectedBookmark, setSelectedBookmark] = useState<
     Bookmark | BookmarkView | null
   >(null);
+  const [headerScrolled, setHeaderScrolled] = useState(false);
+  const headerScrolledRef = useRef(false);
 
   useEffect(() => {
     const maxIndex = Math.max(0, overviewBookmarks.length - 1);
@@ -250,6 +252,13 @@ export function HomeScreen() {
       <BlurTargetView ref={blurTarget} style={{ flex: 1 }}>
       <ScrollView
         scrollEventThrottle={16}
+        onScroll={(event) => {
+          const next = event.nativeEvent.contentOffset.y > 8;
+          if (next !== headerScrolledRef.current) {
+            headerScrolledRef.current = next;
+            setHeaderScrolled(next);
+          }
+        }}
         contentContainerStyle={[
           styles.content,
           {
@@ -498,7 +507,7 @@ export function HomeScreen() {
       </ScrollView>
       </BlurTargetView>
 
-      <FrostedHeader blurTarget={blurTarget}>
+      <FrostedHeader blurTarget={blurTarget} scrolled={headerScrolled}>
         <View style={styles.fixedHeader}>
           <AppText
             variant="titleLarge"
