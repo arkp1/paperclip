@@ -11,6 +11,7 @@ import Animated, {
 } from "react-native-reanimated";
 
 import { useReducedMotion } from "@/shared/hooks/useReducedMotion";
+import { useTheme } from "@/theme";
 
 export const FROSTED_HEADER_HEIGHT = 64;
 
@@ -25,6 +26,7 @@ export function FrostedHeader({
 }) {
   const insets = useSafeAreaInsets();
   const reduceMotion = useReducedMotion();
+  const { theme } = useTheme();
   const presence = useSharedValue(scrolled ? 1 : 0);
 
   useEffect(() => {
@@ -53,7 +55,7 @@ export function FrostedHeader({
         <BlurView
           blurTarget={blurTarget}
           blurMethod="dimezisBlurViewSdk31Plus"
-          tint="default"
+          tint={theme.scheme === "dark" ? "dark" : "extraLight"}
           intensity={80}
           style={StyleSheet.absoluteFill}
         />
