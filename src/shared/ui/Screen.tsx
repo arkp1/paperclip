@@ -6,25 +6,20 @@ import { useTheme } from "@/theme";
 
 type ScreenProps = PropsWithChildren<{
   style?: StyleProp<ViewStyle>;
-  topInset?: boolean;
 }>;
 
 /**
  * Shared screen background and status-bar inset. Screens own their own
  * scrolling so lists can stay virtualized.
  */
-export function Screen({ children, style, topInset = true }: ScreenProps) {
+export function Screen({ children, style }: ScreenProps) {
   const { theme } = useTheme();
   const insets = useSafeAreaInsets();
 
   return (
     <View
       style={[
-        {
-          flex: 1,
-          backgroundColor: theme.colors.background,
-          paddingTop: topInset ? insets.top : 0,
-        },
+        { flex: 1, backgroundColor: theme.colors.background, paddingTop: insets.top },
         style,
       ]}
     >
