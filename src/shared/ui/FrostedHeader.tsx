@@ -56,8 +56,17 @@ export function FrostedHeader({
           blurTarget={blurTarget}
           blurMethod="dimezisBlurViewSdk31Plus"
           tint={theme.scheme === "dark" ? "dark" : "extraLight"}
-          intensity={80}
+          intensity={60}
           style={StyleSheet.absoluteFill}
+        />
+        <View
+          style={[
+            StyleSheet.absoluteFill,
+            {
+              backgroundColor: theme.colors.background,
+              opacity: 0.86,
+            },
+          ]}
         />
       </Animated.View>
       <View style={{ paddingTop: insets.top, flex: 1 }}>{children}</View>
