@@ -2,8 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import {
   BackHandler,
   Dimensions,
+  Keyboard,
   Pressable,
   StyleSheet,
+  useWindowDimensions,
   View,
 } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
@@ -39,6 +41,8 @@ export function SaveLinkSheet({
   const { theme } = useTheme();
   const insets = useSafeAreaInsets();
   const height = Dimensions.get("screen").height;
+  const { height: windowHeight } = useWindowDimensions();
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
   const reduceMotion = useReducedMotion();
   const expandedHeight = Math.max(320, height - insets.top);
   const collapsedHeight = Math.min(
@@ -53,6 +57,25 @@ export function SaveLinkSheet({
   const sheetHeight = useSharedValue(0);
   const expanded = useSharedValue(0);
   const dragStart = useSharedValue(0);
+
+  useEffect(() => {
+    const show = Keyboard.addListener("keyboardDidShow", (event) => {
+      setKeyboardHeight(event.endCoordinates.height);
+    });
+    const hide = Keyboard.addListener("keyboardDidHide", () => {
+      setKeyboardHeight(0);
+    });
+    return () => {
+      show.remove();
+      hide.remove();
+    };
+  }, []);
+
+  const windowResized = windowHeight < height - 1;
+  const keyboardLift = windowResized ? 0 : keyboardHeight;
+  const availableHeight = windowResized
+    ? windowHeight - insets.top
+    : height - insets.top - keyboardHeight;
 
   const animateTo = (value: number, close = false) => {
     if (reduceMotion) {
@@ -109,7 +132,8 @@ export function SaveLinkSheet({
   }, [mounted, visible]);
 
   const sheetStyle = useAnimatedStyle(() => ({
-    height: sheetHeight.value,
+    height: Math.min(sheetHeight.value, Math.max(320, availableHeight)),
+    bottom: keyboardLift,
   }));
   const backdropStyle = useAnimatedStyle(() => ({
     opacity: Math.min(1, sheetHeight.value / expandedHeight) * 0.52,
