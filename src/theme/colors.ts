@@ -160,6 +160,12 @@ export const folderColors = {
   sky: { background: "#D8E8F0", foreground: "#2D4B5A" },
   blue: { background: "#C6D8E2", foreground: "#27424F" },
   lilac: { background: "#DDD4F0", foreground: "#453763" },
+  rose: { background: "#F2D3DA", foreground: "#5A2933" },
+  apricot: { background: "#F5D8C2", foreground: "#5A351C" },
+  lemon: { background: "#F0E7B5", foreground: "#514913" },
+  teal: { background: "#CFE5DF", foreground: "#214840" },
+  periwinkle: { background: "#D9DFF2", foreground: "#303D64" },
+  plum: { background: "#E6D2E8", foreground: "#4A2A50" },
 } as const;
 
 export type FolderColorKey = keyof typeof folderColors;
