@@ -153,19 +153,14 @@ export const brandColors = {
 export const folderColors = {
   lavender: { background: "#E4DCF3", foreground: "#4A3E6B" },
   mint: { background: "#D8E8DD", foreground: "#2F4D3A" },
-  sage: { background: "#C9D8CF", foreground: "#32493B" },
   peach: { background: "#F3DCD2", foreground: "#5C4038" },
-  coral: { background: "#EAC5BD", foreground: "#5A2E26" },
   butter: { background: "#F4E7C7", foreground: "#5C4A20" },
   sky: { background: "#D8E8F0", foreground: "#2D4B5A" },
-  blue: { background: "#C6D8E2", foreground: "#27424F" },
-  lilac: { background: "#DDD4F0", foreground: "#453763" },
   rose: { background: "#F2D3DA", foreground: "#5A2933" },
-  apricot: { background: "#F5D8C2", foreground: "#5A351C" },
-  lemon: { background: "#F0E7B5", foreground: "#514913" },
   teal: { background: "#CFE5DF", foreground: "#214840" },
-  periwinkle: { background: "#D9DFF2", foreground: "#303D64" },
-  plum: { background: "#E6D2E8", foreground: "#4A2A50" },
+  olive: { background: "#DDE2C5", foreground: "#3D4624" },
+  denim: { background: "#C9D4E6", foreground: "#293B55" },
+  stone: { background: "#E1DEDA", foreground: "#403B36" },
 } as const;
 
 export type FolderColorKey = keyof typeof folderColors;
