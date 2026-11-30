@@ -12,6 +12,7 @@
     },
     "android": {
       "package": "com.arkp.paperclip",
+      "softwareKeyboardLayoutMode": "pan",
       "adaptiveIcon": {
         "backgroundColor": "#D9D7D2",
         "foregroundImage": "./assets/images/android-icon-foreground.png",

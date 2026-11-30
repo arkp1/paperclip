@@ -262,13 +262,7 @@ export function SaveLinkScreen({
 
       <KeyboardAvoidingView
         style={styles.flex}
-        behavior={
-          embedded
-            ? "height"
-            : Platform.OS === "ios"
-              ? "padding"
-              : undefined
-        }
+        behavior={Platform.OS === "ios" ? "padding" : undefined}
       >
         <ScrollView
           style={styles.flex}
