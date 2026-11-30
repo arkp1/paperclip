@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import {
   BackHandler,
+  Dimensions,
   Pressable,
   StyleSheet,
-  useWindowDimensions,
   View,
 } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
@@ -38,7 +38,7 @@ export function SaveLinkSheet({
 }: SaveLinkSheetProps) {
   const { theme } = useTheme();
   const insets = useSafeAreaInsets();
-  const { height } = useWindowDimensions();
+  const height = Dimensions.get("screen").height;
   const reduceMotion = useReducedMotion();
   const expandedHeight = Math.max(320, height - insets.top);
   const collapsedHeight = Math.min(

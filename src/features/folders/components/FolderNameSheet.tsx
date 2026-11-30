@@ -1,14 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 import {
+  Dimensions,
+  Keyboard,
   KeyboardAvoidingView,
   Modal,
   Pressable,
   ScrollView,
   StyleSheet,
-  useWindowDimensions,
   View,
 } from "react-native";
-import { Gesture, GestureDetector } from "react-native-gesture-handler";
+import { Gesture, GestureDetector, GestureHandlerRootView } from "react-native-gesture-handler";
 import { Switch } from "@expo/ui/jetpack-compose";
 import { semantics } from "@expo/ui/jetpack-compose/modifiers";
 import Animated, {
@@ -59,7 +60,7 @@ export function FolderNameSheet({
 }: FolderNameSheetProps) {
   const { theme } = useTheme();
   const insets = useSafeAreaInsets();
-  const { height } = useWindowDimensions();
+  const height = Dimensions.get("screen").height;
   const reduceMotion = useReducedMotion();
   const sheetTravel = Math.max(520, height * 0.8);
   const offset = useSharedValue(sheetTravel);
@@ -73,6 +74,20 @@ export function FolderNameSheet({
   const [isPrivate, setIsPrivate] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
+
+  useEffect(() => {
+    const show = Keyboard.addListener("keyboardDidShow", (event) => {
+      setKeyboardHeight(event.endCoordinates.height);
+    });
+    const hide = Keyboard.addListener("keyboardDidHide", () => {
+      setKeyboardHeight(0);
+    });
+    return () => {
+      show.remove();
+      hide.remove();
+    };
+  }, []);
 
   useEffect(() => {
     visibleRef.current = visible;
@@ -194,6 +209,7 @@ export function FolderNameSheet({
         }
       }}
     >
+      <GestureHandlerRootView style={styles.flex}>
       <KeyboardAvoidingView behavior="padding" style={styles.flex}>
         <Animated.View
           pointerEvents="none"
@@ -216,7 +232,10 @@ export function FolderNameSheet({
           style={[
             styles.sheet,
             {
-              maxHeight: height * 0.9,
+              maxHeight: Math.max(
+                320,
+                height - insets.top - keyboardHeight - 16
+              ),
               paddingBottom: Math.max(insets.bottom, spacing[3]),
               backgroundColor: theme.colors.popup,
               borderColor: theme.colors.popupBorder,
@@ -232,6 +251,7 @@ export function FolderNameSheet({
             </View>
           </GestureDetector>
           <ScrollView
+            style={styles.scroller}
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
             contentContainerStyle={styles.content}
@@ -346,6 +366,7 @@ export function FolderNameSheet({
           </ScrollView>
         </Animated.View>
       </KeyboardAvoidingView>
+      </GestureHandlerRootView>
     </Modal>
   );
 }
@@ -374,6 +395,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing[5],
     paddingBottom: spacing[2],
     gap: spacing[4],
+  },
+  scroller: {
+    flexShrink: 1,
   },
   colorSection: {
     gap: spacing[2],
