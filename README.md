@@ -103,6 +103,7 @@ Runtime screenshots from the Android development build, in app order:
 - Versioned public JSON export/import with folders, links, notes, favourites,
   and cached preview images. Private folders and their contents are excluded.
 - Import validates before changing the library.
+- See [`PRIVACY_POLICY.md`](PRIVACY_POLICY.md) for the full privacy policy.
 
 ## Tech stack
 
