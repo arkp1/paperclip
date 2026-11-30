@@ -91,7 +91,7 @@ export function DeleteFolderDialog({
                   >
                     {folder.isPrivate
                       ? "Every saved link stays private in “Private kept links”."
-                      : "Recommended — every saved link is kept."}
+                      : "Recommended: every saved link is kept."}
                   </AppText>
                 </View>
               ) : null}

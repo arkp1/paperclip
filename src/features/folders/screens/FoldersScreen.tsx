@@ -12,8 +12,9 @@ import { DeleteFolderDialog } from "@/features/folders/components/DeleteFolderDi
 import { FolderActionsDialog } from "@/features/folders/components/FolderActionsDialog";
 import { FolderCard } from "@/features/folders/components/FolderCard";
 import { FolderNameDialog } from "@/features/folders/components/FolderNameDialog";
+import { FolderNameSheet } from "@/features/folders/components/FolderNameSheet";
 import { SmartCollectionCard } from "@/features/folders/components/SmartCollectionCard";
-import { setFolderPrivate } from "@/features/folders/data/folderRepository";
+import { createPrivateFolder, setFolderPrivate } from "@/features/folders/data/folderRepository";
 import { useFolders } from "@/features/folders/hooks/useFolders";
 import { unlockPrivateSpace } from "@/core/security/privateSpaceSession";
 import type { Folder, FolderDeleteStrategy } from "@/features/folders/types";
@@ -67,10 +68,21 @@ export function FoldersScreen() {
 
   const handleCreate = async (
     name: string,
-    colorKey: FolderColorKey
+    colorKey: FolderColorKey,
+    isPrivate: boolean
   ): Promise<string | null> => {
     try {
-      await create(name, colorKey);
+      if (isPrivate) {
+        const unlocked = await unlockPrivateSpace();
+        if (!unlocked.success) {
+          return unlocked.message;
+        }
+        await createPrivateFolder({ name, colorKey });
+        await reload();
+        await reloadCounts();
+      } else {
+        await create(name, colorKey);
+      }
       haptics.success();
       appSnackbar.show("Folder created");
       return null;
@@ -245,11 +257,8 @@ export function FoldersScreen() {
         )}
       />
 
-      <FolderNameDialog
+      <FolderNameSheet
         visible={createVisible}
-        title="New folder"
-        description="Give this folder a short, memorable name."
-        confirmLabel="Create"
         onClose={() => setCreateVisible(false)}
         onSubmit={handleCreate}
       />

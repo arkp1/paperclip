@@ -434,7 +434,7 @@ export function ReaderScreen({ bookmarkId }: ReaderScreenProps) {
       void rememberReaderFallbackDomain(bookmark.originalUrl);
       void openExternalUrl(bookmark.originalUrl).then(() => {
         if (Platform.OS === "android") {
-          appSnackbar.show("Reader view unavailable — opened the original");
+          appSnackbar.show("Reader view unavailable; opened the original");
         }
       });
       navigateBack(router);
