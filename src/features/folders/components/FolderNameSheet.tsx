@@ -137,6 +137,7 @@ export function FolderNameSheet({
   }));
 
   const drag = Gesture.Pan()
+    .minDistance(0)
     .onBegin(() => {
       dragStart.value = offset.value;
     })
@@ -226,7 +227,7 @@ export function FolderNameSheet({
           ]}
         >
           <GestureDetector gesture={drag}>
-            <View style={styles.handleHit}>
+            <View collapsable={false} style={styles.handleHit}>
               <View style={styles.handle} />
             </View>
           </GestureDetector>
@@ -360,8 +361,8 @@ const styles = StyleSheet.create({
   handleHit: {
     alignSelf: "stretch",
     alignItems: "center",
-    paddingTop: spacing[2],
-    paddingBottom: spacing[2],
+    justifyContent: "center",
+    height: 44,
   },
   handle: {
     width: 36,
