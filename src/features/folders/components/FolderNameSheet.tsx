@@ -120,9 +120,18 @@ export function FolderNameSheet({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible]);
 
-  const sheetStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: offset.value }],
-  }));
+  const sheetStyle = useAnimatedStyle(() => {
+    const progress = Math.max(
+      0,
+      Math.min(1, 1 - offset.value / sheetTravel)
+    );
+    return {
+      transform: [
+        { translateY: offset.value },
+        { scale: 0.985 + progress * 0.015 },
+      ],
+    };
+  });
   const backdropStyle = useAnimatedStyle(() => ({
     opacity: Math.max(0, 1 - offset.value / sheetTravel) * 0.44,
   }));
