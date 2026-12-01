@@ -1034,6 +1034,7 @@ export function ReaderScreen({ bookmarkId }: ReaderScreenProps) {
           >
             <Text
               selectable={!annotateMode}
+              textBreakStrategy="simple"
               accessibilityRole={block.type === "heading" ? "header" : undefined}
               onPress={
                 annotateMode
