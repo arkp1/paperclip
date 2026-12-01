@@ -99,11 +99,14 @@ export function FloatingBottomNavigation({
 
   const pillStyle = useAnimatedStyle(() => {
     const current = layouts.value;
-    if (current.length === 0) {
+    const first = current.find(
+      (layout): layout is TabLayout => layout !== undefined
+    );
+    if (!first) {
       return { left: 0, width: 0 };
     }
     const progress = Math.max(0, Math.min(TABS.length - 1, scrollProgress.value));
-    const from = current[Math.floor(progress)] ?? current[0];
+    const from = current[Math.floor(progress)] ?? first;
     const to = current[Math.ceil(progress)] ?? from;
     const fraction = progress - Math.floor(progress);
     const x = from.x + (to.x - from.x) * fraction;
