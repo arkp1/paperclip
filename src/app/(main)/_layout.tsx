@@ -7,6 +7,7 @@ import { requestCreateFolder } from "@/features/folders/createFolderEvents";
 import { useReducedMotion } from "@/shared/hooks/useReducedMotion";
 import { FloatingBottomNavigation } from "@/shared/ui/FloatingBottomNavigation";
 import { FloatingSaveButton } from "@/shared/ui/FloatingSaveButton";
+import { FloatingSearchButton } from "@/shared/ui/FloatingSearchButton";
 import { TabSwipeArea } from "@/shared/ui/TabSwipeArea";
 import { useTheme } from "@/theme";
 
@@ -84,6 +85,10 @@ export default function MainLayout() {
           <Tabs.Screen name="settings" options={{ title: "Settings" }} />
         </Tabs>
       </TabSwipeArea>
+
+      {pathname === "/" ? (
+        <FloatingSearchButton onPress={() => router.push("/search")} />
+      ) : null}
 
       <FloatingSaveButton
         mode={fabMode}

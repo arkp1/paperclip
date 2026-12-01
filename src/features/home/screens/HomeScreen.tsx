@@ -287,32 +287,6 @@ export function HomeScreen() {
             </AppText>
             <AppText variant="headlineLarge">Save now. Read later.</AppText>
           </View>
-
-          <ScalePressable
-            accessibilityRole="button"
-            accessibilityLabel="Search your saved links"
-            onPress={() => router.push("/search")}
-            scaleTo={0.99}
-            style={[
-              styles.searchField,
-              {
-                backgroundColor: theme.colors.surfaceContainerLow,
-                borderColor: theme.colors.outlineVariant,
-              },
-            ]}
-          >
-            <MaterialCommunityIcons
-              name="magnify"
-              size={22}
-              color={theme.colors.onSurfaceVariant}
-            />
-            <AppText
-              variant="bodyLarge"
-              color={theme.colors.onSurfaceVariant}
-            >
-              Search your saved links
-            </AppText>
-          </ScalePressable>
         </View>
 
         {bookmarks.length > 0 ? (
