@@ -229,7 +229,12 @@ export function FoldersScreen() {
                           privateFolderCount === 1 ? "folder" : "folders"
                         }`
                   }
-                  onPress={() => router.push("/folders/private")}
+                  onPress={() =>
+                    router.push({
+                      pathname: "/folders/private",
+                      params: { unlock: "1" },
+                    })
+                  }
                 />
               </View>
             </View>

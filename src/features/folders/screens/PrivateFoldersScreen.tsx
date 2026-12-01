@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { FlatList } from "react-native";
 
 import { appAlert as Alert } from "@/shared/ui/appAlert";
-import { useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 
 import {
   isPrivateSpaceUnlocked,
@@ -36,6 +36,8 @@ import { styles } from "@/styles/features/folders/PrivateFoldersScreen.styles";
 
 export function PrivateFoldersScreen() {
   const router = useRouter();
+  const { unlock } = useLocalSearchParams<{ unlock?: string | string[] }>();
+  const shouldPrompt = unlock === "1";
   const { isUnlocked } = usePrivateSpaceSession();
   const [authorized, setAuthorized] = useState(isUnlocked);
   const [folders, setFolders] = useState<Folder[]>([]);
@@ -73,6 +75,11 @@ export function PrivateFoldersScreen() {
       return;
     }
 
+    if (!shouldPrompt) {
+      navigateBack(router);
+      return;
+    }
+
     void unlockPrivateSpace().then((result) => {
       if (!result.success) {
         if (result.message !== "Unlock cancelled.") {
@@ -84,7 +91,7 @@ export function PrivateFoldersScreen() {
       setAuthorized(true);
       void load();
     });
-  }, [isUnlocked, load, router]);
+  }, [isUnlocked, load, router, shouldPrompt]);
 
   useEffect(() => {
     if (authorized && !isPrivateSpaceUnlocked()) {
