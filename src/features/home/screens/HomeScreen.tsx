@@ -42,7 +42,6 @@ import { AppText } from "@/shared/ui/AppText";
 import { EmptyState } from "@/shared/ui/EmptyState";
 import { ErrorState } from "@/shared/ui/ErrorState";
 import { useFloatingNavigationInset } from "@/shared/ui/FloatingBottomNavigation";
-import { useTabSwipeCarouselControl } from "@/shared/ui/TabSwipeArea";
 import { LoadingState } from "@/shared/ui/LoadingState";
 import { ScalePressable } from "@/shared/ui/ScalePressable";
 import { Screen } from "@/shared/ui/Screen";
@@ -58,7 +57,6 @@ export function HomeScreen() {
   const router = useRouter();
   const { width } = useWindowDimensions();
   const bottomInset = useFloatingNavigationInset();
-  const setCarouselActive = useTabSwipeCarouselControl();
   const reduceMotion = useReducedMotion();
   const overviewWidth = Math.max(240, width - spacing[3] * 2);
   const overviewCardWidth = overviewWidth;
@@ -305,22 +303,15 @@ export function HomeScreen() {
                 snapToAlignment="start"
                 onScroll={overviewScrollHandler}
                 scrollEventThrottle={16}
-                onTouchStartCapture={() => setCarouselActive(true)}
-                onTouchStart={() => setCarouselActive(true)}
-                onTouchEnd={() => setCarouselActive(false)}
-                onTouchCancel={() => setCarouselActive(false)}
                 onScrollBeginDrag={() => {
-                  setCarouselActive(true);
                   clearSettleTimer();
                 }}
                 onScrollEndDrag={(event) => {
-                  setCarouselActive(false);
                   previewOverviewIndex(event.nativeEvent.contentOffset.x);
                   scheduleSettle(event.nativeEvent.contentOffset.x);
                 }}
                 onMomentumScrollBegin={clearSettleTimer}
                 onMomentumScrollEnd={(event) => {
-                  setCarouselActive(false);
                   clearSettleTimer();
                   settleOverview(event.nativeEvent.contentOffset.x);
                 }}

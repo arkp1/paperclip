@@ -75,6 +75,8 @@ export function PrivateFoldersScreen() {
       return;
     }
 
+    // Never prompt biometrics from a restored/deep-linked route. Only the
+    // explicit Private card action carries unlock=1.
     if (!shouldPrompt) {
       navigateBack(router);
       return;

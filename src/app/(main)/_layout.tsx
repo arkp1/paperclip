@@ -1,28 +1,25 @@
-import { Tabs, usePathname, useRouter } from "expo-router";
+import { usePathname, useRouter } from "expo-router";
 import { useEffect, useState } from "react";
-import { BackHandler, Easing, View } from "react-native";
+import { BackHandler, View } from "react-native";
+import { useSharedValue } from "react-native-reanimated";
 
+import { MainPager } from "@/features/navigation/MainPager";
 import { SaveLinkSheet } from "@/features/save-link/components/SaveLinkSheet";
 import { requestCreateFolder } from "@/features/folders/createFolderEvents";
-import { useReducedMotion } from "@/shared/hooks/useReducedMotion";
-import { FloatingBottomNavigation } from "@/shared/ui/FloatingBottomNavigation";
 import { FloatingSaveButton } from "@/shared/ui/FloatingSaveButton";
 import { FloatingSearchButton } from "@/shared/ui/FloatingSearchButton";
-import { TabSwipeArea } from "@/shared/ui/TabSwipeArea";
 import { useTheme } from "@/theme";
 
 export default function MainLayout() {
   const { theme } = useTheme();
-  const reduceMotion = useReducedMotion();
   const router = useRouter();
   const pathname = usePathname();
   const [saveVisible, setSaveVisible] = useState(false);
-  const fabMode =
-    pathname === "/settings"
-      ? "hidden"
-      : pathname === "/folders"
-        ? "create"
-        : "save";
+  const initialIndex =
+    pathname === "/folders" ? 1 : pathname === "/settings" ? 2 : 0;
+  const [activeIndex, setActiveIndex] = useState(initialIndex);
+  const progress = useSharedValue(initialIndex);
+  const hidden = activeIndex === 2;
 
   useEffect(() => {
     const subscription = BackHandler.addEventListener(
@@ -47,53 +44,25 @@ export default function MainLayout() {
   }, [pathname, router]);
 
   return (
-    <View style={{ flex: 1 }}>
-      <TabSwipeArea>
-        <Tabs
-          detachInactiveScreens={false}
-          screenOptions={{
-            headerShown: false,
-            lazy: false,
-            animation: reduceMotion ? "none" : "shift",
-            sceneStyleInterpolator: ({ current }) => ({
-              sceneStyle: {
-                transform: [
-                  {
-                    translateX: current.progress.interpolate({
-                      inputRange: [-1, 0, 1],
-                      outputRange: [-44, 0, 44],
-                    }),
-                  },
-                ],
-              },
-            }),
-            transitionSpec: reduceMotion
-              ? undefined
-              : {
-                  animation: "timing",
-                  config: {
-                    duration: 240,
-                    easing: Easing.bezier(0.2, 0, 0, 1),
-                  },
-                },
-            sceneStyle: { backgroundColor: theme.colors.background },
-          }}
-          tabBar={(props) => <FloatingBottomNavigation {...props} />}
-        >
-          <Tabs.Screen name="index" options={{ title: "Home" }} />
-          <Tabs.Screen name="folders" options={{ title: "Folders" }} />
-          <Tabs.Screen name="settings" options={{ title: "Settings" }} />
-        </Tabs>
-      </TabSwipeArea>
+    <View style={{ flex: 1, backgroundColor: theme.colors.background }}>
+      <MainPager
+        scrollProgress={progress}
+        activeIndex={activeIndex}
+        onIndexChange={setActiveIndex}
+      />
 
-      {pathname === "/" ? (
-        <FloatingSearchButton onPress={() => router.push("/search")} />
-      ) : null}
+      <FloatingSearchButton
+        progress={progress}
+        hidden={hidden}
+        onPress={() => router.push("/search")}
+      />
 
       <FloatingSaveButton
-        mode={fabMode}
+        progress={progress}
+        activeIndex={activeIndex}
+        hidden={hidden}
         onPress={() => {
-          if (fabMode === "create") {
+          if (activeIndex === 1) {
             requestCreateFolder();
           } else {
             setSaveVisible(true);
