@@ -40,6 +40,7 @@ export function BookmarkViewSelector({ viewMode, onChange }: BookmarkViewSelecto
   const reduceMotion = useReducedMotion();
   const dragStartX = useRef(selectedIndex * OPTION_STEP);
   const draggedX = useRef(selectedIndex * OPTION_STEP);
+  const committedMode = useRef(viewMode);
 
   const animateIndicator = useCallback(
     (index: number) => {
@@ -61,7 +62,20 @@ export function BookmarkViewSelector({ viewMode, onChange }: BookmarkViewSelecto
 
   useEffect(() => {
     animateIndicator(selectedIndex);
-  }, [animateIndicator, selectedIndex]);
+    committedMode.current = viewMode;
+  }, [animateIndicator, selectedIndex, viewMode]);
+
+  const requestMode = useCallback(
+    (mode: BookmarkViewMode, index: number) => {
+      if (committedMode.current === mode) {
+        return;
+      }
+      committedMode.current = mode;
+      animateIndicator(index);
+      onChange(mode);
+    },
+    [animateIndicator, onChange]
+  );
 
   const indicatorStyle = useAnimatedStyle(() => ({
     transform: [{ translateX: indicatorX.value }],
@@ -90,7 +104,7 @@ export function BookmarkViewSelector({ viewMode, onChange }: BookmarkViewSelecto
       );
 
       if (nextIndex !== selectedIndex) {
-        onChange(VIEW_OPTIONS[nextIndex].mode);
+        requestMode(VIEW_OPTIONS[nextIndex].mode, nextIndex);
       } else {
         animateIndicator(selectedIndex);
       }
@@ -127,7 +141,12 @@ export function BookmarkViewSelector({ viewMode, onChange }: BookmarkViewSelecto
                 accessibilityLabel={option.label}
                 accessibilityState={{ checked: isSelected }}
                 hitSlop={4}
-                onPress={() => onChange(option.mode)}
+                onPressIn={() =>
+                  requestMode(option.mode, VIEW_OPTIONS.indexOf(option))
+                }
+                onPress={() =>
+                  requestMode(option.mode, VIEW_OPTIONS.indexOf(option))
+                }
                 scaleTo={0.92}
                 style={styles.option}
               >
