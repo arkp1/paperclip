@@ -18,6 +18,33 @@ type ReaderState = {
 };
 
 /**
+ * Some publishers repeat the headline as the first H1 in the article body.
+ * The reader already renders the saved title, so drop a leading heading that
+ * matches it without altering the cached article.
+ */
+function withoutRepeatedTitle(
+  blocks: ArticleBlock[],
+  title: string
+): ArticleBlock[] {
+  const normalize = (value: string) =>
+    value
+      .toLowerCase()
+      .replace(/[“”"'’]/g, "")
+      .replace(/\s+/g, " ")
+      .trim();
+  const target = normalize(title);
+  let index = 0;
+  while (index < blocks.length) {
+    const block = blocks[index];
+    if (block.type !== "heading" || normalize(block.text) !== target) {
+      break;
+    }
+    index += 1;
+  }
+  return index === 0 ? blocks : blocks.slice(index);
+}
+
+/**
  * Loads the readable bookmark and cached article text. A generation guard
  * prevents stale requests from overwriting newer reader state.
  */
@@ -71,7 +98,7 @@ export function useArticleReader(bookmarkId: string) {
 
       setState({
         bookmark: loadedBookmark,
-        blocks: article.blocks,
+        blocks: withoutRepeatedTitle(article.blocks, loadedBookmark.title),
         wordCount: article.wordCount,
         status: "ready",
         errorMessage: null,
