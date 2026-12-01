@@ -7,6 +7,7 @@ import { useSharedValue } from "react-native-reanimated";
 import { FoldersScreen } from "@/features/folders/screens/FoldersScreen";
 import { HomeScreen } from "@/features/home/screens/HomeScreen";
 import { SettingsScreen } from "@/features/settings/screens/SettingsScreen";
+import { emitMainTabSelected } from "@/features/navigation/mainTabEvents";
 import {
   FloatingBottomNavigation,
   type MainTabKey,
@@ -51,6 +52,7 @@ export function MainPager() {
     setActiveIndex(next);
     scrollProgress.value = next;
     pagerRef.current?.setPageWithoutAnimation(next);
+    emitMainTabSelected();
   }, [pathname, scrollProgress]);
 
   const selectTab = useCallback((key: MainTabKey) => {
@@ -83,6 +85,7 @@ export function MainPager() {
           const next = event.nativeEvent.position;
           setActiveIndex(next);
           activeIndexRef.current = next;
+          emitMainTabSelected();
           const route = ROUTES[next];
           if (route && pathname !== route.path) {
             router.navigate(route.path);
