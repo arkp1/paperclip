@@ -1,7 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { useFocusEffect } from "expo-router";
-
-import { subscribeMainTabSelected } from "@/features/navigation/mainTabEvents";
 
 import { countPublicBookmarks } from "@/features/bookmarks/data/bookmarkRepository";
 import { countPrivateFolders } from "@/features/folders/data/folderRepository";
@@ -49,11 +47,6 @@ export function useCollectionCounts() {
     useCallback(() => {
       void load();
     }, [load])
-  );
-
-  useEffect(
-    () => subscribeMainTabSelected(() => void load()),
-    [load]
   );
 
   return { ...state, reload: load };

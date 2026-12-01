@@ -70,14 +70,6 @@ export function FoldersScreen() {
     []
   );
 
-  // Warm the four collection routes while the Folders tab is already visible.
-  useEffect(() => {
-    router.prefetch("/bookmarks/all");
-    router.prefetch("/bookmarks/favourites");
-    router.prefetch("/bookmarks/uncategorized");
-    router.prefetch("/folders/private");
-  }, [router]);
-
   const handleCreate = async (
     name: string,
     colorKey: FolderColorKey,
@@ -237,12 +229,7 @@ export function FoldersScreen() {
                           privateFolderCount === 1 ? "folder" : "folders"
                         }`
                   }
-                  onPress={() =>
-                    router.push({
-                      pathname: "/folders/private",
-                      params: { unlock: "1" },
-                    })
-                  }
+                  onPress={() => router.push("/folders/private")}
                 />
               </View>
             </View>

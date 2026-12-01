@@ -11,23 +11,6 @@ export const styles = StyleSheet.create({
     justifyContent: "center",
     paddingHorizontal: spacing[6],
   },
-  backdropBottom: {
-    justifyContent: "flex-end",
-  },
-  bottomCard: {
-    paddingTop: spacing[2],
-  },
-  handleHit: {
-    alignSelf: "stretch",
-    alignItems: "center",
-    justifyContent: "center",
-    height: 32,
-  },
-  handle: {
-    width: 36,
-    height: 4,
-    borderRadius: 2,
-  },
   card: {
     width: "100%",
     maxWidth: 560,

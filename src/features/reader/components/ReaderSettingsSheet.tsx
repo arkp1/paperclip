@@ -89,7 +89,6 @@ export function ReaderSettingsSheet({
       onRequestClose={onClose}
       title="Reading settings"
       description="Tune the page for comfortable reading."
-      presentation="bottom"
       actions={<Button label="Done" variant="filled" onPress={onClose} />}
     >
       <ScrollView

@@ -29,7 +29,6 @@ import { Button } from "@/shared/ui/Button";
 import { MaterialHost } from "@/shared/ui/MaterialHost";
 import { ScalePressable } from "@/shared/ui/ScalePressable";
 import { TextField } from "@/shared/ui/TextField";
-import type { TextFieldRef } from "@expo/ui/jetpack-compose";
 import { MaterialCommunityIcons } from "@/shared/ui/icons";
 import { haptics } from "@/shared/utils/haptics";
 import { spacing, useTheme } from "@/theme";
@@ -76,8 +75,6 @@ export function FolderNameSheet({
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [keyboardHeight, setKeyboardHeight] = useState(0);
-  const inputRef = useRef<TextFieldRef>(null);
-  const focusTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     const show = Keyboard.addListener("keyboardDidShow", (event) => {
@@ -93,14 +90,6 @@ export function FolderNameSheet({
   }, []);
 
   useEffect(() => {
-    return () => {
-      if (focusTimer.current) {
-        clearTimeout(focusTimer.current);
-      }
-    };
-  }, []);
-
-  useEffect(() => {
     visibleRef.current = visible;
   }, [visible]);
 
@@ -112,17 +101,6 @@ export function FolderNameSheet({
       setIsPrivate(false);
       setError(null);
       setSubmitting(false);
-      if (focusTimer.current) {
-        clearTimeout(focusTimer.current);
-      }
-      // Focus only after the entrance has settled; auto-focusing during the
-      // spring causes the keyboard and sheet to fight over layout.
-      focusTimer.current = setTimeout(
-        () => {
-          void inputRef.current?.focus();
-        },
-        reduceMotion ? 0 : 300
-      );
       if (reduceMotion) {
         offset.value = 0;
       } else {
@@ -139,11 +117,6 @@ export function FolderNameSheet({
     if (!mounted) {
       return;
     }
-    if (focusTimer.current) {
-      clearTimeout(focusTimer.current);
-      focusTimer.current = null;
-    }
-    Keyboard.dismiss();
     if (reduceMotion) {
       offset.value = sheetTravel;
       setMounted(false);
@@ -300,8 +273,7 @@ export function FolderNameSheet({
                 }
               }}
               placeholder="For example, Reading list"
-              autoFocus={false}
-              inputRef={inputRef}
+              autoFocus
               maxLength={40}
               error={error}
               editable={!submitting}
