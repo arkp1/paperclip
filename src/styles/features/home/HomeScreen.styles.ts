@@ -4,7 +4,7 @@ import { spacing } from "@/theme";
 
 export const styles = StyleSheet.create({
   content: {
-    paddingHorizontal: spacing[6],
+    paddingHorizontal: spacing[4],
     paddingTop: spacing[4],
     gap: spacing[6],
   },
@@ -68,7 +68,7 @@ export const styles = StyleSheet.create({
   },
   horizontalContent: {
     gap: spacing[3],
-    paddingRight: spacing[6],
+    paddingRight: spacing[4],
     paddingVertical: spacing[3],
   },
   folderSlide: {

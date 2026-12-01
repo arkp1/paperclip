@@ -1254,6 +1254,10 @@ export function ReaderScreen({ bookmarkId }: ReaderScreenProps) {
               data={pages}
               horizontal
               pagingEnabled
+              bounces={false}
+              alwaysBounceHorizontal={false}
+              overScrollMode="never"
+              disableIntervalMomentum
               initialScrollIndex={0}
               getItemLayout={(_, index) => ({
                 length: width,
@@ -1263,10 +1267,9 @@ export function ReaderScreen({ bookmarkId }: ReaderScreenProps) {
               style={styles.pageList}
               keyExtractor={(item) => item.key}
               showsHorizontalScrollIndicator={false}
-              decelerationRate="fast"
-              initialNumToRender={1}
+              initialNumToRender={2}
+              maxToRenderPerBatch={3}
               windowSize={7}
-              maxToRenderPerBatch={5}
               removeClippedSubviews={false}
               onMomentumScrollEnd={(event) => {
                 handlePageChange(
