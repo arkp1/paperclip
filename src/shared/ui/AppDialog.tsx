@@ -6,6 +6,11 @@ import {
   StyleSheet,
   View,
 } from "react-native";
+import {
+  Gesture,
+  GestureDetector,
+  GestureHandlerRootView,
+} from "react-native-gesture-handler";
 import Animated, {
   Easing,
   runOnJS,
@@ -45,6 +50,8 @@ export function AppDialog({
   const insets = useSafeAreaInsets();
   const reduceMotion = useReducedMotion();
   const progress = useSharedValue(0);
+  const dragY = useSharedValue(0);
+  const dragStart = useSharedValue(0);
   const [mounted, setMounted] = useState(visible);
   const visibleRef = useRef(visible);
   useEffect(() => {
@@ -54,6 +61,8 @@ export function AppDialog({
   useEffect(() => {
     if (visible) {
       setMounted(true);
+      dragY.value = 0;
+      dragStart.value = 0;
       if (reduceMotion) {
         progress.value = 1;
         return;
@@ -88,21 +97,46 @@ export function AppDialog({
         }
       );
     }
-  }, [progress, reduceMotion, visible]);
+  }, [dragStart, dragY, progress, reduceMotion, visible]);
 
   const scrimStyle = useAnimatedStyle(() => ({
     opacity: Math.min(1, progress.value),
   }));
   const cardStyle = useAnimatedStyle(() => {
     const value = Math.min(1, progress.value);
+    const bottom = presentation === "bottom";
     return {
       opacity: value,
       transform: [
-        { translateY: (1 - value) * (presentation === "bottom" ? 52 : 16) },
-        { scale: presentation === "bottom" ? 0.97 + value * 0.03 : 0.93 + value * 0.07 },
+        {
+          translateY:
+            (1 - value) * (bottom ? 360 : 16) + (bottom ? dragY.value : 0),
+        },
+        ...(bottom
+          ? []
+          : [{ scale: 0.93 + value * 0.07 }]),
       ],
     };
   });
+
+  const dismissGesture = Gesture.Pan()
+    .enabled(presentation === "bottom")
+    .onBegin(() => {
+      dragStart.value = dragY.value;
+    })
+    .onUpdate((event) => {
+      dragY.value = Math.max(0, dragStart.value + event.translationY);
+    })
+    .onEnd(() => {
+      if (dragY.value > 80) {
+        runOnJS(onRequestClose)();
+        return;
+      }
+      dragY.value = withTiming(0, {
+        duration: 160,
+        easing: Easing.out(Easing.cubic),
+      });
+    });
 
   return (
     <Modal
@@ -114,6 +148,7 @@ export function AppDialog({
       hardwareAccelerated
       onRequestClose={onRequestClose}
     >
+      <GestureHandlerRootView style={styles.flex}>
       <KeyboardAvoidingView behavior="padding" style={styles.flex}>
         <View style={styles.flex}>
           <Animated.View
@@ -133,6 +168,7 @@ export function AppDialog({
             pointerEvents="box-none"
             style={[
               styles.backdrop,
+              presentation === "bottom" && styles.backdropBottom,
               {
                 paddingTop: Math.max(insets.top, spacing[6]),
                 paddingBottom: Math.max(insets.bottom, spacing[6]),
@@ -147,10 +183,23 @@ export function AppDialog({
                   borderColor: colors.popupBorder,
                   borderRadius: shapes.dialog,
                 },
+                presentation === "bottom" && styles.bottomCard,
                 cardStyle,
               ]}
               accessibilityViewIsModal
             >
+              {presentation === "bottom" ? (
+                <GestureDetector gesture={dismissGesture}>
+                  <View style={styles.handleHit}>
+                    <View
+                      style={[
+                        styles.handle,
+                        { backgroundColor: colors.outlineVariant },
+                      ]}
+                    />
+                  </View>
+                </GestureDetector>
+              ) : null}
               {title || description ? (
                 <View style={styles.header}>
                   {title ? <AppText variant="titleLarge">{title}</AppText> : null}
@@ -172,6 +221,7 @@ export function AppDialog({
           </View>
         </View>
       </KeyboardAvoidingView>
+      </GestureHandlerRootView>
     </Modal>
   );
 }

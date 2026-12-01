@@ -1,6 +1,7 @@
 import { usePathname, useRouter } from "expo-router";
 import { useEffect, useState } from "react";
 import { BackHandler, View } from "react-native";
+import { useSharedValue } from "react-native-reanimated";
 
 import { MainPager } from "@/features/navigation/MainPager";
 import { SaveLinkSheet } from "@/features/save-link/components/SaveLinkSheet";
@@ -14,12 +15,11 @@ export default function MainLayout() {
   const router = useRouter();
   const pathname = usePathname();
   const [saveVisible, setSaveVisible] = useState(false);
-  const fabMode =
-    pathname === "/settings"
-      ? "hidden"
-      : pathname === "/folders"
-        ? "create"
-        : "save";
+  const initialIndex =
+    pathname === "/folders" ? 1 : pathname === "/settings" ? 2 : 0;
+  const [activeIndex, setActiveIndex] = useState(initialIndex);
+  const progress = useSharedValue(initialIndex);
+  const hidden = activeIndex === 2;
 
   useEffect(() => {
     const subscription = BackHandler.addEventListener(
@@ -45,16 +45,24 @@ export default function MainLayout() {
 
   return (
     <View style={{ flex: 1, backgroundColor: theme.colors.background }}>
-      <MainPager />
+      <MainPager
+        scrollProgress={progress}
+        activeIndex={activeIndex}
+        onIndexChange={setActiveIndex}
+      />
 
-      {pathname === "/" ? (
-        <FloatingSearchButton onPress={() => router.push("/search")} />
-      ) : null}
+      <FloatingSearchButton
+        progress={progress}
+        hidden={hidden}
+        onPress={() => router.push("/search")}
+      />
 
       <FloatingSaveButton
-        mode={fabMode}
+        progress={progress}
+        activeIndex={activeIndex}
+        hidden={hidden}
         onPress={() => {
-          if (fabMode === "create") {
+          if (activeIndex === 1) {
             requestCreateFolder();
           } else {
             setSaveVisible(true);

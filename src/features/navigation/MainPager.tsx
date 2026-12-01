@@ -1,8 +1,8 @@
 import { usePathname, useRouter, type Href } from "expo-router";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { View } from "react-native";
 import PagerView from "react-native-pager-view";
-import { useSharedValue } from "react-native-reanimated";
+import type { SharedValue } from "react-native-reanimated";
 
 import { FoldersScreen } from "@/features/folders/screens/FoldersScreen";
 import { HomeScreen } from "@/features/home/screens/HomeScreen";
@@ -20,9 +20,9 @@ const ROUTES: { key: MainTabKey; path: Href }[] = [
   { key: "settings", path: "/settings" },
 ];
 
-function indexForPath(pathname: string): number {
+function indexForPath(pathname: string): number | null {
   const index = ROUTES.findIndex((route) => route.path === pathname);
-  return index < 0 ? 0 : index;
+  return index < 0 ? null : index;
 }
 
 /**
@@ -30,13 +30,19 @@ function indexForPath(pathname: string): number {
  * finger-tracked movement, while the tab bar reads its live scroll position for
  * the selection indicator.
  */
-export function MainPager() {
+export function MainPager({
+  scrollProgress,
+  activeIndex,
+  onIndexChange,
+}: {
+  scrollProgress: SharedValue<number>;
+  activeIndex: number;
+  onIndexChange: (index: number) => void;
+}) {
   const router = useRouter();
   const pathname = usePathname();
-  const initialIndex = indexForPath(pathname);
+  const initialIndex = indexForPath(pathname) ?? 0;
   const pagerRef = useRef<PagerView>(null);
-  const [activeIndex, setActiveIndex] = useState(initialIndex);
-  const scrollProgress = useSharedValue(initialIndex);
   const activeIndexRef = useRef(activeIndex);
   const programmatic = useRef(false);
 
@@ -46,14 +52,15 @@ export function MainPager() {
 
   useEffect(() => {
     const next = indexForPath(pathname);
-    if (next === activeIndexRef.current || programmatic.current) {
+    if (next === null || next === activeIndexRef.current || programmatic.current) {
       return;
     }
-    setActiveIndex(next);
+    onIndexChange(next);
+    activeIndexRef.current = next;
     scrollProgress.value = next;
     pagerRef.current?.setPageWithoutAnimation(next);
     emitMainTabSelected();
-  }, [pathname, scrollProgress]);
+  }, [onIndexChange, pathname, scrollProgress]);
 
   const selectTab = useCallback((key: MainTabKey) => {
     const next = ROUTES.findIndex((route) => route.key === key);
@@ -87,12 +94,12 @@ export function MainPager() {
           );
           if (nearest !== activeIndexRef.current) {
             activeIndexRef.current = nearest;
-            setActiveIndex(nearest);
+            onIndexChange(nearest);
           }
         }}
         onPageSelected={(event) => {
           const next = event.nativeEvent.position;
-          setActiveIndex(next);
+          onIndexChange(next);
           activeIndexRef.current = next;
           emitMainTabSelected();
           const route = ROUTES[next];

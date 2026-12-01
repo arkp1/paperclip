@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect } from "react";
 import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Animated, {
@@ -95,11 +95,10 @@ export function FloatingBottomNavigation({
   const { theme } = useTheme();
   const { colors } = theme;
   const insets = useSafeAreaInsets();
-  const [layouts, setLayouts] = useState<TabLayout[]>([]);
-  const layoutsRef = useRef<TabLayout[]>([]);
+  const layouts = useSharedValue<TabLayout[]>([]);
 
   const pillStyle = useAnimatedStyle(() => {
-    const current = layoutsRef.current;
+    const current = layouts.value;
     if (current.length === 0) {
       return { left: 0, width: 0 };
     }
@@ -113,17 +112,19 @@ export function FloatingBottomNavigation({
   });
 
   const handleItemLayout = useCallback((index: number, layout: TabLayout) => {
-    setLayouts((previous) => {
-      const current = previous[index];
-      if (current && current.x === layout.x && current.width === layout.width) {
-        return previous;
-      }
-      const next = [...previous];
-      next[index] = layout;
-      layoutsRef.current = next;
-      return next;
-    });
-  }, []);
+    const current = layouts.value;
+    const existing = current[index];
+    if (
+      existing &&
+      existing.x === layout.x &&
+      existing.width === layout.width
+    ) {
+      return;
+    }
+    const next = [...current];
+    next[index] = layout;
+    layouts.value = next;
+  }, [layouts]);
 
   return (
     <View
