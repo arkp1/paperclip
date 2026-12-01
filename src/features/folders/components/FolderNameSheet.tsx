@@ -186,12 +186,13 @@ export function FolderNameSheet({
       const message = await onSubmit(validation.name, colorKey, isPrivate);
       if (message) {
         setError(message);
-      } else {
-        onClose();
+        setSubmitting(false);
+        return;
       }
+      Keyboard.dismiss();
+      setTimeout(onClose, 120);
     } catch {
       setError("Something went wrong while saving the folder.");
-    } finally {
       setSubmitting(false);
     }
   };

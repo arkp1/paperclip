@@ -84,7 +84,7 @@ export function FolderNameDialog({
       // Let the IME start retracting before the modal begins its exit.
       // Keeping the submit state set avoids a button/layout flash mid-close.
       Keyboard.dismiss();
-      onClose();
+      setTimeout(onClose, 120);
     } catch {
       setError("Something went wrong while saving the folder.");
       setSubmitting(false);

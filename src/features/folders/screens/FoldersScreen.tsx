@@ -15,6 +15,7 @@ import { FolderNameDialog } from "@/features/folders/components/FolderNameDialog
 import { FolderNameSheet } from "@/features/folders/components/FolderNameSheet";
 import { SmartCollectionCard } from "@/features/folders/components/SmartCollectionCard";
 import {
+  createFolder,
   createPrivateFolder,
   renameFolder as renameFolderRecord,
   setFolderColor,
@@ -48,7 +49,6 @@ export function FoldersScreen() {
     refreshing,
     refresh,
     reload,
-    create,
     remove,
   } = useFolders();
   const {
@@ -82,13 +82,18 @@ export function FoldersScreen() {
           return unlocked.message;
         }
         await createPrivateFolder({ name, colorKey });
-        await reload();
-        await reloadCounts();
       } else {
-        await create(name, colorKey);
+        await createFolder({ name, colorKey });
       }
-      haptics.success();
-      appSnackbar.show("Folder created");
+      // Refresh the list and confirm only after the sheet and IME close.
+      setTimeout(() => {
+        void reload();
+        if (isPrivate) {
+          void reloadCounts();
+        }
+        haptics.success();
+        appSnackbar.show("Folder created");
+      }, 360);
       return null;
     } catch (error) {
       return describeFolderError(error);
@@ -109,7 +114,7 @@ export function FoldersScreen() {
       // Update the card only after the dialog and IME have finished closing.
       setTimeout(() => {
         void reload();
-      }, 320);
+      }, 460);
       return null;
     } catch (error) {
       return describeFolderError(error);
