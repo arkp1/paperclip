@@ -9,7 +9,6 @@ import {
 } from "react";
 import {
   BackHandler,
-  FlatList,
   LayoutAnimation,
   Platform,
   Pressable,
@@ -20,6 +19,7 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
+import PagerView from "react-native-pager-view";
 import { Image } from "expo-image";
 import { isLoaded } from "expo-font";
 import Animated, { FadeInDown, FadeOutUp } from "react-native-reanimated";
@@ -242,7 +242,7 @@ export function ReaderScreen({ bookmarkId }: ReaderScreenProps) {
   const [viewportHeight, setViewportHeight] = useState(0);
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const scrollOffsetRef = useRef(0);
-  const pagesRef = useRef<FlatList<ReaderPage>>(null);
+  const pagesRef = useRef<PagerView>(null);
   const savedProgressRef = useRef<Awaited<
     ReturnType<typeof loadReadingProgress>
   > | null>(null);
@@ -530,7 +530,7 @@ export function ReaderScreen({ bookmarkId }: ReaderScreenProps) {
       setReadingProgress((index + 1) / pages.length);
       restoredRef.current = true;
       requestAnimationFrame(() => {
-        pagesRef.current?.scrollToIndex({ index, animated: false });
+        pagesRef.current?.setPageWithoutAnimation(index);
       });
       return;
     }
@@ -676,7 +676,7 @@ export function ReaderScreen({ bookmarkId }: ReaderScreenProps) {
     setReadingProgress(0);
     setPageIndex(0);
     if (preferences.paginate) {
-      pagesRef.current?.scrollToIndex({ index: 0, animated: true });
+      pagesRef.current?.setPage(0);
       persistProgress(0, 0, 0, "pages", completed);
     } else {
       scrollRef.current?.scrollTo({ y: 0, animated: true });
@@ -713,7 +713,7 @@ export function ReaderScreen({ bookmarkId }: ReaderScreenProps) {
       const page = pageByMatch >= 0 ? pageByMatch : pageByKey;
       if (page >= 0) {
         setPageIndex(page);
-        pagesRef.current?.scrollToIndex({ index: page, animated: true });
+        pagesRef.current?.setPage(page);
         persistProgress((page + 1) / pages.length, 0, page, "pages", completed);
       }
       return;
@@ -1248,42 +1248,26 @@ export function ReaderScreen({ bookmarkId }: ReaderScreenProps) {
       ) : (
         <>
           {preferences.paginate && hasPaginatedContent ? (
-            <FlatList
+            <PagerView
               key="reader-pages"
               ref={pagesRef}
-              data={pages}
-              horizontal
-              pagingEnabled
-              bounces={false}
-              alwaysBounceHorizontal={false}
-              overScrollMode="never"
-              disableIntervalMomentum
-              initialScrollIndex={0}
-              getItemLayout={(_, index) => ({
-                length: width,
-                offset: width * index,
-                index,
-              })}
               style={styles.pageList}
-              keyExtractor={(item) => item.key}
-              showsHorizontalScrollIndicator={false}
-              initialNumToRender={2}
-              maxToRenderPerBatch={3}
-              windowSize={7}
-              removeClippedSubviews={false}
-              onMomentumScrollEnd={(event) => {
-                handlePageChange(
-                  Math.round(event.nativeEvent.contentOffset.x / width)
-                );
+              initialPage={0}
+              offscreenPageLimit={1}
+              overScrollMode="never"
+              overdrag={false}
+              onPageSelected={(event) => {
+                handlePageChange(event.nativeEvent.position);
               }}
-              renderItem={({ item, index }) => (
-                <View style={[styles.page, { width, height: pageHeight }]}>
+            >
+              {pages.map((item, index) => (
+                <View key={item.key} style={[styles.page, { height: pageHeight }]}>
                   <View style={[sharedContentStyle, { height: pageHeight }]}>
                     {renderContent(item.blocks, index === 0, true)}
                   </View>
                 </View>
-              )}
-            />
+              ))}
+            </PagerView>
           ) : (
             <ScrollView
               key="reader-scroll"
