@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { View } from "react-native";
-import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import type { BottomTabBarProps } from "expo-router/tabs";
 import Animated, {
   Easing,
   LinearTransition,
@@ -11,6 +9,7 @@ import Animated, {
   useAnimatedStyle,
   useSharedValue,
   withTiming,
+  type SharedValue,
 } from "react-native-reanimated";
 
 import { useReaderAudioInset } from "@/features/reader/audio/ReaderAudioProvider";
@@ -30,11 +29,33 @@ const CAPSULE_BOTTOM_GAP = spacing[5];
 const MIN_BOTTOM_INSET = spacing[4];
 const CONTENT_GAP_ABOVE_BAR = spacing[4];
 
-const icons: Record<string, { active: IconName; inactive: IconName }> = {
-  index: { active: "home-variant", inactive: "home-variant-outline" },
-  folders: { active: "folder", inactive: "folder-outline" },
-  settings: { active: "cog", inactive: "cog-outline" },
-};
+export type MainTabKey = "index" | "folders" | "settings";
+
+const TABS: {
+  key: MainTabKey;
+  label: string;
+  icon: IconName;
+  activeIcon: IconName;
+}[] = [
+  {
+    key: "index",
+    label: "Home",
+    icon: "home-variant-outline",
+    activeIcon: "home-variant",
+  },
+  {
+    key: "folders",
+    label: "Folders",
+    icon: "folder-outline",
+    activeIcon: "folder",
+  },
+  {
+    key: "settings",
+    label: "Settings",
+    icon: "cog-outline",
+    activeIcon: "cog",
+  },
+];
 
 const AnimatedIcon = Animated.createAnimatedComponent(MaterialCommunityIcons);
 
@@ -59,125 +80,37 @@ export function useFloatingNavigationInset(): number {
   );
 }
 
+type FloatingBottomNavigationProps = {
+  activeIndex: number;
+  onSelect: (key: MainTabKey) => void;
+  /** Continuous pager position in the range 0..2. */
+  scrollProgress: SharedValue<number>;
+};
+
 export function FloatingBottomNavigation({
-  state,
-  descriptors,
-  emitter,
-  navigateToTab,
-}: BottomTabBarProps) {
+  activeIndex,
+  onSelect,
+  scrollProgress,
+}: FloatingBottomNavigationProps) {
   const { theme } = useTheme();
   const { colors } = theme;
   const insets = useSafeAreaInsets();
   const [layouts, setLayouts] = useState<TabLayout[]>([]);
-  const pillX = useSharedValue(0);
-  const pillWidth = useSharedValue(0);
-  const hasPositioned = useRef(false);
-  const reduceMotion = useReducedMotion();
+  const layoutsRef = useRef<TabLayout[]>([]);
 
-  const selectedLayout = layouts[state.index];
-  const dragStartX = useRef(0);
-  const dragStartWidth = useRef(0);
-  const draggedX = useRef(0);
-
-  const pillStyle = useAnimatedStyle(() => ({
-    left: pillX.value,
-    width: pillWidth.value,
-  }));
-
-  const animatePillTo = useCallback(
-    (layout: TabLayout | null) => {
-      if (!layout) {
-        return;
-      }
-
-      if (reduceMotion) {
-        pillX.value = layout.x - 2;
-        pillWidth.value = layout.width + 4;
-        return;
-      }
-
-      pillX.value = withTiming(layout.x - 2, {
-        duration: 200,
-        easing: Easing.bezier(0.2, 0, 0, 1),
-      });
-      pillWidth.value = withTiming(layout.width + 4, {
-        duration: 200,
-        easing: Easing.bezier(0.2, 0, 0, 1),
-      });
-    },
-    [pillWidth, pillX, reduceMotion]
-  );
-
-  useEffect(() => {
-    if (!selectedLayout) {
-      return;
+  const pillStyle = useAnimatedStyle(() => {
+    const current = layoutsRef.current;
+    if (current.length === 0) {
+      return { left: 0, width: 0 };
     }
-
-    if (!hasPositioned.current) {
-      pillX.value = selectedLayout.x - 2;
-      pillWidth.value = selectedLayout.width + 4;
-      hasPositioned.current = true;
-      return;
-    }
-
-    animatePillTo(selectedLayout);
-  }, [animatePillTo, pillWidth, pillX, selectedLayout]);
-
-  const dragSelection = Gesture.Pan()
-    .runOnJS(true)
-    .activeOffsetX([-8, 8])
-    .failOffsetY([-18, 18])
-    .onBegin(() => {
-      dragStartX.current = pillX.value;
-      draggedX.current = pillX.value;
-      dragStartWidth.current = pillWidth.value;
-    })
-    .onUpdate((event) => {
-      if (layouts.length === 0) {
-        return;
-      }
-
-      const first = layouts[0];
-      const last = layouts[layouts.length - 1];
-      const min = first?.x ?? 0;
-      const max = last ? last.x + last.width - dragStartWidth.current : min;
-      const next = Math.max(min, Math.min(max, dragStartX.current + event.translationX));
-
-      draggedX.current = next;
-      pillX.value = next;
-    })
-    .onEnd(() => {
-      if (layouts.length === 0) {
-        return;
-      }
-
-      const center = draggedX.current + dragStartWidth.current / 2;
-      let closestIndex = state.index;
-      let closestDistance = Number.MAX_SAFE_INTEGER;
-
-      layouts.forEach((layout, index) => {
-        if (!layout) {
-          return;
-        }
-        const layoutCenter = layout.x + layout.width / 2;
-        const distance = Math.abs(layoutCenter - center);
-        if (distance < closestDistance) {
-          closestDistance = distance;
-          closestIndex = index;
-        }
-      });
-
-      const targetRoute = state.routes[closestIndex];
-      if (!targetRoute) {
-        return;
-      }
-
-      if (closestIndex !== state.index) {
-        navigateToTab(targetRoute.key);
-      } else {
-        animatePillTo(selectedLayout);
-      }
-    });
+    const progress = Math.max(0, Math.min(TABS.length - 1, scrollProgress.value));
+    const from = current[Math.floor(progress)] ?? current[0];
+    const to = current[Math.ceil(progress)] ?? from;
+    const fraction = progress - Math.floor(progress);
+    const x = from.x + (to.x - from.x) * fraction;
+    const width = from.width + (to.width - from.width) * fraction;
+    return { left: x - 2, width: width + 4 };
+  });
 
   const handleItemLayout = useCallback((index: number, layout: TabLayout) => {
     setLayouts((previous) => {
@@ -187,6 +120,7 @@ export function FloatingBottomNavigation({
       }
       const next = [...previous];
       next[index] = layout;
+      layoutsRef.current = next;
       return next;
     });
   }, []);
@@ -196,60 +130,39 @@ export function FloatingBottomNavigation({
       pointerEvents="box-none"
       style={[styles.overlay, { bottom: getBarBottomOffset(insets.bottom) }]}
     >
-      <GestureDetector gesture={dragSelection}>
-        <View
-          style={[
-            styles.capsule,
-            {
-              backgroundColor: colors.surface,
-              borderColor: colors.outlineVariant,
-            },
-          ]}
-        >
+      <View
+        style={[
+          styles.capsule,
+          {
+            backgroundColor: colors.surface,
+            borderColor: colors.outlineVariant,
+          },
+        ]}
+      >
         <Animated.View
           pointerEvents="none"
           style={[
             styles.selectionPill,
-            {
-              backgroundColor: colors.primaryContainer,
-            },
+            { backgroundColor: colors.primaryContainer },
             pillStyle,
           ]}
         />
 
-        {state.routes.map((route, index) => {
-          const isFocused = state.index === index;
-          const options = descriptors[route.key]?.options;
-          const label =
-            typeof options?.title === "string" ? options.title : route.name;
-
-          const icon = icons[route.name] ?? icons.folders;
-
-          return (
-            <TabItem
-              key={route.key}
-              index={index}
-              label={label}
-              icon={icon}
-              isFocused={isFocused}
-              onLayout={handleItemLayout}
-              onPress={() => {
-                haptics.selection();
-                const event = emitter.emit({
-                  type: "tabPress",
-                  target: route.key,
-                  canPreventDefault: true,
-                });
-
-                if (!isFocused && !event.defaultPrevented) {
-                  navigateToTab(route.key);
-                }
-              }}
-            />
-          );
-        })}
-        </View>
-      </GestureDetector>
+        {TABS.map((tab, index) => (
+          <TabItem
+            key={tab.key}
+            index={index}
+            label={tab.label}
+            icon={{ active: tab.activeIcon, inactive: tab.icon }}
+            isFocused={activeIndex === index}
+            onLayout={handleItemLayout}
+            onPress={() => {
+              haptics.selection();
+              onSelect(tab.key);
+            }}
+          />
+        ))}
+      </View>
     </View>
   );
 }
