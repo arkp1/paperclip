@@ -13,7 +13,7 @@ import type {
 import { subscribeReadingProgress } from "@/features/reader/services/readingProgressEvents";
 import { subscribeBookmarkChanges } from "@/features/bookmarks/services/bookmarkEvents";
 
-const PAGE_SIZE = 30;
+const PAGE_SIZE = 50;
 
 type CollectionState = {
   bookmarks: BookmarkView[];

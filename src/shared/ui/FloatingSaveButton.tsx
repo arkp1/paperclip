@@ -1,11 +1,13 @@
+import { useEffect } from "react";
 import { StyleSheet } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Animated, {
+  Easing,
   useAnimatedStyle,
-  type SharedValue,
+  useSharedValue,
+  withTiming,
 } from "react-native-reanimated";
 
-import { mainTabPresence } from "@/features/navigation/mainTabVisibility";
 import { useReducedMotion } from "@/shared/hooks/useReducedMotion";
 import { getBarBottomOffset } from "@/shared/ui/FloatingBottomNavigation";
 import { ScalePressable } from "@/shared/ui/ScalePressable";
@@ -13,60 +15,71 @@ import { MaterialCommunityIcons } from "@/shared/ui/icons";
 import { haptics } from "@/shared/utils/haptics";
 import { spacing, useTheme } from "@/theme";
 
+export type FloatingActionMode = "save" | "create" | "hidden";
+
 type FloatingSaveButtonProps = {
-  activeIndex: number;
-  progress: SharedValue<number>;
-  hidden: boolean;
+  mode?: FloatingActionMode;
   onPress: () => void;
 };
 
+const MODE_MS = 220;
+const EXIT_MS = 180;
+
 /**
- * One persistent primary FAB. Its morph and visibility are interpolated from
- * the tab pager position, so it moves with the finger rather than a timer.
+ * One persistent primary FAB. It changes purpose on Folders and retreats into
+ * the navigation capsule on Settings instead of being mounted per screen.
  */
 export function FloatingSaveButton({
-  activeIndex,
-  progress,
-  hidden,
+  mode = "save",
   onPress,
 }: FloatingSaveButtonProps) {
   const { theme } = useTheme();
   const insets = useSafeAreaInsets();
   const reduceMotion = useReducedMotion();
+  const iconProgress = useSharedValue(mode === "create" ? 1 : 0);
+  const presence = useSharedValue(mode === "hidden" ? 0 : 1);
 
-  const buttonStyle = useAnimatedStyle(() => {
-    const presence = mainTabPresence("action", progress.value);
-    return {
-      opacity: presence,
-      transform: reduceMotion
-        ? []
-        : [
-            { translateX: (1 - presence) * -48 },
-            { scale: 0.86 + presence * 0.14 },
-          ],
-    };
-  });
-  const plusStyle = useAnimatedStyle(() => {
-    const morph = Math.max(0, Math.min(1, progress.value));
-    return {
-      opacity: 1 - morph,
-      transform: [
-        { rotate: `${morph * 80}deg` },
-        { scale: 0.78 + (1 - morph) * 0.22 },
-      ],
-    };
-  });
-  const folderStyle = useAnimatedStyle(() => {
-    const morph = Math.max(0, Math.min(1, progress.value));
-    return {
-      opacity: morph,
-      transform: [
-        { rotate: `${(1 - morph) * -55}deg` },
-        { scale: 0.78 + morph * 0.22 },
-      ],
-    };
-  });
+  useEffect(() => {
+    const targetIcon = mode === "create" ? 1 : 0;
+    const targetPresence = mode === "hidden" ? 0 : 1;
+    if (reduceMotion) {
+      iconProgress.value = targetIcon;
+      presence.value = targetPresence;
+      return;
+    }
+    iconProgress.value = withTiming(targetIcon, {
+      duration: MODE_MS,
+      easing: Easing.bezier(0.2, 0, 0, 1),
+    });
+    presence.value = withTiming(targetPresence, {
+      duration: targetPresence ? MODE_MS : EXIT_MS,
+      easing: Easing.bezier(0.2, 0, 0, 1),
+    });
+  }, [iconProgress, mode, presence, reduceMotion]);
 
+  const buttonStyle = useAnimatedStyle(() => ({
+    opacity: presence.value,
+    transform: [
+      { translateX: (1 - presence.value) * -48 },
+      { scale: 0.86 + presence.value * 0.14 },
+    ],
+  }));
+  const plusStyle = useAnimatedStyle(() => ({
+    opacity: 1 - iconProgress.value,
+    transform: [
+      { rotate: `${iconProgress.value * 80}deg` },
+      { scale: 0.78 + (1 - iconProgress.value) * 0.22 },
+    ],
+  }));
+  const folderStyle = useAnimatedStyle(() => ({
+    opacity: iconProgress.value,
+    transform: [
+      { rotate: `${(1 - iconProgress.value) * -55}deg` },
+      { scale: 0.78 + iconProgress.value * 0.22 },
+    ],
+  }));
+
+  const hidden = mode === "hidden";
   return (
     <Animated.View
       pointerEvents={hidden ? "none" : "auto"}
@@ -85,7 +98,7 @@ export function FloatingSaveButton({
       <ScalePressable
         accessibilityRole="button"
         accessibilityLabel={
-          activeIndex === 1 ? "Create folder" : "Save a link"
+          mode === "create" ? "Create folder" : "Save a link"
         }
         onPress={() => {
           if (hidden) {

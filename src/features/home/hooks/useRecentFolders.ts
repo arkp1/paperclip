@@ -1,7 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { useFocusEffect } from "expo-router";
-
-import { subscribeMainTabSelected } from "@/features/navigation/mainTabEvents";
 
 import { getRecentFolders } from "@/features/folders/data/folderRepository";
 import type { Folder } from "@/features/folders/types";
@@ -39,11 +37,6 @@ export function useRecentFolders() {
     useCallback(() => {
       void load();
     }, [load])
-  );
-
-  useEffect(
-    () => subscribeMainTabSelected(() => void load()),
-    [load]
   );
 
   const refresh = useCallback(async () => {

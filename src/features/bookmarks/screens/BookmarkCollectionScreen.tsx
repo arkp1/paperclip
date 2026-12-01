@@ -141,10 +141,10 @@ export function BookmarkCollectionScreen({ collection, title }: BookmarkCollecti
       <FlatList
         data={rows}
         keyExtractor={(row) => row[0]?.id ?? "empty-row"}
-        initialNumToRender={viewMode === "grid" ? 5 : 7}
-        maxToRenderPerBatch={6}
-        windowSize={5}
-        updateCellsBatchingPeriod={32}
+        initialNumToRender={8}
+        maxToRenderPerBatch={8}
+        windowSize={7}
+        updateCellsBatchingPeriod={50}
         removeClippedSubviews
         onEndReached={() => {
           void loadMore();
