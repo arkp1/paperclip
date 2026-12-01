@@ -60,7 +60,7 @@ export function HomeScreen() {
   const bottomInset = useFloatingNavigationInset();
   const setCarouselActive = useTabSwipeCarouselControl();
   const reduceMotion = useReducedMotion();
-  const overviewWidth = Math.max(240, width - spacing[6] * 2);
+  const overviewWidth = Math.max(240, width - spacing[3] * 2);
   const overviewCardWidth = overviewWidth;
   const overviewCompactWidth = Math.round(overviewCardWidth * 0.4);
   const overviewInterval = overviewCardWidth;
@@ -405,17 +405,13 @@ export function HomeScreen() {
             }}
           />
         ) : (
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.horizontalContent}
-          >
+          <View style={styles.grid}>
             {folders.map((folder) => (
-              <View key={folder.id} style={styles.folderSlide}>
+              <View key={folder.id} style={styles.gridItem}>
                 <FolderCard folder={folder} onPress={openFolder} />
               </View>
             ))}
-          </ScrollView>
+          </View>
         )}
 
         <View style={styles.sectionHeaderRow}>

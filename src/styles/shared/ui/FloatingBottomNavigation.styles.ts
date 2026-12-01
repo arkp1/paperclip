@@ -9,9 +9,9 @@ export const styles = StyleSheet.create({
     position: "absolute",
     left: 0,
     right: 0,
-    alignItems: "flex-end",
-    paddingLeft: spacing[6],
-    paddingRight: 76,
+    alignItems: "center",
+    paddingLeft: 72,
+    paddingRight: 72,
   },
   capsule: {
     flexDirection: "row",

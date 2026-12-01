@@ -304,7 +304,7 @@ function TabItem({
         Easing.bezier(0.2, 0, 0, 1)
       )}
       onLayout={(event) => onLayout(index, event.nativeEvent.layout)}
-      style={{ width: isFocused ? 104 : 54 }}
+      style={{ width: isFocused ? 96 : 48 }}
     >
       <ScalePressable
         accessibilityRole="tab"
