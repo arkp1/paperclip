@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { View } from "react-native";
+import { Keyboard, View } from "react-native";
 
 import { validateFolderName } from "@/features/folders/validation";
 import { AppDialog } from "@/shared/ui/AppDialog";
@@ -78,12 +78,15 @@ export function FolderNameDialog({
       const message = await onSubmit(validation.name, colorKey);
       if (message) {
         setError(message);
-      } else {
-        onClose();
+        setSubmitting(false);
+        return;
       }
+      // Let the IME start retracting before the modal begins its exit.
+      // Keeping the submit state set avoids a button/layout flash mid-close.
+      Keyboard.dismiss();
+      onClose();
     } catch {
       setError("Something went wrong while saving the folder.");
-    } finally {
       setSubmitting(false);
     }
   };

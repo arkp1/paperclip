@@ -14,7 +14,12 @@ import { FolderCard } from "@/features/folders/components/FolderCard";
 import { FolderNameDialog } from "@/features/folders/components/FolderNameDialog";
 import { FolderNameSheet } from "@/features/folders/components/FolderNameSheet";
 import { SmartCollectionCard } from "@/features/folders/components/SmartCollectionCard";
-import { createPrivateFolder, setFolderPrivate } from "@/features/folders/data/folderRepository";
+import {
+  createPrivateFolder,
+  renameFolder as renameFolderRecord,
+  setFolderColor,
+  setFolderPrivate,
+} from "@/features/folders/data/folderRepository";
 import { useFolders } from "@/features/folders/hooks/useFolders";
 import { unlockPrivateSpace } from "@/core/security/privateSpaceSession";
 import type { Folder, FolderDeleteStrategy } from "@/features/folders/types";
@@ -44,7 +49,6 @@ export function FoldersScreen() {
     refresh,
     reload,
     create,
-    rename,
     remove,
   } = useFolders();
   const {
@@ -100,7 +104,12 @@ export function FoldersScreen() {
     }
 
     try {
-      await rename(renameFolder.id, name, colorKey);
+      await renameFolderRecord(renameFolder.id, name);
+      await setFolderColor(renameFolder.id, colorKey);
+      // Update the card only after the dialog and IME have finished closing.
+      setTimeout(() => {
+        void reload();
+      }, 320);
       return null;
     } catch (error) {
       return describeFolderError(error);
