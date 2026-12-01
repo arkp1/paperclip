@@ -78,8 +78,17 @@ export function MainPager() {
         overScrollMode="never"
         overdrag={false}
         onPageScroll={(event) => {
-          scrollProgress.value =
+          const progress =
             event.nativeEvent.position + event.nativeEvent.offset;
+          scrollProgress.value = progress;
+          const nearest = Math.max(
+            0,
+            Math.min(ROUTES.length - 1, Math.round(progress))
+          );
+          if (nearest !== activeIndexRef.current) {
+            activeIndexRef.current = nearest;
+            setActiveIndex(nearest);
+          }
         }}
         onPageSelected={(event) => {
           const next = event.nativeEvent.position;
