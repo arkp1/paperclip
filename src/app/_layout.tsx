@@ -86,8 +86,10 @@ function ThemedNavigator() {
         <Stack
           screenOptions={{
             headerShown: false,
-            animation: reduceMotion ? "none" : "slide_from_right",
-            animationDuration: 120,
+            // Android's slide_from_right uses the medium system duration
+            // (~300 ms). ios_from_right is the short system slide (~200 ms),
+            // so collection/search screens open noticeably faster.
+            animation: reduceMotion ? "none" : "ios_from_right",
             contentStyle: { backgroundColor: theme.colors.background },
           }}
         />
