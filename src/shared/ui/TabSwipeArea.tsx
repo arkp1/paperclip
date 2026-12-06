@@ -52,9 +52,11 @@ type TabSwipeGuardContextValue = {
 const TabSwipeGuardContext =
   createContext<TabSwipeGuardContextValue | null>(null);
 
-const TabSwipeControlContext = createContext<
-  ((active: boolean) => void) | null
->(null);
+export type TabSwipeControl = (active: boolean) => void;
+
+export const TabSwipeControlContext = createContext<TabSwipeControl | null>(
+  null
+);
 
 /**
  * Wraps horizontal scrollers that must take priority over page swipes.
