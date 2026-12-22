@@ -1,6 +1,9 @@
 import { validateHttpUrl } from "@/shared/utils/url";
 import { isSafeRemoteHttpUrl } from "@/shared/utils/safeRemoteUrl";
-import { fetchSafeRemote } from "@/shared/utils/safeFetch";
+import {
+  BROWSER_HTML_HEADERS,
+  fetchSafeRemote,
+} from "@/shared/utils/safeFetch";
 import { readBoundedText } from "@/shared/utils/boundedResponse";
 import { githubRepositoryPreview } from "@/features/save-link/utils/githubPreview";
 
@@ -81,7 +84,7 @@ export async function fetchLinkMetadata(rawUrl: string): Promise<LinkMetadata> {
   try {
     const { response, finalUrl } = await fetchSafeRemote(validation.url, {
       signal: controller.signal,
-      headers: { Accept: "text/html,application/xhtml+xml" },
+      headers: BROWSER_HTML_HEADERS,
     });
 
     if (!response.ok) {

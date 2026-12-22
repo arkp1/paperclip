@@ -254,7 +254,7 @@ async function copyPublicBookmarkToVault(
          fetched_at = excluded.fetched_at,
          cache_version = excluded.cache_version`,
       bookmark.id,
-      article.blocks,
+      stripPublicImageSources(article.blocks),
       article.wordCount,
       article.fetchedAt,
       article.cacheVersion
@@ -278,6 +278,37 @@ async function copyPublicBookmarkToVault(
         setting.updatedAt
       );
     }
+  }
+}
+
+/**
+ * Article images are cached in the public document directory. Vault rows must
+ * never reference those files, otherwise a private article leaks plaintext
+ * images on disk. The image URL remains, so the reader can still show remote
+ * images while online.
+ */
+function stripPublicImageSources(raw: string): string {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) {
+      return raw;
+    }
+    return JSON.stringify(
+      parsed.map((block) => {
+        if (typeof block !== "object" || block === null) {
+          return block;
+        }
+        const record = block as Record<string, unknown>;
+        if (record.type !== "image") {
+          return record;
+        }
+        const copy = { ...record };
+        delete copy.localSrc;
+        return copy;
+      })
+    );
+  } catch {
+    return raw;
   }
 }
 
@@ -550,7 +581,7 @@ async function copyVaultBookmarkToPublic(
          fetched_at = excluded.fetched_at,
          cache_version = excluded.cache_version`,
       bookmark.id,
-      article.blocks,
+      stripPublicImageSources(article.blocks),
       article.wordCount,
       article.fetchedAt,
       article.cacheVersion

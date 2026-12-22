@@ -8,7 +8,10 @@ import {
 import { getReadableBookmarkById } from "@/features/bookmarks/data/bookmarkRepository";
 import { isReadableArticleUrl } from "@/features/reader/utils/isReadableArticleUrl";
 import { isSafeRemoteHttpUrl } from "@/shared/utils/safeRemoteUrl";
-import { fetchSafeRemote } from "@/shared/utils/safeFetch";
+import {
+  BROWSER_HTML_HEADERS,
+  fetchSafeRemote,
+} from "@/shared/utils/safeFetch";
 import { readBoundedText } from "@/shared/utils/boundedResponse";
 import {
   cacheArticleImage,
@@ -65,7 +68,6 @@ export async function loadArticle(
     }
   }
 
-  const privacy = await getBookmarkPrivacy(bookmarkId);
   let fetched: CachedArticle;
   try {
     fetched = await fetchArticle(bookmark.originalUrl);
@@ -78,7 +80,9 @@ export async function loadArticle(
   }
 
   await saveArticle(bookmarkId, fetched);
-  void cacheArticleImagesForBookmark(bookmarkId, fetched, privacy);
+  void cacheArticleImagesForBookmark(bookmarkId, fetched).catch(() => {
+    // Text remains available even if image caching fails.
+  });
   return fetched;
 }
 
@@ -187,7 +191,7 @@ async function fetchArticle(url: string): Promise<CachedArticle> {
   try {
     const { response, finalUrl } = await fetchSafeRemote(url, {
       signal: controller.signal,
-      headers: { Accept: "text/html,application/xhtml+xml" },
+      headers: BROWSER_HTML_HEADERS,
     });
 
     if (!response.ok) {
@@ -418,14 +422,24 @@ async function cacheArticleImages(
 
 async function cacheArticleImagesForBookmark(
   bookmarkId: string,
-  article: CachedArticle,
-  privacy: Awaited<ReturnType<typeof getBookmarkPrivacy>>
+  article: CachedArticle
 ): Promise<void> {
+  // Re-read privacy at the point of use: the bookmark may have been moved into
+  // the vault while the article was downloading.
+  const privacy = await getBookmarkPrivacy(bookmarkId).catch(
+    () => "unavailable" as const
+  );
   if (privacy !== "public") {
     return;
   }
   const blocks = await cacheArticleImages(article.blocks);
   if (blocks === article.blocks) {
+    return;
+  }
+  const latestPrivacy = await getBookmarkPrivacy(bookmarkId).catch(
+    () => "unavailable" as const
+  );
+  if (latestPrivacy !== "public") {
     return;
   }
   await saveArticle(bookmarkId, { ...article, blocks });
@@ -435,10 +449,9 @@ async function hydrateCachedArticleImages(
   bookmarkId: string,
   article: CachedArticle
 ): Promise<void> {
-  const privacy = await getBookmarkPrivacy(bookmarkId).catch(
-    () => "unavailable" as const
-  );
-  await cacheArticleImagesForBookmark(bookmarkId, article, privacy);
+  await cacheArticleImagesForBookmark(bookmarkId, article).catch(() => {
+    // Cached text remains readable if image hydration cannot complete.
+  });
 }
 
 function isArticleBlock(value: unknown): value is ArticleBlock {

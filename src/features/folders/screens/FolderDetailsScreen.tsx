@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { FlatList, RefreshControl, View } from "react-native";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AppState, FlatList, RefreshControl, View } from "react-native";
 
 import { appAlert as Alert } from "@/shared/ui/appAlert";
-import { useRouter } from "expo-router";
+import { useFocusEffect, useRouter } from "expo-router";
 
 import { BookmarkCard } from "@/features/bookmarks/components/BookmarkCard";
 import { BookmarkActionsDialog } from "@/features/bookmarks/components/BookmarkActionsDialog";
@@ -16,6 +16,7 @@ import { useBookmarkViewMode } from "@/features/bookmarks/hooks/useBookmarkViewM
 import { useFolderBookmarks } from "@/features/bookmarks/hooks/useFolderBookmarks";
 import { refreshMissingPreviews } from "@/features/bookmarks/services/previewService";
 import {
+  isPrivateSpaceUnlocked,
   unlockPrivateSpace,
   usePrivateSpaceSession,
 } from "@/core/security/privateSpaceSession";
@@ -72,6 +73,24 @@ export function FolderDetailsScreen({ folderId }: FolderDetailsScreenProps) {
   const [viewDirection, setViewDirection] = useState<1 | -1>(1);
   const [refreshing, setRefreshing] = useState(false);
   const { isUnlocked } = usePrivateSpaceSession();
+  const isLockedPrivate = Boolean(folder?.isPrivate && !isUnlocked);
+  const pendingDismiss = useRef(false);
+  const dismissed = useRef(false);
+  const isFocused = useRef(false);
+
+  const dismissWhenActive = useCallback(() => {
+    if (dismissed.current) {
+      return;
+    }
+    if (!isFocused.current || AppState.currentState !== "active") {
+      pendingDismiss.current = true;
+      return;
+    }
+    pendingDismiss.current = false;
+    dismissed.current = true;
+    navigateBack(router);
+  }, [router]);
+
   const rows = useMemo(() => {
     if (viewMode !== "grid") {
       return bookmarks.map((bookmark) => [bookmark]);
@@ -89,15 +108,48 @@ export function FolderDetailsScreen({ folderId }: FolderDetailsScreenProps) {
     }
   }, [folder?.isPrivate, isUnlocked, reloadBookmarks]);
 
+  useFocusEffect(
+    useCallback(() => {
+      isFocused.current = true;
+      if (folder?.isPrivate && !isPrivateSpaceUnlocked()) {
+        dismissWhenActive();
+      }
+      return () => {
+        isFocused.current = false;
+      };
+    }, [dismissWhenActive, folder?.isPrivate])
+  );
+
   useEffect(() => {
-    if (folder?.isPrivate && !isUnlocked) {
+    const subscription = AppState.addEventListener("change", (nextState) => {
+      if (
+        nextState === "active" &&
+        (pendingDismiss.current || folder?.isPrivate) &&
+        !isPrivateSpaceUnlocked()
+      ) {
+        dismissWhenActive();
+      }
+    });
+    return () => {
+      subscription.remove();
+    };
+  }, [dismissWhenActive, folder?.isPrivate]);
+
+  useEffect(() => {
+    if (isUnlocked) {
+      pendingDismiss.current = false;
+      dismissed.current = false;
+      return;
+    }
+    if (folder?.isPrivate) {
       setSelectedBookmark(null);
       setActionsVisible(false);
+      setSortVisible(false);
       setRenameVisible(false);
       setDeleteVisible(false);
-      navigateBack(router);
+      dismissWhenActive();
     }
-  }, [folder?.isPrivate, isUnlocked, router]);
+  }, [dismissWhenActive, folder?.isPrivate, isUnlocked]);
 
   const unlockCurrentFolder = async () => {
     const result = await unlockPrivateSpace();
@@ -189,13 +241,13 @@ export function FolderDetailsScreen({ folderId }: FolderDetailsScreenProps) {
   return (
     <Screen>
       <TopAppBar
-        title={folder?.name ?? "Folder"}
+        title={isLockedPrivate ? "Folder" : (folder?.name ?? "Folder")}
         icon="folder-outline"
         onBack={() => navigateBack(router)}
         actions={
           folder &&
           status === "ready" &&
-          (!folder.isPrivate || isUnlocked) ? (
+          !isLockedPrivate ? (
             <>
               <IconButton
                 icon="sort-variant"
@@ -224,11 +276,11 @@ export function FolderDetailsScreen({ folderId }: FolderDetailsScreenProps) {
         }
       />
 
-      {folder && status === "ready" && bookmarks.length > 0 ? (
+      {folder && status === "ready" && !isLockedPrivate && bookmarks.length > 0 ? (
         <BookmarkViewSelector viewMode={viewMode} onChange={handleViewModeChange} />
       ) : null}
 
-      {status === "loading" || (folder?.isPrivate && !isUnlocked) ? (
+      {status === "loading" || isLockedPrivate ? (
         <LoadingState message="Opening folder…" />
       ) : status === "not_found" || status === "error" ? (
         <ErrorState

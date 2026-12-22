@@ -9,7 +9,10 @@ import {
 import { refreshBookmarkPreview } from "@/features/bookmarks/services/previewService";
 import { tryDeletePreviewImage } from "@/core/files/previewFileStore";
 import { validateFolderName } from "@/features/folders/validation";
-import { validateHttpUrl } from "@/shared/utils/url";
+import {
+  normalizeUrlForComparison,
+  validateHttpUrl,
+} from "@/shared/utils/url";
 
 export type BackupSummary = {
   folders: number;
@@ -172,16 +175,108 @@ export async function pickBackupFile(): Promise<PickedBackup | null> {
     throw new Error("This backup is too large to import.");
   }
 
-  const parsed: unknown = JSON.parse(text);
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    throw new Error("This file is not a valid backup.");
+  }
+
   const document = validateBackup(parsed);
+  const database = await getDatabase();
+  const existingFolders = await database.getAllAsync<{
+    id: string;
+    name: string;
+  }>("SELECT id, name FROM folders");
+  const existingBookmarkRows = await database.getAllAsync<{ id: string }>(
+    "SELECT id FROM bookmarks"
+  );
+  const counts = countImportableRecords(document, {
+    folderIds: existingFolders.map((row) => row.id),
+    folderNames: existingFolders.map((row) => row.name.trim().toLowerCase()),
+    bookmarkIds: existingBookmarkRows.map((row) => row.id),
+  });
   return {
     document,
-    counts: {
-      folders: document.folders.length,
-      bookmarks: document.bookmarks.length,
-      images: document.images.length,
-    },
+    counts,
   };
+}
+
+function countImportableRecords(
+  document: BackupDocument,
+  existing: {
+    folderIds: Iterable<string>;
+    folderNames: Iterable<string>;
+    bookmarkIds: Iterable<string>;
+  }
+): BackupSummary {
+  const existingFolderIds = new Set(existing.folderIds);
+  const existingNames = new Set(existing.folderNames);
+  const existingBookmarkIds = new Set(existing.bookmarkIds);
+  const imagesByBookmark = new Map<string, BackupImage>();
+  for (const image of document.images) {
+    if (!imagesByBookmark.has(image.bookmarkId)) {
+      imagesByBookmark.set(image.bookmarkId, image);
+    }
+  }
+
+  const counts: BackupSummary = { folders: 0, bookmarks: 0, images: 0 };
+
+  for (const folder of document.folders) {
+    const id = readId(folder.id);
+    const rawName = readString(folder.name);
+    const nameValidation = rawName ? validateFolderName(rawName) : null;
+    const name = nameValidation?.valid ? nameValidation.name : null;
+    if (
+      !id ||
+      !name ||
+      existingFolderIds.has(id) ||
+      existingNames.has(name.toLowerCase())
+    ) {
+      continue;
+    }
+    existingFolderIds.add(id);
+    existingNames.add(name.trim().toLowerCase());
+    counts.folders += 1;
+  }
+
+  let totalImageBytes = 0;
+  for (const bookmark of document.bookmarks) {
+    const id = readId(bookmark.id);
+    const originalUrl = readString(bookmark.originalUrl);
+    const title = readString(bookmark.title);
+    if (
+      !id ||
+      !originalUrl ||
+      !title ||
+      !validateHttpUrl(originalUrl).valid ||
+      existingBookmarkIds.has(id)
+    ) {
+      continue;
+    }
+    existingBookmarkIds.add(id);
+    counts.bookmarks += 1;
+
+    const image = imagesByBookmark.get(id);
+    const imageExtension = image?.extension.toLowerCase() ?? null;
+    if (!image || !imageExtension || !IMAGE_EXTENSIONS.has(imageExtension)) {
+      continue;
+    }
+    try {
+      const bytes = decodeBase64(image.base64);
+      if (
+        matchesImageSignature(bytes, imageExtension) &&
+        totalImageBytes + bytes.byteLength <= MAX_TOTAL_IMAGE_BYTES
+      ) {
+        totalImageBytes += bytes.byteLength;
+        counts.images += 1;
+      }
+    } catch {
+      // Unreadable images are skipped during apply.
+    }
+  }
+
+  return counts;
 }
 
 /**
@@ -327,13 +422,14 @@ export async function applyBackup(
 
       const result = await database.runAsync(
         `INSERT OR IGNORE INTO bookmarks
-          (id, original_url, canonical_url, title, title_is_user_edited,
-           description, note, folder_id, source_name, domain,
-           preview_image_path, favicon_path, preview_status,
+          (id, original_url, normalized_url, canonical_url, title,
+           title_is_user_edited, description, note, folder_id, source_name,
+           domain, preview_image_path, favicon_path, preview_status,
            preview_fetched_at, is_favorite, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         id,
         originalUrl,
+        normalizeUrlForComparison(originalUrl),
         readString(bookmark.canonicalUrl),
         title,
         readBooleanInt(bookmark.titleIsUserEdited),

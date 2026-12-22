@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { FlatList, RefreshControl, View } from "react-native";
 
 import { appAlert as Alert } from "@/shared/ui/appAlert";
@@ -64,9 +64,23 @@ export function FoldersScreen() {
   const [actionsAnchor, setActionsAnchor] = useState<MenuAnchor | null>(null);
   const [renameFolder, setRenameFolder] = useState<Folder | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Folder | null>(null);
+  const createRefreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const renameRefreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(
     () => subscribeCreateFolder(() => setCreateVisible(true)),
+    []
+  );
+
+  useEffect(
+    () => () => {
+      if (createRefreshTimer.current) {
+        clearTimeout(createRefreshTimer.current);
+      }
+      if (renameRefreshTimer.current) {
+        clearTimeout(renameRefreshTimer.current);
+      }
+    },
     []
   );
 
@@ -86,7 +100,11 @@ export function FoldersScreen() {
         await createFolder({ name, colorKey });
       }
       // Refresh the list and confirm only after the sheet and IME close.
-      setTimeout(() => {
+      if (createRefreshTimer.current) {
+        clearTimeout(createRefreshTimer.current);
+      }
+      createRefreshTimer.current = setTimeout(() => {
+        createRefreshTimer.current = null;
         void reload();
         if (isPrivate) {
           void reloadCounts();
@@ -112,7 +130,11 @@ export function FoldersScreen() {
       await renameFolderRecord(renameFolder.id, name);
       await setFolderColor(renameFolder.id, colorKey);
       // Update the card only after the dialog and IME have finished closing.
-      setTimeout(() => {
+      if (renameRefreshTimer.current) {
+        clearTimeout(renameRefreshTimer.current);
+      }
+      renameRefreshTimer.current = setTimeout(() => {
+        renameRefreshTimer.current = null;
         void reload();
       }, 460);
       return null;

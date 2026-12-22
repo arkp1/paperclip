@@ -228,6 +228,7 @@ const migrations: Migration[] = [
           END;
         `);
         await database.execAsync(`
+          DELETE FROM bookmark_search;
           INSERT INTO bookmark_search
             (bookmark_id, title, original_url, domain, description, note, folder_name)
           SELECT b.id, b.title, b.original_url, COALESCE(b.domain, ''),

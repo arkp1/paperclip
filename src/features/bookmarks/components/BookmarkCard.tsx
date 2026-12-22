@@ -4,7 +4,7 @@ import { View, type ImageStyle, type StyleProp } from "react-native";
 
 import { resolvePreviewImageUri } from "@/core/files/previewFileStore";
 import type { Bookmark, BookmarkView } from "@/features/bookmarks/types";
-import { AppText } from "@/shared/ui/AppText";
+import { HighlightedText } from "@/shared/ui/HighlightedText";
 import { ScalePressable } from "@/shared/ui/ScalePressable";
 import { MaterialCommunityIcons } from "@/shared/ui/icons";
 import { styles } from "@/styles/features/bookmarks/BookmarkCard.styles";
@@ -16,6 +16,7 @@ type BookmarkCardProps = {
   onPress: (bookmark: Bookmark | BookmarkView) => void;
   onLongPress?: (bookmark: Bookmark | BookmarkView) => void;
   onMorePress?: (bookmark: Bookmark | BookmarkView) => void;
+  highlightQuery?: string;
 };
 
 function BookmarkCardComponent({
@@ -24,6 +25,7 @@ function BookmarkCardComponent({
   onPress,
   onLongPress,
   onMorePress,
+  highlightQuery,
 }: BookmarkCardProps) {
   const { theme } = useTheme();
   const domain = getDisplayDomain(bookmark);
@@ -104,18 +106,22 @@ function BookmarkCardComponent({
               : styles.gridContent
         }
       >
-        <AppText variant="titleSmall" numberOfLines={2} style={styles.titleBlock}>
-          {bookmark.title}
-        </AppText>
+        <HighlightedText
+          text={bookmark.title}
+          query={highlightQuery ?? ""}
+          variant="titleSmall"
+          numberOfLines={2}
+          style={styles.titleBlock}
+        />
 
         <View style={styles.metaRow}>
-          <AppText
+          <HighlightedText
+            text={folderName ? `${domain} · ${folderName}` : domain}
+            query={highlightQuery ?? ""}
             variant="bodySmall"
             color={theme.colors.onSurfaceVariant}
             numberOfLines={1}
-          >
-            {folderName ? `${domain} · ${folderName}` : domain}
-          </AppText>
+          />
         </View>
       </View>
 
