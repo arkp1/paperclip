@@ -134,6 +134,15 @@ export function MainSwipePager({
     [router]
   );
 
+  const syncRouteIfActive = useCallback(
+    (next: number) => {
+      if (activeRef.current === next) {
+        navigateIfNeeded(next);
+      }
+    },
+    [navigateIfNeeded]
+  );
+
   const settleTo = useCallback(
     (target: number) => {
       const next = clampIndex(Math.round(target));
@@ -146,13 +155,11 @@ export function MainSwipePager({
       // while the pager + capsule glide together on the same spring.
       activeRef.current = next;
       onIndexChange(next);
-      progress.value = withSpring(next, springs.tabPill, (finished) => {
-        if (finished) {
-          runOnJS(navigateIfNeeded)(next);
-        }
+      progress.value = withSpring(next, springs.tabPill, () => {
+        runOnJS(syncRouteIfActive)(next);
       });
     },
-    [navigateIfNeeded, onIndexChange, progress, reduceMotion, setIndex]
+    [onIndexChange, progress, reduceMotion, setIndex, syncRouteIfActive]
   );
 
   const swipe = Gesture.Pan()

@@ -1,10 +1,20 @@
 import { getDatabase } from "@/core/database/database";
 import { withPrivacyWriteLock } from "@/core/database/privacyWriteLock";
 import {
+  getVaultSetting,
+  setVaultSetting,
+} from "@/core/database/privateVault";
+import {
   getBookmarkPrivacy,
   getVaultArticle,
   saveVaultArticle,
 } from "@/core/database/privateVaultRepository";
+import {
+  getSetting,
+  setSetting,
+} from "@/core/preferences/appSettingsRepository";
+import { contentAnnotationKey } from "@/features/reader/services/annotationService";
+import { stableBlockKey } from "@/features/reader/utils/paginate";
 import {
   getReadableBookmarkById,
   updateBookmarkMetadata,
@@ -37,6 +47,8 @@ export type ArticleBlock =
       type: "heading" | "paragraph" | "quote";
       text: string;
       sourceKey?: string;
+      /** UTF-16 start offset within the unpaginated original block text. */
+      sourceOffset?: number;
     }
   | {
       type: "image";
@@ -166,6 +178,120 @@ async function getCachedArticle(
   }
 }
 
+function normalizeBlockSignature(block: ArticleBlock): string {
+  if (block.type === "image") {
+    return `image:${block.src}`;
+  }
+  return `${block.type}:${block.text.toLowerCase().replace(/[^a-z0-9]+/g, "")}`;
+}
+
+function computeStableKeys(blocks: ArticleBlock[]): string[] {
+  const occurrences = new Map<string, number>();
+  return blocks.map((block) => {
+    const identity =
+      block.type === "image"
+        ? `image:${block.src}:${block.alt}`
+        : `${block.type}:${block.text}`;
+    const occurrence = occurrences.get(identity) ?? 0;
+    occurrences.set(identity, occurrence + 1);
+    return stableBlockKey(identity, occurrence);
+  });
+}
+
+async function migrateAnnotationKeysLocked(
+  bookmarkId: string,
+  privacy: "public" | "private",
+  previousBlocksRaw: string | null,
+  nextBlocks: ArticleBlock[]
+): Promise<void> {
+  if (!previousBlocksRaw) {
+    return;
+  }
+  const settingKey = `reader_annotations:${bookmarkId}` as const;
+  const rawAnnotations =
+    privacy === "private"
+      ? await getVaultSetting(settingKey)
+      : await getSetting(settingKey);
+  if (!rawAnnotations) {
+    return;
+  }
+  const parsedOldBlocks = JSON.parse(previousBlocksRaw);
+  const parsedAnnotations = JSON.parse(rawAnnotations);
+  if (!Array.isArray(parsedOldBlocks) || !Array.isArray(parsedAnnotations)) {
+    return;
+  }
+  const oldBlocks = parsedOldBlocks.filter(isArticleBlock);
+  if (oldBlocks.length === 0 || parsedAnnotations.length === 0) {
+    return;
+  }
+
+  const nextKeys = computeStableKeys(nextBlocks);
+  const nextBySig = new Map<string, string[]>();
+  nextBlocks.forEach((block, index) => {
+    if (block.type === "image") return;
+    const sig = normalizeBlockSignature(block);
+    const list = nextBySig.get(sig);
+    if (list) {
+      list.push(nextKeys[index]!);
+    } else {
+      nextBySig.set(sig, [nextKeys[index]!]);
+    }
+  });
+
+  const oldKeys = computeStableKeys(oldBlocks);
+  const remap = new Map<string, string>();
+  const oldSigOccurrences = new Map<string, number>();
+  oldBlocks.forEach((block, index) => {
+    if (block.type === "image") return;
+    const sig = normalizeBlockSignature(block);
+    const occ = oldSigOccurrences.get(sig) ?? 0;
+    oldSigOccurrences.set(sig, occ + 1);
+    const candidates = nextBySig.get(sig);
+    const targetKey = candidates?.[occ];
+    if (!targetKey) return;
+    const oldStable = oldKeys[index]!;
+    if (oldStable !== targetKey) {
+      remap.set(oldStable, targetKey);
+    }
+    const oldContent = contentAnnotationKey(block);
+    if (oldContent !== targetKey) {
+      remap.set(oldContent, targetKey);
+    }
+  });
+
+  if (remap.size === 0) {
+    return;
+  }
+
+  let changed = false;
+  const migrated = parsedAnnotations.map((entry: unknown) => {
+    if (!entry || typeof entry !== "object" || !("blockKey" in entry)) {
+      return entry;
+    }
+    const blockKey = (entry as { blockKey?: unknown }).blockKey;
+    if (typeof blockKey !== "string") {
+      return entry;
+    }
+    const nextKey = remap.get(blockKey);
+    if (!nextKey || nextKey === blockKey) {
+      return entry;
+    }
+    changed = true;
+    return { ...(entry as Record<string, unknown>), blockKey: nextKey };
+  });
+
+  if (!changed) {
+    return;
+  }
+
+  const serialized = JSON.stringify(migrated);
+  if (privacy === "private") {
+    await setVaultSetting(settingKey, serialized);
+  } else {
+    await setSetting(settingKey, serialized);
+  }
+}
+
 async function saveArticle(
   bookmarkId: string,
   article: CachedArticle
@@ -176,6 +302,15 @@ async function saveArticle(
       throw new Error("The private vault is locked.");
     }
     if (privacy === "private") {
+      const previous = await getVaultArticle(bookmarkId).catch(() => null);
+      if (previous?.blocks) {
+        await migrateAnnotationKeysLocked(
+          bookmarkId,
+          "private",
+          previous.blocks,
+          article.blocks
+        ).catch(() => undefined);
+      }
       await saveVaultArticle(
         bookmarkId,
         JSON.stringify(article.blocks),
@@ -186,6 +321,20 @@ async function saveArticle(
       return;
     }
     const database = await getDatabase();
+    const previous = await database
+      .getFirstAsync<{ blocks: string | null }>(
+        "SELECT blocks FROM article_contents WHERE bookmark_id = ?",
+        bookmarkId
+      )
+      .catch(() => null);
+    if (previous?.blocks) {
+      await migrateAnnotationKeysLocked(
+        bookmarkId,
+        "public",
+        previous.blocks,
+        article.blocks
+      ).catch(() => undefined);
+    }
     await database.runAsync(
       `INSERT INTO article_contents (bookmark_id, blocks, word_count, fetched_at, cache_version)
        VALUES (?, ?, ?, ?, ?)

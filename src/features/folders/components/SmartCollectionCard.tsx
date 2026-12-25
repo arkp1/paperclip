@@ -144,7 +144,7 @@ export function SmartCollectionCard({
   return (
     <ScalePressable
       accessibilityRole="button"
-      accessibilityLabel={`${title}. ${subtitle}.`}
+      accessibilityLabel={`${title}. ${subtitle}.${typeof count === "number" ? ` ${count}.` : ""}`}
       onPress={onPress}
       scaleTo={0.975}
       style={[

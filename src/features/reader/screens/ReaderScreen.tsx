@@ -124,6 +124,8 @@ type ReaderScreenProps = {
 type TextSelectionState = {
   blockKey: string;
   blockText: string;
+  fullBlockText: string;
+  sourceOffset: number;
   tokens: WordToken[];
   startWord: number;
   endWord: number;
@@ -566,6 +568,19 @@ export function ReaderScreen({ bookmarkId }: ReaderScreenProps) {
       preferences.paginate,
     ]
   );
+  const fullBlockTextByKey = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const block of keyedBlocks) {
+      if (block.type !== "image" && block.sourceKey) {
+        map.set(block.sourceKey, block.text);
+      }
+    }
+    return map;
+  }, [keyedBlocks]);
+  const prevLayoutRef = useRef({
+    paginate: preferences.paginate,
+    pageCount: pages.length,
+  });
   const hasPaginatedContent = pages.some((item) => item.blocks.length > 0);
   const displayProgress = completed
     ? 1
@@ -657,12 +672,13 @@ export function ReaderScreen({ bookmarkId }: ReaderScreenProps) {
     setSearchCursor(0);
   }, [searchQuery]);
   useEffect(() => {
+    const prevLayout = prevLayoutRef.current;
     if (latestProgress.current) {
       const preservedProgress =
-        preferences.paginate && pageCountRef.current > 0
+        prevLayout.paginate && prevLayout.pageCount > 0
           ? pageIndexRef.current === 0
             ? 0
-            : (pageIndexRef.current + 0.5) / pageCountRef.current
+            : (pageIndexRef.current + 0.5) / prevLayout.pageCount
           : latestProgress.current.progress;
       savedProgressRef.current = {
         ...latestProgress.current,
@@ -670,8 +686,14 @@ export function ReaderScreen({ bookmarkId }: ReaderScreenProps) {
         updatedAt: Date.now(),
       };
     }
+    prevLayoutRef.current = {
+      paginate: preferences.paginate,
+      pageCount: pages.length,
+    };
+    clearTextSelection();
     restoredRef.current = false;
   }, [
+    clearTextSelection,
     fontFamily,
     preferences.fontSize,
     preferences.lineHeight,
@@ -682,6 +704,13 @@ export function ReaderScreen({ bookmarkId }: ReaderScreenProps) {
     width,
     height,
   ]);
+
+  useEffect(() => {
+    prevLayoutRef.current = {
+      paginate: preferences.paginate,
+      pageCount: pages.length,
+    };
+  }, [pages.length, preferences.paginate]);
   const speechParagraphs = useMemo(
     () =>
       blocks
@@ -1253,7 +1282,9 @@ export function ReaderScreen({ bookmarkId }: ReaderScreenProps) {
     blockKey: string,
     blockText: string,
     event: GestureResponderEvent,
-    paginated: boolean
+    paginated: boolean,
+    sourceOffset = 0,
+    fullBlockText = blockText
   ) => {
     const tokens = tokenizeWords(blockText);
     if (tokens.length === 0) {
@@ -1287,6 +1318,8 @@ export function ReaderScreen({ bookmarkId }: ReaderScreenProps) {
     setTextSelection({
       blockKey,
       blockText,
+      fullBlockText,
+      sourceOffset,
       tokens,
       startWord: wordIndex,
       endWord: wordIndex,
@@ -1370,14 +1403,20 @@ export function ReaderScreen({ bookmarkId }: ReaderScreenProps) {
       showAnnotationsUnavailable();
       return;
     }
-    const { startOffset, endOffset, selectedText } = buildSelectionPayload(
+    const localPayload = buildSelectionPayload(
       active.blockText,
       active.tokens,
       active.startWord,
       active.endWord
     );
+    const startOffset = active.sourceOffset + localPayload.startOffset;
+    const endOffset = active.sourceOffset + localPayload.endOffset;
+    const { selectedText } = localPayload;
     const isFullParagraph =
-      active.startWord === 0 && active.endWord === active.tokens.length - 1;
+      active.sourceOffset === 0 &&
+      active.blockText.length === active.fullBlockText.length &&
+      active.startWord === 0 &&
+      active.endWord === active.tokens.length - 1;
 
     annotationWriteRef.current = true;
     setAnnotationWritePending(true);
@@ -1717,13 +1756,46 @@ export function ReaderScreen({ bookmarkId }: ReaderScreenProps) {
             : legacyMatches.length > 0
               ? contentKey
               : blockKey;
-        const isSelectingBlock = textSelection?.blockKey === annotationTarget;
+        const fragmentOffset = block.sourceOffset ?? 0;
+        const fragmentEnd = fragmentOffset + block.text.length;
+        const fullBlockText = fullBlockTextByKey.get(blockKey) ?? block.text;
+        const isSelectingBlock =
+          textSelection?.blockKey === annotationTarget &&
+          textSelection.sourceOffset === fragmentOffset &&
+          textSelection.blockText === block.text;
         const selectionTint = isSelectingBlock
           ? tints[textSelection.color]
           : null;
         const notesToShow = blockAnnotations.filter((item) => Boolean(item.note));
+        const fragmentAnnotations =
+          fragmentOffset === 0 && block.text.length === fullBlockText.length
+            ? blockAnnotations
+            : blockAnnotations.flatMap((annotation) => {
+                if (
+                  annotation.startOffset === undefined ||
+                  annotation.endOffset === undefined
+                ) {
+                  return [annotation];
+                }
+                const overlapStart = Math.max(
+                  annotation.startOffset,
+                  fragmentOffset
+                );
+                const overlapEnd = Math.min(annotation.endOffset, fragmentEnd);
+                if (overlapEnd <= overlapStart) {
+                  return [];
+                }
+                return [
+                  {
+                    ...annotation,
+                    startOffset: overlapStart - fragmentOffset,
+                    endOffset: overlapEnd - fragmentOffset,
+                    selectedText: undefined,
+                  },
+                ];
+              });
         const highlightSegments = !isSelectingBlock
-          ? resolveBlockHighlightRanges(block.text, blockAnnotations)
+          ? resolveBlockHighlightRanges(block.text, fragmentAnnotations)
           : [];
 
         return (
@@ -1765,7 +1837,9 @@ export function ReaderScreen({ bookmarkId }: ReaderScreenProps) {
                         annotationTarget,
                         block.text,
                         event,
-                        paginated
+                        paginated,
+                        fragmentOffset,
+                        fullBlockText
                       );
                     }
                   : undefined

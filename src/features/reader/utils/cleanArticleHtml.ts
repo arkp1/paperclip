@@ -30,17 +30,56 @@ const VOID_TAGS = new Set([
   "wbr",
 ]);
 
+function parseAttrs(attrs: string): Map<string, string | true> {
+  const result = new Map<string, string | true>();
+  let i = 0;
+  const len = attrs.length;
+  while (i < len) {
+    while (i < len && /\s/.test(attrs[i]!)) i += 1;
+    if (i >= len) break;
+    const nameStart = i;
+    while (i < len && !/[\s=/>]/.test(attrs[i]!)) i += 1;
+    if (i === nameStart) {
+      i += 1;
+      continue;
+    }
+    const name = attrs.slice(nameStart, i).toLowerCase();
+    while (i < len && /\s/.test(attrs[i]!)) i += 1;
+    if (attrs[i] !== "=") {
+      if (!result.has(name)) {
+        result.set(name, true);
+      }
+      continue;
+    }
+    i += 1;
+    while (i < len && /\s/.test(attrs[i]!)) i += 1;
+    let value = "";
+    const quote = attrs[i];
+    if (quote === '"' || quote === "'") {
+      i += 1;
+      const valStart = i;
+      while (i < len && attrs[i] !== quote) i += 1;
+      value = attrs.slice(valStart, i);
+      if (i < len) i += 1;
+    } else {
+      const valStart = i;
+      while (i < len && !/[\s>]/.test(attrs[i]!)) i += 1;
+      value = attrs.slice(valStart, i);
+    }
+    if (!result.has(name)) {
+      result.set(name, value);
+    }
+  }
+  return result;
+}
+
 function readAttr(attrs: string, name: string): string | null {
-  const match = attrs.match(
-    new RegExp(`(?:^|\\s)${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, "i")
-  );
-  return match?.[1] ?? match?.[2] ?? match?.[3] ?? null;
+  const value = parseAttrs(attrs).get(name.toLowerCase());
+  return typeof value === "string" ? value : null;
 }
 
 function hasBooleanAttr(attrs: string, name: string): boolean {
-  return new RegExp(`(?:^|\\s)${name}(?:\\s*=\\s*(?:"[^"]*"|'[^']*'|[^\\s>]+))?(?=\\s|$)`, "i").test(
-    attrs
-  );
+  return parseAttrs(attrs).has(name.toLowerCase());
 }
 
 function isHiddenNode(tag: string, attrs: string): boolean {

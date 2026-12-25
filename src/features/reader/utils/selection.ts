@@ -308,24 +308,43 @@ export function resolveBlockHighlightRanges<T extends HighlightRangeInput>(
     }
   }
 
-  // Prefer shorter/partial spans when sorting ties so exact phrases stay crisp
-  // on top of legacy full-paragraph highlights.
-  resolved.sort((a, b) => a.start - b.start || a.end - b.end);
+  // Paint wider/containing ranges first, then carve out narrower/partial spans
+  // so interior highlights remain visible and tappable without losing the outer
+  // highlight on either side.
+  resolved.sort(
+    (a, b) =>
+      b.end - b.start - (a.end - a.start) ||
+      a.start - b.start ||
+      a.end - b.end
+  );
 
-  const nonOverlapping: ResolvedHighlightSegment<T>[] = [];
-  let cursor = 0;
-  for (const segment of resolved) {
-    const start = Math.max(segment.start, cursor);
-    if (segment.end <= start) {
-      continue;
+  let nonOverlapping: ResolvedHighlightSegment<T>[] = [];
+  for (const incoming of resolved) {
+    const next: ResolvedHighlightSegment<T>[] = [];
+    for (const existing of nonOverlapping) {
+      if (existing.end <= incoming.start || existing.start >= incoming.end) {
+        next.push(existing);
+        continue;
+      }
+      if (existing.start < incoming.start) {
+        next.push({
+          start: existing.start,
+          end: incoming.start,
+          annotation: existing.annotation,
+        });
+      }
+      if (existing.end > incoming.end) {
+        next.push({
+          start: incoming.end,
+          end: existing.end,
+          annotation: existing.annotation,
+        });
+      }
     }
-    nonOverlapping.push({
-      start,
-      end: segment.end,
-      annotation: segment.annotation,
-    });
-    cursor = segment.end;
+    next.push(incoming);
+    nonOverlapping = next;
   }
 
+  nonOverlapping.sort((a, b) => a.start - b.start || a.end - b.end);
   return nonOverlapping;
 }

@@ -29,6 +29,7 @@ import {
   type AccentKey,
 } from "@/theme";
 import type { ThemeMode } from "@/theme/ThemeProvider";
+import { withPrivacyWriteLock } from "@/core/database/privacyWriteLock";
 import { resetPrivateVault } from "@/core/database/privateVault";
 import { resetLegacyPrivateDataInPublicDatabase } from "@/core/database/vaultTransfers";
 import { lockPrivateSpace } from "@/core/security/privateSpaceSession";
@@ -116,7 +117,9 @@ export function SettingsScreen() {
     let resetError: unknown = null;
 
     try {
-      await resetPrivateVault();
+      await withPrivacyWriteLock(async () => {
+        await resetPrivateVault();
+      });
     } catch (error: unknown) {
       resetError = error;
       console.warn("[vault-reset] vault", error);

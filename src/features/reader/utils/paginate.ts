@@ -402,6 +402,8 @@ export function paginate(
 
     const activeUnitsPerLine =
       originalBlock.type === "quote" ? quoteUnitsPerLine : unitsPerLine;
+    const baseOffset = originalBlock.sourceOffset ?? 0;
+    let searchFrom = 0;
     let remainingText = originalBlock.text;
 
     while (remainingText.length > 0) {
@@ -425,7 +427,15 @@ export function paginate(
         if (!forced.text) {
           break;
         }
-        current.push({ ...originalBlock, text: forced.text });
+        const forcedAt = originalBlock.text.indexOf(forced.text, searchFrom);
+        const forcedOffset = baseOffset + (forcedAt >= 0 ? forcedAt : searchFrom);
+        searchFrom =
+          forcedAt >= 0 ? forcedAt + forced.text.length : searchFrom + forced.text.length;
+        current.push({
+          ...originalBlock,
+          text: forced.text,
+          sourceOffset: forcedOffset,
+        });
         usedHeight += gap + forced.linesUsed * lineHeight;
         hasPriorChild = true;
         remainingText = forced.rest;
@@ -461,7 +471,15 @@ export function paginate(
         break;
       }
 
-      current.push({ ...originalBlock, text: chunk.text });
+      const chunkAt = originalBlock.text.indexOf(chunk.text, searchFrom);
+      const chunkOffset = baseOffset + (chunkAt >= 0 ? chunkAt : searchFrom);
+      searchFrom =
+        chunkAt >= 0 ? chunkAt + chunk.text.length : searchFrom + chunk.text.length;
+      current.push({
+        ...originalBlock,
+        text: chunk.text,
+        sourceOffset: chunkOffset,
+      });
       usedHeight += gap + chunk.linesUsed * lineHeight;
       hasPriorChild = true;
       remainingText = chunk.rest;

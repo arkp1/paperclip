@@ -382,6 +382,9 @@ export function BookmarkActionsDialog({
   const [copied, setCopied] = useState(false);
   const copiedProgress = useSharedValue(0);
   const [favoriteOverride, setFavoriteOverride] = useState<boolean | null>(null);
+  const confirmedFavoriteRef = useRef<boolean>(bookmark?.isFavorite ?? false);
+  const favoriteReqIdRef = useRef(0);
+  const prevBookmarkIdRef = useRef<string | null>(bookmark?.id ?? null);
   const [favoritePopTick, setFavoritePopTick] = useState(0);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Keep the last bookmark while the sheet animates out.
@@ -397,6 +400,12 @@ export function BookmarkActionsDialog({
   useEffect(() => {
     if (bookmark) {
       setDisplayedBookmark(bookmark);
+      if (prevBookmarkIdRef.current !== bookmark.id) {
+        prevBookmarkIdRef.current = bookmark.id;
+        confirmedFavoriteRef.current = bookmark.isFavorite;
+        favoriteReqIdRef.current += 1;
+        setFavoriteOverride(null);
+      }
     }
   }, [bookmark]);
 
@@ -799,15 +808,20 @@ export function BookmarkActionsDialog({
 
   const toggleFavorite = async () => {
     const nextFavorite = !effectiveIsFavorite;
+    const reqId = ++favoriteReqIdRef.current;
+    setError(null);
     setFavoriteOverride(nextFavorite);
     setFavoritePopTick((tick) => tick + 1);
     haptics.selection();
     try {
       await setBookmarkFavorite(activeBookmark.id, nextFavorite);
+      confirmedFavoriteRef.current = nextFavorite;
       onChanged();
     } catch {
-      setFavoriteOverride(null);
-      setError("Could not update favorites.");
+      if (favoriteReqIdRef.current === reqId) {
+        setFavoriteOverride(confirmedFavoriteRef.current);
+        setError("Could not update favorites.");
+      }
     }
   };
 

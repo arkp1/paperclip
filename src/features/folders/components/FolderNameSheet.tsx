@@ -390,6 +390,7 @@ export function FolderNameSheet({
   });
 
   const drag = Gesture.Pan()
+    .enabled(!submitting)
     .minDistance(0)
     .onBegin(() => {
       dragStart.value = offset.value;
@@ -399,6 +400,10 @@ export function FolderNameSheet({
       offset.value = raw >= 0 ? raw : raw / (1 + Math.abs(raw) / 90);
     })
     .onEnd((event) => {
+      if (submittingRef.current) {
+        offset.value = withSpring(0, springs.sheetSnap);
+        return;
+      }
       if (offset.value > 96 || event.velocityY > 850) {
         runOnJS(handleClose)();
         return;

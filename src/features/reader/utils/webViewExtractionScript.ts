@@ -475,7 +475,11 @@ export function buildExtractionScript(options: ExtractionScriptOptions): string 
         title: best.title || fallbackTitle,
         byline: best.byline || null,
         content: best.content,
-        textContent: cleanPunctuation(best.textContent || ""),
+        textContent: (best.textContent || "")
+          .split(/\\n\\s*\\n/)
+          .map(function (p) { return cleanPunctuation(p); })
+          .filter(Boolean)
+          .join("\\n\\n"),
         excerpt: best.excerpt ? cleanPunctuation(best.excerpt) : null,
         leadImage: best.leadImage || null,
         wordCount: best.wordCount,

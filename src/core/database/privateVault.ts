@@ -255,17 +255,17 @@ export function hasPrivateVaultDatabase(): boolean {
 
 export async function closePrivateVault(): Promise<void> {
   revokePrivateVaultSession();
+  const captured = vaultPromise;
   if (closingPromise) {
     await closingPromise;
   }
-  if (!vaultPromise) {
+  if (!captured || vaultPromise !== captured) {
     return;
   }
-  const pending = vaultPromise;
   vaultPromise = null;
   const currentClose = (async () => {
     try {
-      const database = await pending;
+      const database = await captured;
       await database.closeAsync();
     } catch (error) {
       // The connection may already be closed after a failed open.

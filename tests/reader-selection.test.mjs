@@ -98,3 +98,22 @@ test("resolveBlockHighlightRanges relocates partial highlight if selectedText sh
   assert.equal(segments.length, 1);
   assert.equal(text.slice(segments[0].start, segments[0].end), "this exact idea");
 });
+
+test("resolveBlockHighlightRanges splits containing highlight around interior partial highlight", () => {
+  const text = "Alpha beta gamma";
+  const segments = resolveBlockHighlightRanges(text, [
+    { id: "outer" },
+    { id: "inner", startOffset: 6, endOffset: 10, selectedText: "beta" },
+  ]);
+  assert.deepEqual(
+    segments.map((s) => ({
+      id: s.annotation.id,
+      text: text.slice(s.start, s.end),
+    })),
+    [
+      { id: "outer", text: "Alpha " },
+      { id: "inner", text: "beta" },
+      { id: "outer", text: " gamma" },
+    ]
+  );
+});
