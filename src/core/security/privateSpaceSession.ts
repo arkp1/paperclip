@@ -245,7 +245,7 @@ function isMissingNativeModule(error: unknown): boolean {
 export function usePrivateSpaceSession() {
   ensureAppStateListener();
 
-  useSyncExternalStore(
+  const isUnlocked = useSyncExternalStore(
     (listener) => {
       listeners.add(listener);
       ensureAppStateListener();
@@ -253,12 +253,12 @@ export function usePrivateSpaceSession() {
         listeners.delete(listener);
       };
     },
-    () => version,
-    () => version
+    () => privateSpaceUnlocked,
+    () => privateSpaceUnlocked
   );
 
   return {
-    isUnlocked: privateSpaceUnlocked,
+    isUnlocked,
     unlock: unlockPrivateSpace,
     lock: lockPrivateSpace,
   };

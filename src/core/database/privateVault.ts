@@ -244,6 +244,14 @@ export function isPrivateVaultOpen(): boolean {
   return sessionAuthorized && sessionVisible && vaultPromise !== null;
 }
 
+export function hasPrivateVaultDatabase(): boolean {
+  try {
+    return new File(Paths.document, "SQLite", VAULT_DATABASE).exists;
+  } catch {
+    return true;
+  }
+}
+
 export async function closePrivateVault(): Promise<void> {
   revokePrivateVaultSession();
   if (!vaultPromise) {

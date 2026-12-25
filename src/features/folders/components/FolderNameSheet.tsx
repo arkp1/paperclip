@@ -67,6 +67,7 @@ export function FolderNameSheet({
   const dragStart = useSharedValue(0);
   const [mounted, setMounted] = useState(visible);
   const visibleRef = useRef(visible);
+  const closeFallbackRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [name, setName] = useState("");
   const [colorKey, setColorKey] = useState<FolderColorKey>(
     defaultFolderColorKey
@@ -95,6 +96,10 @@ export function FolderNameSheet({
 
   useEffect(() => {
     if (visible) {
+      if (closeFallbackRef.current) {
+        clearTimeout(closeFallbackRef.current);
+        closeFallbackRef.current = null;
+      }
       setMounted(true);
       setName("");
       setColorKey(defaultFolderColorKey);
@@ -131,8 +136,21 @@ export function FolderNameSheet({
         }
       }
     );
+    // If the animation is interrupted or its callback is dropped, the Modal
+    // must still unmount instead of staying mounted behind the app.
+    closeFallbackRef.current = setTimeout(() => {
+      if (!visibleRef.current) {
+        setMounted(false);
+      }
+    }, CLOSE_MS + 120);
     // Visibility drives the sheet lifecycle.
     // eslint-disable-next-line react-hooks/exhaustive-deps
+    return () => {
+      if (closeFallbackRef.current) {
+        clearTimeout(closeFallbackRef.current);
+        closeFallbackRef.current = null;
+      }
+    };
   }, [visible]);
 
   const sheetStyle = useAnimatedStyle(() => {

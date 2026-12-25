@@ -1,13 +1,14 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Image } from "expo-image";
 import * as Clipboard from "expo-clipboard";
 import {
+  AppState,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
   View,
 } from "react-native";
-import { useRouter, useLocalSearchParams } from "expo-router";
+import { useFocusEffect, useRouter, useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import {
@@ -84,12 +85,27 @@ export function SaveLinkScreen({
   const [clipboardHasText, setClipboardHasText] = useState(false);
   const [duplicateHint, setDuplicateHint] = useState<Bookmark | null>(null);
   const titleEditedRef = useRef(false);
+  const lastDestinationRef = useRef<string | null>(null);
 
-  useEffect(() => {
-    void Clipboard.hasStringAsync()
-      .then(setClipboardHasText)
-      .catch(() => setClipboardHasText(false));
+  const refreshClipboardState = useCallback(async () => {
+    try {
+      setClipboardHasText(await Clipboard.hasStringAsync());
+    } catch {
+      setClipboardHasText(false);
+    }
   }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      void refreshClipboardState();
+      const subscription = AppState.addEventListener("change", (state) => {
+        if (state === "active") {
+          void refreshClipboardState();
+        }
+      });
+      return () => subscription.remove();
+    }, [refreshClipboardState])
+  );
 
   useEffect(() => {
     if (!sharedUrlParam || handledSharedUrl.current === sharedUrlParam) {
@@ -105,6 +121,19 @@ export function SaveLinkScreen({
     setUrl(validation.url);
     setUrlError(null);
   }, [sharedUrlParam]);
+
+  useEffect(() => {
+    // A new destination gets a fresh title; only edits made after this point
+    // should block metadata enrichment. Whitespace-only edits do not change
+    // the destination and must preserve the user's title.
+    const validation = validateHttpUrl(url);
+    const nextDestination = validation.valid ? validation.url : url.trim();
+    if (lastDestinationRef.current === nextDestination) {
+      return;
+    }
+    lastDestinationRef.current = nextDestination;
+    titleEditedRef.current = false;
+  }, [url]);
 
   useEffect(() => {
     const validation = validateHttpUrl(url);
@@ -207,7 +236,7 @@ export function SaveLinkScreen({
         originalUrl: validation.url,
         canonicalUrl: metadata?.canonicalUrl ?? null,
         title: title.trim() || validation.domain,
-        titleIsUserEdited: title.trim().length > 0,
+        titleIsUserEdited: titleEditedRef.current,
         description: metadata?.description ?? null,
         note: note.trim() || null,
         folderId,

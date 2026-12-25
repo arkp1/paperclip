@@ -18,7 +18,10 @@ import {
   isPrivateVaultOpen,
 } from "@/core/database/privateVault";
 import { withPrivacyWriteLock } from "@/core/database/privacyWriteLock";
-import { deletePreviewImage } from "@/core/files/previewFileStore";
+import {
+  cleanupUnreferencedArticleImages,
+  deletePreviewImage,
+} from "@/core/files/previewFileStore";
 import {
   PUBLIC_BOOKMARK_TRANSFER_FILTER,
   completeBookmarkTransfer,
@@ -593,8 +596,19 @@ export async function deleteBookmark(id: string): Promise<void> {
         );
       });
       if (publicRow.previewImagePath) {
-        deletePreviewImage(publicRow.previewImagePath);
+        try {
+          const refRow = await database.getFirstAsync<{ count: number }>(
+            "SELECT COUNT(*) AS count FROM bookmarks WHERE preview_image_path = ?",
+            publicRow.previewImagePath
+          );
+          if ((refRow?.count ?? 0) === 0) {
+            deletePreviewImage(publicRow.previewImagePath);
+          }
+        } catch (error) {
+          console.warn("Could not verify preview image references after delete.", error);
+        }
       }
+      await cleanupUnreferencedArticleImages(database);
     }
 
     if (await isVaultBookmark(id)) {

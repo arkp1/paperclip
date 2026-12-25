@@ -5,7 +5,6 @@ import {
 } from "@/core/database/privateVaultRepository";
 import { PUBLIC_BOOKMARK_TRANSFER_FILTER } from "@/core/database/vaultTransferState";
 import {
-  getBookmarkById,
   getPublicBookmarkById,
   deleteBookmark,
   markBookmarkPreviewFailed,
@@ -155,13 +154,8 @@ export async function refreshBookmarkPreview(bookmarkId: string): Promise<void> 
 }
 
 export async function deleteBookmarkWithAssets(bookmarkId: string): Promise<void> {
-  const bookmark = await getBookmarkById(bookmarkId);
   await deleteBookmark(bookmarkId);
   emitBookmarkChanged(bookmarkId);
-
-  if (bookmark?.previewImagePath) {
-    deletePreviewImage(bookmark.previewImagePath);
-  }
 }
 
 /**

@@ -124,6 +124,7 @@ export function SearchScreen() {
           <BookmarkCard
             bookmark={item}
             variant="list"
+            highlightQuery={trimmedQuery}
             onPress={openBookmark}
             onLongPress={setSelectedBookmark}
           />

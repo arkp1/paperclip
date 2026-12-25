@@ -2,8 +2,9 @@ import { Tabs, usePathname, useRouter } from "expo-router";
 import { useEffect, useState } from "react";
 import { BackHandler, Easing, View } from "react-native";
 
-import { SaveLinkSheet } from "@/features/save-link/components/SaveLinkSheet";
 import { requestCreateFolder } from "@/features/folders/createFolderEvents";
+import { MainSwipePager } from "@/features/navigation/MainSwipePager";
+import { SaveLinkSheet } from "@/features/save-link/components/SaveLinkSheet";
 import { useReducedMotion } from "@/shared/hooks/useReducedMotion";
 import { FloatingBottomNavigation } from "@/shared/ui/FloatingBottomNavigation";
 import { FloatingSaveButton } from "@/shared/ui/FloatingSaveButton";
@@ -11,7 +12,91 @@ import { FloatingSearchButton } from "@/shared/ui/FloatingSearchButton";
 import { TabSwipeArea } from "@/shared/ui/TabSwipeArea";
 import { useTheme } from "@/theme";
 
+/**
+ * Safety switch: false restores the previous Expo Router Tabs navigator
+ * without touching the swipe implementation.
+ */
+const USE_SWIPE_NAV = true;
+
+function indexForPath(pathname: string): number {
+  if (pathname === "/folders") {
+    return 1;
+  }
+  if (pathname === "/settings") {
+    return 2;
+  }
+  return 0;
+}
+
 export default function MainLayout() {
+  return USE_SWIPE_NAV ? <SwipeMainShell /> : <LegacyMainShell />;
+}
+
+function SwipeMainShell() {
+  const router = useRouter();
+  const pathname = usePathname();
+  const [activeIndex, setActiveIndex] = useState(() =>
+    indexForPath(pathname)
+  );
+  const [saveVisible, setSaveVisible] = useState(false);
+  const fabMode =
+    activeIndex === 2 ? "hidden" : activeIndex === 1 ? "create" : "save";
+
+  useEffect(() => {
+    const subscription = BackHandler.addEventListener(
+      "hardwareBackPress",
+      () => {
+        if (pathname === "/folders" || pathname === "/settings") {
+          router.navigate("/");
+          return true;
+        }
+        if (pathname === "/") {
+          BackHandler.exitApp();
+          return true;
+        }
+        if (!router.canGoBack()) {
+          router.replace("/");
+          return true;
+        }
+        return false;
+      }
+    );
+    return () => subscription.remove();
+  }, [pathname, router]);
+
+  return (
+    <View style={{ flex: 1 }}>
+      <MainSwipePager
+        activeIndex={activeIndex}
+        onIndexChange={setActiveIndex}
+      />
+
+      {activeIndex <= 1 ? (
+        <FloatingSearchButton onPress={() => router.push("/search")} />
+      ) : null}
+
+      <FloatingSaveButton
+        mode={fabMode}
+        onPress={() => {
+          if (fabMode === "create") {
+            requestCreateFolder();
+          } else {
+            setSaveVisible(true);
+          }
+        }}
+      />
+      <SaveLinkSheet
+        visible={saveVisible}
+        onClose={() => setSaveVisible(false)}
+        onSaved={() => {
+          setSaveVisible(false);
+        }}
+      />
+    </View>
+  );
+}
+
+function LegacyMainShell() {
   const { theme } = useTheme();
   const reduceMotion = useReducedMotion();
   const router = useRouter();
@@ -86,7 +171,7 @@ export default function MainLayout() {
         </Tabs>
       </TabSwipeArea>
 
-      {pathname === "/" ? (
+      {pathname === "/" || pathname === "/folders" ? (
         <FloatingSearchButton onPress={() => router.push("/search")} />
       ) : null}
 

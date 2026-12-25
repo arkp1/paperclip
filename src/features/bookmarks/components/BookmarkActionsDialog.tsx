@@ -28,7 +28,7 @@ import { TextField } from "@/shared/ui/TextField";
 import { styles } from "@/styles/features/bookmarks/BookmarkActionsDialog.styles";
 import { useTheme } from "@/theme";
 
-type Mode = "actions" | "edit" | "move" | "delete";
+type Mode = "actions" | "edit" | "move";
 
 type BookmarkActionsDialogProps = {
   bookmark: Bookmark | BookmarkView | null;
@@ -54,6 +54,16 @@ export function BookmarkActionsDialog({
   const [saving, setSaving] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Keep the last bookmark while the dialog animates out. Parent screens clear
+  // their selection as soon as the sheet closes, which used to unmount this
+  // component before AppDialog could run its exit animation.
+  const [displayedBookmark, setDisplayedBookmark] = useState(bookmark);
+
+  useEffect(() => {
+    if (bookmark) {
+      setDisplayedBookmark(bookmark);
+    }
+  }, [bookmark]);
 
   useEffect(() => {
     if (visible) {
@@ -62,7 +72,9 @@ export function BookmarkActionsDialog({
     }
   }, [bookmark?.id, visible]);
 
-  if (!bookmark) {
+  const activeBookmark = bookmark ?? displayedBookmark;
+
+  if (!activeBookmark) {
     return null;
   }
 
@@ -73,8 +85,8 @@ export function BookmarkActionsDialog({
   };
 
   const startEdit = () => {
-    setEditTitle(bookmark.title);
-    setEditNote(bookmark.note ?? "");
+    setEditTitle(activeBookmark.title);
+    setEditNote(activeBookmark.note ?? "");
     setError(null);
     setMode("edit");
   };
@@ -89,7 +101,7 @@ export function BookmarkActionsDialog({
     setError(null);
 
     try {
-      await updateBookmarkContent(bookmark.id, {
+      await updateBookmarkContent(activeBookmark.id, {
         title: editTitle,
         note: editNote.trim() || null,
       });
@@ -116,7 +128,7 @@ export function BookmarkActionsDialog({
 
   const applyMove = async (folderId: string | null) => {
     try {
-      await moveBookmark(bookmark.id, folderId);
+      await moveBookmark(activeBookmark.id, folderId);
       onChanged();
       closeAll();
     } catch {
@@ -126,7 +138,7 @@ export function BookmarkActionsDialog({
 
   const copyLink = async () => {
     try {
-      await Clipboard.setStringAsync(bookmark.originalUrl);
+      await Clipboard.setStringAsync(activeBookmark.originalUrl);
       haptics.light();
       closeAll();
       if (Platform.OS === "android" && Number(Platform.Version) < 33) {
@@ -139,7 +151,7 @@ export function BookmarkActionsDialog({
 
   const shareLink = async () => {
     try {
-      await Share.share({ message: bookmark.originalUrl });
+      await Share.share({ message: activeBookmark.originalUrl });
       closeAll();
     } catch {
       Alert.alert("Could not share the link", "Please try again.");
@@ -151,7 +163,7 @@ export function BookmarkActionsDialog({
     setError(null);
 
     try {
-      await refreshBookmarkPreview(bookmark.id);
+      await refreshBookmarkPreview(activeBookmark.id);
       onChanged();
       closeAll();
     } catch {
@@ -163,7 +175,7 @@ export function BookmarkActionsDialog({
 
   const toggleFavorite = async () => {
     try {
-      await setBookmarkFavorite(bookmark.id, !bookmark.isFavorite);
+      await setBookmarkFavorite(activeBookmark.id, !activeBookmark.isFavorite);
       haptics.selection();
       onChanged();
       closeAll();
@@ -177,7 +189,7 @@ export function BookmarkActionsDialog({
     setError(null);
 
     try {
-      await deleteBookmarkWithAssets(bookmark.id);
+      await deleteBookmarkWithAssets(activeBookmark.id);
       haptics.success();
       appSnackbar.show("Link deleted");
       onChanged();
@@ -208,21 +220,13 @@ export function BookmarkActionsDialog({
 
   const isActionsMode = mode === "actions";
   const dialogTitle =
-    mode === "edit"
-      ? "Edit link"
-      : mode === "delete"
-        ? "Delete this link?"
-        : mode === "move"
-          ? "Move to folder"
-          : undefined;
+    mode === "edit" ? "Edit link" : mode === "move" ? "Move to folder" : undefined;
   const dialogDescription =
     mode === "edit"
       ? "Update the title or note. The URL is never changed here."
-      : mode === "delete"
-        ? `“${bookmark.title}” will be removed from Paperclip. This cannot be undone.`
-        : mode === "move"
-          ? "Choose a destination. Uncategorized removes it from its folder."
-          : undefined;
+      : mode === "move"
+        ? "Choose a destination. Uncategorized removes it from its folder."
+        : undefined;
 
   return (
     <>
@@ -244,7 +248,7 @@ export function BookmarkActionsDialog({
                       closeAll();
                       router.push({
                         pathname: "/bookmarks/[bookmarkId]",
-                        params: { bookmarkId: bookmark.id },
+                        params: { bookmarkId: activeBookmark.id },
                       });
                     }}
                   />
@@ -255,9 +259,9 @@ export function BookmarkActionsDialog({
                   onPress={startEdit}
                 />
                 <ActionRow
-                  icon={bookmark.isFavorite ? "heart" : "heart-outline"}
+                  icon={activeBookmark.isFavorite ? "heart" : "heart-outline"}
                   label={
-                    bookmark.isFavorite ? "Remove from favourites" : "Add to favourites"
+                    activeBookmark.isFavorite ? "Remove from favourites" : "Add to favourites"
                   }
                   onPress={() => {
                     void toggleFavorite();
@@ -338,30 +342,7 @@ export function BookmarkActionsDialog({
                   </AppText>
                 ) : null}
               </>
-            ) : (
-              <>
-                <Button
-                  label="Delete link"
-                  variant="destructive"
-                  onPress={() => {
-                    void removeBookmark();
-                  }}
-                  loading={saving}
-                  disabled={saving}
-                />
-                <Button
-                  label="Cancel"
-                  variant="text"
-                  onPress={() => setMode("actions")}
-                  disabled={saving}
-                />
-                {error ? (
-                  <AppText variant="bodySmall" color={theme.colors.error}>
-                    {error}
-                  </AppText>
-                ) : null}
-              </>
-            )}
+            ) : null}
           </>
         }
       >
@@ -394,7 +375,7 @@ export function BookmarkActionsDialog({
         ) : mode === "move" ? (
           <FolderPickerContent
             folders={folders}
-            selectedFolderId={bookmark.folderId}
+            selectedFolderId={activeBookmark.folderId}
             onSelect={(folderId) => {
               void applyMove(folderId);
             }}

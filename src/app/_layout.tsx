@@ -1,5 +1,7 @@
+import { useEffect } from "react";
 import { useFonts } from "expo-font";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
+import * as SplashScreen from "expo-splash-screen";
 import {
   DarkTheme,
   DefaultTheme,
@@ -24,6 +26,7 @@ import { installSafeConsole } from "@/shared/utils/safeLog";
 import { ThemeProvider, useTheme } from "@/theme";
 
 installSafeConsole();
+void SplashScreen.preventAutoHideAsync().catch(() => {});
 
 export default function RootLayout() {
   const [fontsLoaded, fontError] = useFonts({
@@ -34,6 +37,12 @@ export default function RootLayout() {
     "NotoSerif-Regular": require("../../assets/fonts/NotoSerif-Variable.ttf"),
     "JetBrainsMono-Regular": require("../../assets/fonts/JetBrainsMono-Variable.ttf"),
   });
+
+  useEffect(() => {
+    if (fontsLoaded || fontError) {
+      void SplashScreen.hideAsync().catch(() => {});
+    }
+  }, [fontsLoaded, fontError]);
 
   if (!fontsLoaded && !fontError) {
     return null;
@@ -86,8 +95,10 @@ function ThemedNavigator() {
         <Stack
           screenOptions={{
             headerShown: false,
-            animation: reduceMotion ? "none" : "slide_from_right",
-            animationDuration: 120,
+            // Android's slide_from_right uses the medium system duration
+            // (~300 ms). ios_from_right is the short system slide (~200 ms),
+            // so collection/search screens open noticeably faster.
+            animation: reduceMotion ? "none" : "ios_from_right",
             contentStyle: { backgroundColor: theme.colors.background },
           }}
         />

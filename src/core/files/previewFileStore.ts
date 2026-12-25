@@ -1,5 +1,10 @@
 import { Directory, File, Paths } from "expo-file-system";
 
+import {
+  getPrivateVault,
+  hasPrivateVaultDatabase,
+  isPrivateVaultOpen,
+} from "@/core/database/privateVault";
 import { isSafeRemoteHttpUrl } from "@/shared/utils/safeRemoteUrl";
 import { fetchSafeRemote } from "@/shared/utils/safeFetch";
 import { readBoundedArrayBuffer } from "@/shared/utils/boundedResponse";
@@ -287,4 +292,187 @@ export function tryDeletePreviewImage(relativePath: string | null): boolean {
 
 export function deletePreviewImage(relativePath: string | null): void {
   tryDeletePreviewImage(relativePath);
+}
+
+const ARTICLE_IMAGE_FILENAME_PATTERN = /^article-[a-z0-9]+\.[a-z0-9]+$/i;
+const ARTICLE_IMAGE_REF_PATTERN = /article-[a-z0-9]+\.[a-z0-9]+/gi;
+
+let activeArticleImagePublications = 0;
+
+/**
+ * Protects downloaded article image files from garbage collection until their
+ * `localSrc` references have been committed to SQLite or abandoned.
+ */
+export function beginArticleImagePublication(): () => void {
+  activeArticleImagePublications += 1;
+  let released = false;
+  return () => {
+    if (released) {
+      return;
+    }
+    released = true;
+    activeArticleImagePublications = Math.max(
+      0,
+      activeArticleImagePublications - 1
+    );
+  };
+}
+
+type ArticleImageRefReader = {
+  getAllAsync<T>(sql: string): Promise<T[]>;
+};
+
+function collectArticleImageRefsFromString(value: string, target: Set<string>): void {
+  const matches = value.match(ARTICLE_IMAGE_REF_PATTERN);
+  if (!matches) {
+    return;
+  }
+  for (const match of matches) {
+    target.add(match.toLowerCase());
+  }
+}
+
+function collectArticleImageRefsFromValue(value: unknown, target: Set<string>): void {
+  if (typeof value === "string") {
+    collectArticleImageRefsFromString(value, target);
+    return;
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      collectArticleImageRefsFromValue(item, target);
+    }
+    return;
+  }
+  if (value && typeof value === "object") {
+    for (const entry of Object.values(value as Record<string, unknown>)) {
+      collectArticleImageRefsFromValue(entry, target);
+    }
+  }
+}
+
+/**
+ * Extracts referenced `article-<hash>.<ext>` filenames from serialized
+ * `article_contents.blocks` JSON, falling back to a raw scan if malformed.
+ */
+export function collectArticleImageReferences(
+  rawBlocks: string,
+  target: Set<string> = new Set()
+): Set<string> {
+  if (!rawBlocks) {
+    return target;
+  }
+  try {
+    collectArticleImageRefsFromValue(JSON.parse(rawBlocks), target);
+  } catch {
+    collectArticleImageRefsFromString(rawBlocks, target);
+  }
+  return target;
+}
+
+/**
+ * Removes cached `article-<hash>.<ext>` files from the public preview directory
+ * that are not present in `referencedPaths`.
+ */
+export function pruneUnreferencedArticleImages(
+  referencedPaths: Iterable<string>
+): number {
+  if (articleImagePromises.size > 0 || activeArticleImagePublications > 0) {
+    return 0;
+  }
+
+  const referencedNames = new Set<string>();
+  for (const ref of referencedPaths) {
+    if (ref) {
+      collectArticleImageRefsFromString(ref, referencedNames);
+    }
+  }
+
+  let removed = 0;
+  try {
+    const directory = new Directory(Paths.document, ...PREVIEW_DIRECTORY_SEGMENTS);
+    if (!directory.exists) {
+      return 0;
+    }
+    for (const entry of directory.list()) {
+      if (!(entry instanceof File)) {
+        continue;
+      }
+      if (!ARTICLE_IMAGE_FILENAME_PATTERN.test(entry.name)) {
+        continue;
+      }
+      if (referencedNames.has(entry.name.toLowerCase())) {
+        continue;
+      }
+      try {
+        resolvedUriCache.delete(`${PREVIEW_DIRECTORY_PATH}/${entry.name}`);
+        entry.delete();
+        removed += 1;
+      } catch (error) {
+        console.warn("Could not remove an unreferenced article image.", error);
+      }
+    }
+  } catch (error) {
+    console.warn("Could not prune unreferenced article images.", error);
+  }
+  return removed;
+}
+
+/**
+ * Scans `article_contents.blocks` and `bookmarks.preview_image_path` and
+ * removes unreferenced `article-<hash>.<ext>` files. Never throws so deletes
+ * cannot be aborted by GC or malformed JSON blocks.
+ */
+export async function cleanupUnreferencedArticleImages(
+  database: ArticleImageRefReader
+): Promise<number> {
+  if (articleImagePromises.size > 0 || activeArticleImagePublications > 0) {
+    return 0;
+  }
+
+  try {
+    const vaultOpen = isPrivateVaultOpen();
+    if (!vaultOpen && hasPrivateVaultDatabase()) {
+      // Legacy vault rows may still reference public `article-*.<ext>` files.
+      // Skip pruning while the vault exists but cannot be read.
+      return 0;
+    }
+
+    const [articleRows, previewRows] = await Promise.all([
+      database.getAllAsync<{ blocks: string | null }>(
+        "SELECT blocks FROM article_contents WHERE blocks IS NOT NULL"
+      ),
+      database.getAllAsync<{ previewImagePath: string | null }>(
+        "SELECT preview_image_path AS previewImagePath FROM bookmarks WHERE preview_image_path IS NOT NULL"
+      ),
+    ]);
+
+    const referenced = new Set<string>();
+    for (const row of articleRows) {
+      if (row.blocks) {
+        collectArticleImageReferences(row.blocks, referenced);
+      }
+    }
+    for (const row of previewRows) {
+      if (row.previewImagePath) {
+        collectArticleImageRefsFromString(row.previewImagePath, referenced);
+      }
+    }
+
+    if (vaultOpen) {
+      const vault = await getPrivateVault();
+      const vaultArticleRows = await vault.getAllAsync<{ blocks: string | null }>(
+        "SELECT blocks FROM article_contents WHERE blocks IS NOT NULL"
+      );
+      for (const row of vaultArticleRows) {
+        if (row.blocks) {
+          collectArticleImageReferences(row.blocks, referenced);
+        }
+      }
+    }
+
+    return pruneUnreferencedArticleImages(referenced);
+  } catch (error) {
+    console.warn("Could not collect article image references for cleanup.", error);
+    return 0;
+  }
 }

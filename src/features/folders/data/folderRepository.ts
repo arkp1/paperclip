@@ -18,7 +18,10 @@ import {
   PUBLIC_BOOKMARK_TRANSFER_FILTER,
   PUBLIC_FOLDER_TRANSFER_FILTER,
 } from "@/core/database/vaultTransferState";
-import { deletePreviewImage } from "@/core/files/previewFileStore";
+import {
+  cleanupUnreferencedArticleImages,
+  deletePreviewImage,
+} from "@/core/files/previewFileStore";
 import { emitBookmarkChanged } from "@/features/bookmarks/services/bookmarkEvents";
 import { isPrivateSpaceUnlocked } from "@/core/security/privateSpaceSession";
 import { createId } from "@/core/utils/id";
@@ -318,18 +321,33 @@ export async function deleteFolder(
     }
 
     const database = await getDatabase();
-    const previewPaths =
-      strategy === "deleteBookmarks"
-        ? await database.getAllAsync<{ previewImagePath: string | null }>(
-            `SELECT preview_image_path AS previewImagePath
-             FROM bookmarks
-             WHERE folder_id = ? AND preview_image_path IS NOT NULL`,
-            id
-          )
-        : [];
+    let previewPaths: string[] = [];
 
     await database.withTransactionAsync(async () => {
       if (strategy === "deleteBookmarks") {
+        const rows = await database.getAllAsync<{
+          id: string;
+          previewImagePath: string | null;
+        }>(
+          `SELECT id, preview_image_path AS previewImagePath
+           FROM bookmarks
+           WHERE folder_id = ?`,
+          id
+        );
+        previewPaths = [
+          ...new Set(
+            rows
+              .map((row) => row.previewImagePath)
+              .filter((path): path is string => Boolean(path))
+          ),
+        ];
+        for (const row of rows) {
+          await database.runAsync(
+            "DELETE FROM app_settings WHERE key IN (?, ?)",
+            `reader_progress:${row.id}`,
+            `reader_annotations:${row.id}`
+          );
+        }
         await database.runAsync("DELETE FROM bookmarks WHERE folder_id = ?", id);
       } else {
         await database.runAsync(
@@ -345,10 +363,21 @@ export async function deleteFolder(
       }
     });
 
-    for (const row of previewPaths) {
-      if (row.previewImagePath) {
-        deletePreviewImage(row.previewImagePath);
+    if (strategy === "deleteBookmarks") {
+      for (const path of previewPaths) {
+        try {
+          const refRow = await database.getFirstAsync<{ count: number }>(
+            "SELECT COUNT(*) AS count FROM bookmarks WHERE preview_image_path = ?",
+            path
+          );
+          if ((refRow?.count ?? 0) === 0) {
+            deletePreviewImage(path);
+          }
+        } catch (error) {
+          console.warn("Could not verify preview image references after folder delete.", error);
+        }
       }
+      await cleanupUnreferencedArticleImages(database);
     }
     emitBookmarkChanged(`folder:${id}`);
   });

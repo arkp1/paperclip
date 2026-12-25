@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { FlatList } from "react-native";
+import { AppState, FlatList } from "react-native";
 
 import { appAlert as Alert } from "@/shared/ui/appAlert";
-import { useLocalSearchParams, useRouter } from "expo-router";
+import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 
 import {
   isPrivateSpaceUnlocked,
@@ -44,24 +44,90 @@ export function PrivateFoldersScreen() {
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const started = useRef(false);
+  const wasAuthorized = useRef(isUnlocked);
+  const pendingDismiss = useRef(false);
+  const dismissed = useRef(false);
+  const isFocused = useRef(false);
   const [createVisible, setCreateVisible] = useState(false);
   const [actionsFolder, setActionsFolder] = useState<Folder | null>(null);
   const [actionsAnchor, setActionsAnchor] = useState<MenuAnchor | null>(null);
   const [renameFolder, setRenameFolder] = useState<Folder | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Folder | null>(null);
 
+  const clearPrivateUi = useCallback(() => {
+    setAuthorized(false);
+    setFolders([]);
+    setStatus("loading");
+    setErrorMessage(null);
+    setCreateVisible(false);
+    setActionsFolder(null);
+    setActionsAnchor(null);
+    setRenameFolder(null);
+    setDeleteTarget(null);
+  }, []);
+
+  const dismissWhenActive = useCallback(() => {
+    if (dismissed.current) {
+      return;
+    }
+    if (!isFocused.current || AppState.currentState !== "active") {
+      pendingDismiss.current = true;
+      return;
+    }
+    pendingDismiss.current = false;
+    dismissed.current = true;
+    navigateBack(router);
+  }, [router]);
+
   const load = useCallback(async () => {
+    if (!isPrivateSpaceUnlocked()) {
+      clearPrivateUi();
+      return;
+    }
     try {
       const privateFolders = await getPrivateFolders();
+      if (!isPrivateSpaceUnlocked()) {
+        clearPrivateUi();
+        return;
+      }
       setFolders(privateFolders);
       setStatus("ready");
       setErrorMessage(null);
     } catch (error) {
+      if (!isPrivateSpaceUnlocked()) {
+        clearPrivateUi();
+        return;
+      }
       console.warn("Could not load private folders.", error);
       setStatus("error");
       setErrorMessage("Could not open private folders.");
     }
-  }, []);
+  }, [clearPrivateUi]);
+
+  useFocusEffect(
+    useCallback(() => {
+      isFocused.current = true;
+      if ((pendingDismiss.current || wasAuthorized.current) && !isPrivateSpaceUnlocked()) {
+        clearPrivateUi();
+        dismissWhenActive();
+      }
+      return () => {
+        isFocused.current = false;
+      };
+    }, [clearPrivateUi, dismissWhenActive])
+  );
+
+  useEffect(() => {
+    const subscription = AppState.addEventListener("change", (nextState) => {
+      if (nextState === "active" && (pendingDismiss.current || wasAuthorized.current) && !isPrivateSpaceUnlocked()) {
+        clearPrivateUi();
+        dismissWhenActive();
+      }
+    });
+    return () => {
+      subscription.remove();
+    };
+  }, [clearPrivateUi, dismissWhenActive]);
 
   useEffect(() => {
     if (started.current) {
@@ -70,13 +136,14 @@ export function PrivateFoldersScreen() {
     started.current = true;
 
     if (isUnlocked) {
+      wasAuthorized.current = true;
       setAuthorized(true);
       void load();
       return;
     }
 
     if (!shouldPrompt) {
-      navigateBack(router);
+      dismissWhenActive();
       return;
     }
 
@@ -85,19 +152,39 @@ export function PrivateFoldersScreen() {
         if (result.message !== "Unlock cancelled.") {
           Alert.alert("Private folders", result.message);
         }
-        navigateBack(router);
+        dismissWhenActive();
         return;
       }
+      if (!isPrivateSpaceUnlocked()) {
+        wasAuthorized.current = true;
+        clearPrivateUi();
+        dismissWhenActive();
+        return;
+      }
+      wasAuthorized.current = true;
       setAuthorized(true);
       void load();
     });
-  }, [isUnlocked, load, router, shouldPrompt]);
+  }, [clearPrivateUi, dismissWhenActive, isUnlocked, load, shouldPrompt]);
 
   useEffect(() => {
-    if (authorized && !isPrivateSpaceUnlocked()) {
-      navigateBack(router);
+    if (isUnlocked) {
+      const needsRecovery =
+        pendingDismiss.current || (!authorized && wasAuthorized.current);
+      pendingDismiss.current = false;
+      dismissed.current = false;
+      if (needsRecovery) {
+        wasAuthorized.current = true;
+        setAuthorized(true);
+        void load();
+      }
+      return;
     }
-  }, [authorized, isUnlocked, router]);
+    if (authorized || wasAuthorized.current) {
+      clearPrivateUi();
+      dismissWhenActive();
+    }
+  }, [authorized, clearPrivateUi, dismissWhenActive, isUnlocked, load]);
 
   const handleCreate = async (
     name: string,
@@ -139,11 +226,18 @@ export function PrivateFoldersScreen() {
   };
 
   const openFolder = (folder: Folder) => {
+    if (!isPrivateSpaceUnlocked()) {
+      clearPrivateUi();
+      dismissWhenActive();
+      return;
+    }
     router.push({
       pathname: "/folders/[folderId]",
       params: { folderId: folder.id },
     });
   };
+
+  const canShowPrivateContent = authorized && isUnlocked;
 
   return (
     <Screen>
@@ -152,20 +246,22 @@ export function PrivateFoldersScreen() {
         icon="lock-outline"
         onBack={() => navigateBack(router)}
         actions={
-          <IconButton
-            icon="plus"
-            label="Create private folder"
-            onPress={() => setCreateVisible(true)}
-          />
+          canShowPrivateContent ? (
+            <IconButton
+              icon="plus"
+              label="Create private folder"
+              onPress={() => setCreateVisible(true)}
+            />
+          ) : undefined
         }
       />
 
       <FlatList
-        data={folders}
+        data={canShowPrivateContent ? folders : []}
         keyExtractor={(folder) => folder.id}
         contentContainerStyle={styles.listContent}
         ListEmptyComponent={
-          status === "loading" ? (
+          !canShowPrivateContent || status === "loading" ? (
             <LoadingState compact message="Opening private folders…" />
           ) : status === "error" ? (
             <ErrorState

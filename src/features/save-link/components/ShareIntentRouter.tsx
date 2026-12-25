@@ -25,7 +25,7 @@ type ShareStatus = "saving" | "saved" | "failed";
  */
 export function ShareIntentRouter() {
   const { theme } = useTheme();
-  const { hasShareIntent, shareIntent, resetShareIntent } =
+  const { hasShareIntent, shareIntent, resetShareIntent, error } =
     useShareIntentContext();
   const lastHandledUrl = useRef<string | null>(null);
   const [pendingUrl, setPendingUrl] = useState<string | null>(null);
@@ -59,15 +59,30 @@ export function ShareIntentRouter() {
 
   useEffect(() => {
     if (!hasShareIntent) {
+      if (error) {
+        resetShareIntent();
+        setPendingUrl("Shared text");
+        setStatus("failed");
+        setRetryable(false);
+        setMessage("This share did not contain a valid link.");
+        return;
+      }
       lastHandledUrl.current = null;
       return;
     }
 
-    const rawValue = shareIntent.webUrl ?? shareIntent.text ?? "";
+    const rawValue = shareIntent.webUrl?.trim() || shareIntent.text?.trim() || "";
     const extracted = extractSharedUrl(rawValue);
+    consumeSharedPayload(extracted);
     resetShareIntent();
-    queueMicrotask(() => consumeSharedPayload(extracted));
-  }, [hasShareIntent, resetShareIntent, shareIntent.text, shareIntent.webUrl, consumeSharedPayload]);
+  }, [
+    hasShareIntent,
+    error,
+    resetShareIntent,
+    shareIntent.text,
+    shareIntent.webUrl,
+    consumeSharedPayload,
+  ]);
 
   useEffect(() => {
     if (!pendingUrl || status !== "saving") {
@@ -128,6 +143,10 @@ export function ShareIntentRouter() {
       : status === "failed"
         ? "Could not save"
         : "Saving link";
+
+  if (pendingUrl === null) {
+    return null;
+  }
 
   return (
     <AppDialog
