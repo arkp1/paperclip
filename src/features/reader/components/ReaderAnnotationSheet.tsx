@@ -55,7 +55,7 @@ export function ReaderAnnotationSheet({
       onRequestClose={onClose}
       presentation="bottom"
       title="Highlight paragraph"
-      description="Save a colour and an optional note."
+      description="Save a color and an optional note."
       actions={
         <>
           <Button label="Save" onPress={() => onSave(color, note.trim())} />
@@ -72,7 +72,7 @@ export function ReaderAnnotationSheet({
     >
       <View style={styles.content}>
         <AppText variant="bodySmall" color={theme.colors.onSurfaceVariant}>
-          Highlight colour
+          Highlight color
         </AppText>
         <View style={styles.colourRow}>
           {COLORS.map((key) => {

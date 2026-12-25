@@ -33,7 +33,7 @@ export type BookmarkCollection = "all" | "uncategorized" | "favorites";
 
 export type BookmarkViewMode = "grid" | "list" | "cards";
 
-export const BOOKMARK_VIEW_MODES: BookmarkViewMode[] = ["grid", "list", "cards"];
+export const BOOKMARK_VIEW_MODES: BookmarkViewMode[] = ["list", "grid", "cards"];
 
 export type BookmarkSortMode = "recent" | "oldest" | "title";
 

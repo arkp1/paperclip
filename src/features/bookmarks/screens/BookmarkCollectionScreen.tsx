@@ -5,7 +5,10 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { BookmarkActionsDialog } from "@/features/bookmarks/components/BookmarkActionsDialog";
 import { BookmarkCard } from "@/features/bookmarks/components/BookmarkCard";
-import { BookmarkSortDialog } from "@/features/bookmarks/components/BookmarkSortDialog";
+import {
+  BookmarkSortDialog,
+  formatBookmarkSortLabel,
+} from "@/features/bookmarks/components/BookmarkSortDialog";
 import { BookmarkViewSelector } from "@/features/bookmarks/components/BookmarkViewSelector";
 import { openBookmarkDestination } from "@/features/bookmarks/utils/openBookmarkDestination";
 import { useReaderAudioInset } from "@/features/reader/audio/ReaderAudioProvider";
@@ -100,20 +103,20 @@ export function BookmarkCollectionScreen({ collection, title }: BookmarkCollecti
     collection === "all"
       ? "No saved links yet"
       : collection === "favorites"
-        ? "No favourites yet"
+        ? "No favorites yet"
         : "Nothing uncategorized";
   const emptyDescription =
     collection === "all"
       ? "Links you share to Paperclip or add manually will appear here."
       : collection === "favorites"
-        ? "Long-press a saved link and choose Add to favourites."
+        ? "Long-press a saved link and choose Add to favorites."
         : "Every saved link already belongs to a folder.";
 
   return (
     <Screen>
       <TopAppBar
-        title={total > 0 ? `${title} · ${total}` : title}
-        icon={collectionIcon}
+        title={title}
+        titleVariant="titleLarge"
         onBack={() => navigateBack(router)}
         actions={
           <IconButton
@@ -131,7 +134,11 @@ export function BookmarkCollectionScreen({ collection, title }: BookmarkCollecti
       />
 
       {status === "ready" && bookmarks.length > 0 ? (
-        <BookmarkViewSelector viewMode={viewMode} onChange={handleViewModeChange} />
+        <BookmarkViewSelector
+          viewMode={viewMode}
+          onChange={handleViewModeChange}
+          summary={`${total > 0 ? total : bookmarks.length} saved · ${formatBookmarkSortLabel(sortMode)}`}
+        />
       ) : null}
 
       <AnimatedLayoutChange

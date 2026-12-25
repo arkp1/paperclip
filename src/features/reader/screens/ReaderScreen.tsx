@@ -39,6 +39,7 @@ import { ReaderAnnotationSheet } from "@/features/reader/components/ReaderAnnota
 import { ReaderImageViewer } from "@/features/reader/components/ReaderImageViewer";
 import { ReaderSearchBar } from "@/features/reader/components/ReaderSearchBar";
 import { ReaderSettingsSheet } from "@/features/reader/components/ReaderSettingsSheet";
+import { WebViewArticleExtractor } from "@/features/reader/components/WebViewArticleExtractor";
 import { useReaderAudio } from "@/features/reader/audio/ReaderAudioProvider";
 import { useArticleReader } from "@/features/reader/hooks/useArticleReader";
 import { navigateBack } from "@/shared/navigation/navigateBack";
@@ -63,7 +64,6 @@ import {
   loadReadingProgress,
   saveReadingProgress,
 } from "@/features/reader/services/readingProgressService";
-import { rememberReaderFallbackDomain } from "@/features/reader/utils/readerDomainFallbacks";
 import {
   paginate,
   stableBlockKey,
@@ -81,6 +81,7 @@ import { Screen } from "@/shared/ui/Screen";
 import { appAlert as Alert } from "@/shared/ui/appAlert";
 import { appSnackbar } from "@/shared/ui/appSnackbar";
 import { TopAppBar } from "@/shared/ui/TopAppBar";
+import * as WebBrowser from "expo-web-browser";
 import { openExternalUrl } from "@/shared/utils/openExternalUrl";
 import { styles } from "@/styles/features/reader/ReaderScreen.styles";
 import { motion, spacing } from "@/theme";
@@ -186,10 +187,18 @@ export function ReaderScreen({ bookmarkId }: ReaderScreenProps) {
     );
     return () => subscription.remove();
   }, [fullscreen, toggleFullscreen]);
-  const { bookmark, blocks, wordCount, status, errorMessage, fallbackToOriginal, reload } =
-    useArticleReader(bookmarkId);
+  const {
+    bookmark,
+    blocks,
+    wordCount,
+    status,
+    errorMessage,
+    extractionRun,
+    reload,
+    completeWebViewExtraction,
+    failWebViewExtraction,
+  } = useArticleReader(bookmarkId);
   const { play: playAudio, clear: clearAudio } = useReaderAudio();
-  const fallbackHandledRef = useRef(false);
   const palette = readerPalette(preferences.background);
   const requestedFontFamily = readerFontFamily(preferences.font);
   const fontFamily = isLoaded(requestedFontFamily)
@@ -413,33 +422,6 @@ export function ReaderScreen({ bookmarkId }: ReaderScreenProps) {
         .map((block) => block.text),
     [blocks]
   );
-
-  useEffect(() => {
-    fallbackHandledRef.current = false;
-  }, [bookmarkId]);
-
-  useEffect(() => {
-    if (
-      !fallbackToOriginal ||
-      !bookmark ||
-      fallbackHandledRef.current
-    ) {
-      return;
-    }
-    fallbackHandledRef.current = true;
-    void getBookmarkPrivacy(bookmark.id).then((privacy) => {
-      if (privacy !== "public") {
-        return;
-      }
-      void rememberReaderFallbackDomain(bookmark.originalUrl);
-      void openExternalUrl(bookmark.originalUrl).then(() => {
-        if (Platform.OS === "android") {
-          appSnackbar.show("Reader view unavailable; opened the original");
-        }
-      });
-      navigateBack(router);
-    });
-  }, [bookmark, fallbackToOriginal, router]);
 
   const startListening = useCallback(() => {
     if (!bookmark) {
@@ -1235,15 +1217,68 @@ export function ReaderScreen({ bookmarkId }: ReaderScreenProps) {
       />
 
       {status === "loading" ? (
-        <LoadingState message="Preparing article…" />
+        <LoadingState
+          message="Preparing article…"
+          messageColor={palette.muted}
+        />
+      ) : status === "extracting_webview" ? (
+        <>
+          <LoadingState
+            message="Loading full article…"
+            messageColor={palette.muted}
+          />
+          {bookmark ? (
+            <WebViewArticleExtractor
+              url={bookmark.originalUrl}
+              requestKey={extractionRun}
+              onSuccess={(payload) => {
+                void completeWebViewExtraction(payload, 100).then((saved) => {
+                  if (!saved) {
+                    failWebViewExtraction("insufficient_parsed_blocks");
+                  }
+                });
+              }}
+              onFailure={failWebViewExtraction}
+            />
+          ) : null}
+        </>
       ) : status === "not_found" ? (
-        <ErrorState message="This saved link no longer exists." />
+        <ErrorState
+          message="This saved link no longer exists."
+          titleColor={palette.text}
+          messageColor={palette.muted}
+        />
       ) : status === "error" ? (
         <ErrorState
-          message={errorMessage ?? "This article could not be prepared."}
-          onRetry={() => {
-            void reload();
-          }}
+          title="Reader view unavailable"
+          message={
+            errorMessage ??
+            "This article could not be prepared automatically."
+          }
+          titleColor={palette.text}
+          messageColor={palette.muted}
+          actions={
+            <View style={{ alignItems: "center", gap: 10, width: "100%" }}>
+              {bookmark ? (
+                <Button
+                  label="Open in browser"
+                  variant="filled"
+                  onPress={() => {
+                    void WebBrowser.openBrowserAsync(bookmark.originalUrl).catch(
+                      () => openExternalUrl(bookmark.originalUrl)
+                    );
+                  }}
+                />
+              ) : null}
+              <Button
+                label="Try again"
+                variant="tonal"
+                onPress={() => {
+                  void reload(true);
+                }}
+              />
+            </View>
+          }
         />
       ) : (
         <>

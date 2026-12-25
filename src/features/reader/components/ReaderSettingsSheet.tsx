@@ -290,7 +290,7 @@ export function ReaderSettingsSheet({
 
         <View style={styles.section}>
           <AppText variant="bodySmall" color={theme.colors.onSurfaceVariant}>
-            Page colour
+            Page color
           </AppText>
           <View style={styles.optionRow}>
             {BACKGROUNDS.map((option) => {
@@ -300,7 +300,7 @@ export function ReaderSettingsSheet({
                 <ScalePressable
                   key={option.key}
                   accessibilityRole="radio"
-                  accessibilityLabel={`${option.label} page colour`}
+                  accessibilityLabel={`${option.label} page color`}
                   accessibilityState={{ checked: selected }}
                   onPress={() => onBackgroundChange(option.key)}
                   scaleTo={0.94}

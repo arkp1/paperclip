@@ -13,6 +13,7 @@ export const styles = StyleSheet.create({
   },
   gridRow: {
     flexDirection: "row",
+    alignItems: "stretch",
   },
   gridItem: {
     flex: 1,

@@ -5,10 +5,11 @@ import { validateFolderName } from "@/features/folders/validation";
 import { AppDialog } from "@/shared/ui/AppDialog";
 import { AppText } from "@/shared/ui/AppText";
 import { Button } from "@/shared/ui/Button";
-import { ScalePressable } from "@/shared/ui/ScalePressable";
+import {
+  ColorSwatchGrid,
+  type ColorSwatchOption,
+} from "@/shared/ui/ColorSwatchGrid";
 import { TextField } from "@/shared/ui/TextField";
-import { MaterialCommunityIcons } from "@/shared/ui/icons";
-import { haptics } from "@/shared/utils/haptics";
 import { styles } from "@/styles/features/folders/FolderNameDialog.styles";
 import {
   defaultFolderColorKey,
@@ -30,6 +31,14 @@ type FolderNameDialogProps = {
 };
 
 const COLOR_KEYS = Object.keys(folderColors) as FolderColorKey[];
+const FOLDER_SWATCH_OPTIONS: ColorSwatchOption<FolderColorKey>[] = COLOR_KEYS.map(
+  (key) => ({
+    key,
+    color: folderColors[key].background,
+    checkColor: folderColors[key].foreground,
+    accessibilityLabel: `${key} folder color`,
+  })
+);
 
 export function FolderNameDialog({
   visible,
@@ -140,39 +149,11 @@ export function FolderNameDialog({
           <AppText variant="bodySmall" color={theme.colors.onSurfaceVariant}>
             Folder color
           </AppText>
-          <View style={styles.colorRow}>
-            {COLOR_KEYS.map((key) => {
-              const selected = colorKey === key;
-              return (
-                <ScalePressable
-                  key={key}
-                  accessibilityRole="radio"
-                  accessibilityLabel={`${key} folder color`}
-                  accessibilityState={{ checked: selected }}
-                  onPress={() => {
-                    haptics.selection();
-                    setColorKey(key);
-                  }}
-                  scaleTo={0.9}
-                  style={[
-                    styles.swatch,
-                    {
-                      backgroundColor: folderColors[key].background,
-                      borderColor: selected ? theme.colors.onSurface : "transparent",
-                    },
-                  ]}
-                >
-                  {selected ? (
-                    <MaterialCommunityIcons
-                      name="check"
-                      size={19}
-                      color={folderColors[key].foreground}
-                    />
-                  ) : null}
-                </ScalePressable>
-              );
-            })}
-          </View>
+          <ColorSwatchGrid
+            options={FOLDER_SWATCH_OPTIONS}
+            selectedKey={colorKey}
+            onSelect={setColorKey}
+          />
         </View>
       </View>
     </AppDialog>

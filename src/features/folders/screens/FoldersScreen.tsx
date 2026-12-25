@@ -65,7 +65,6 @@ export function FoldersScreen() {
   const [renameFolder, setRenameFolder] = useState<Folder | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Folder | null>(null);
   const createRefreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const pendingPrivateCountRefresh = useRef(false);
   const renameRefreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(
@@ -101,17 +100,13 @@ export function FoldersScreen() {
         await createFolder({ name, colorKey });
       }
       // Refresh the list and confirm only after the sheet and IME close.
-      pendingPrivateCountRefresh.current =
-        pendingPrivateCountRefresh.current || isPrivate;
       if (createRefreshTimer.current) {
         clearTimeout(createRefreshTimer.current);
       }
       createRefreshTimer.current = setTimeout(() => {
         createRefreshTimer.current = null;
-        const shouldReloadCounts = pendingPrivateCountRefresh.current;
-        pendingPrivateCountRefresh.current = false;
         void reload();
-        if (shouldReloadCounts) {
+        if (isPrivate) {
           void reloadCounts();
         }
         haptics.success();
@@ -226,14 +221,16 @@ export function FoldersScreen() {
                   icon="bookmark-multiple-outline"
                   title="All bookmarks"
                   subtitle={`${allCount} saved`}
+                  tone="accent"
                   onPress={() => router.push("/bookmarks/all")}
                 />
               </View>
               <View style={styles.smartGridItem}>
                 <SmartCollectionCard
                   icon="heart-outline"
-                  title="Favourites"
+                  title="Favorites"
                   subtitle={`${favoriteCount} saved`}
+                  tone="favorites"
                   onPress={() => router.push("/bookmarks/favourites")}
                 />
               </View>
@@ -242,6 +239,7 @@ export function FoldersScreen() {
                   icon="inbox-outline"
                   title="Uncategorized"
                   subtitle={`${uncategorizedCount} saved`}
+                  tone="uncategorized"
                   onPress={() => router.push("/bookmarks/uncategorized")}
                 />
               </View>
@@ -256,6 +254,7 @@ export function FoldersScreen() {
                           privateFolderCount === 1 ? "folder" : "folders"
                         }`
                   }
+                  tone="private"
                   onPress={() =>
                     router.push({
                       pathname: "/folders/private",

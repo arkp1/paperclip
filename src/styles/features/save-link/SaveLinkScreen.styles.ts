@@ -26,32 +26,77 @@ export const styles = StyleSheet.create({
     paddingRight: spacing[4],
   },
   content: {
-    paddingHorizontal: spacing[6],
-    paddingTop: spacing[3],
+    paddingHorizontal: spacing[5],
+    paddingTop: spacing[1],
+    paddingBottom: spacing[5],
     gap: spacing[4],
   },
-  clipboardChip: {
-    minHeight: 44,
+  intro: {
+    gap: spacing[1],
+  },
+  sheetTitle: {
+    fontWeight: "700",
+  },
+  urlFieldWrapper: {
+    paddingTop: 8,
+    gap: spacing[1],
+  },
+  urlField: {
+    position: "relative",
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "center",
-    gap: spacing[2],
-    paddingHorizontal: spacing[4],
-    borderRadius: 999,
+    minHeight: 54,
+    paddingLeft: spacing[4],
+    paddingRight: spacing[1],
   },
-  previewCard: {
-    borderRadius: 24,
-    borderWidth: StyleSheet.hairlineWidth,
-    overflow: "hidden",
+  urlFloatingLabel: {
+    position: "absolute",
+    top: -9,
+    left: 16,
+    paddingHorizontal: 6,
   },
-  previewCover: {
-    height: 132,
+  urlInput: {
+    flex: 1,
+    minHeight: 48,
+    paddingVertical: spacing[2],
+    fontFamily: "GoogleSansFlex-Regular",
+    fontSize: 15,
+    lineHeight: 20,
+  },
+  urlIconButton: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
     alignItems: "center",
     justifyContent: "center",
   },
+  urlError: {
+    paddingHorizontal: spacing[4],
+  },
+  previewCard: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing[3],
+    padding: spacing[2],
+    borderRadius: 16,
+    borderWidth: 1,
+    overflow: "hidden",
+  },
+  previewThumb: {
+    width: 60,
+    height: 60,
+    borderRadius: 12,
+    alignItems: "center",
+    justifyContent: "center",
+    overflow: "hidden",
+  },
   previewCopy: {
-    padding: spacing[4],
-    gap: spacing[1],
+    flex: 1,
+    gap: 2,
+    paddingRight: spacing[1],
+  },
+  folderSection: {
+    gap: spacing[2],
   },
   folderRow: {
     flexDirection: "row",
@@ -59,10 +104,7 @@ export const styles = StyleSheet.create({
     gap: spacing[3],
     padding: spacing[3],
     borderRadius: 20,
-    borderWidth: StyleSheet.hairlineWidth,
-  },
-  pressed: {
-    opacity: 0.85,
+    borderWidth: 1,
   },
   folderTile: {
     width: 40,
@@ -74,7 +116,9 @@ export const styles = StyleSheet.create({
   folderName: {
     flex: 1,
   },
-  saveAction: {
-    marginTop: spacing[2],
+  footer: {
+    paddingHorizontal: spacing[5],
+    paddingTop: spacing[3],
+    borderTopWidth: StyleSheet.hairlineWidth,
   },
 });

@@ -9,7 +9,7 @@ export const styles = StyleSheet.create({
     gap: spacing[6],
   },
   header: {
-    gap: spacing[6],
+    gap: spacing[2],
   },
   wordmark: {
     fontWeight: "700",
@@ -18,22 +18,6 @@ export const styles = StyleSheet.create({
   wordmarkRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: spacing[2],
-  },
-  betaBadge: {
-    paddingHorizontal: 7,
-    paddingVertical: 2,
-    borderRadius: 999,
-    borderWidth: StyleSheet.hairlineWidth,
-    marginTop: 3,
-  },
-  betaText: {
-    fontSize: 9,
-    lineHeight: 12,
-    fontWeight: "700",
-    letterSpacing: 0.8,
-  },
-  hero: {
     gap: spacing[2],
   },
   sectionHeader: {
@@ -66,6 +50,9 @@ export const styles = StyleSheet.create({
   gridItem: {
     width: "48%",
   },
+  list: {
+    gap: spacing[3],
+  },
   searchField: {
     minHeight: 52,
     flexDirection: "row",
@@ -77,12 +64,13 @@ export const styles = StyleSheet.create({
   },
   overviewSection: {
     gap: spacing[3],
+    marginTop: -spacing[2],
   },
   overviewCard: {
     width: "100%",
     height: 240,
     borderRadius: 24,
-    borderWidth: StyleSheet.hairlineWidth,
+    borderWidth: 1,
     overflow: "hidden",
     shadowColor: "#1A1625",
     shadowOpacity: 0.08,
@@ -101,13 +89,9 @@ export const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    height: 168,
-    backgroundColor: "rgba(0, 0, 0, 0.04)",
-  },
-  overviewShadeBand: {
-    flex: 1,
-    width: "100%",
-    backgroundColor: "#000000",
+    height: "60%",
+    backgroundImage:
+      "linear-gradient(to bottom, rgba(0, 0, 0, 0) 0%, rgba(0, 0, 0, 0.45) 55%, rgba(0, 0, 0, 0.88) 100%)",
   },
   overviewTitle: {
     position: "absolute",

@@ -7,7 +7,7 @@ export const styles = StyleSheet.create({
     width: "100%",
     minHeight: 78,
     borderRadius: 16,
-    borderWidth: StyleSheet.hairlineWidth,
+    borderWidth: 1,
     paddingHorizontal: spacing[3],
     paddingVertical: spacing[3],
     flexDirection: "row",

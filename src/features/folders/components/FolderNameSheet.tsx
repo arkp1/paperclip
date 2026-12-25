@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from "react";
 import {
   Dimensions,
   Keyboard,
-  KeyboardAvoidingView,
   Modal,
   Pressable,
   ScrollView,
@@ -23,14 +22,16 @@ import Animated, {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { validateFolderName } from "@/features/folders/validation";
+import { useKeyboardInset } from "@/shared/hooks/useKeyboardInset";
 import { useReducedMotion } from "@/shared/hooks/useReducedMotion";
 import { AppText } from "@/shared/ui/AppText";
 import { Button } from "@/shared/ui/Button";
+import {
+  ColorSwatchGrid,
+  type ColorSwatchOption,
+} from "@/shared/ui/ColorSwatchGrid";
 import { MaterialHost } from "@/shared/ui/MaterialHost";
-import { ScalePressable } from "@/shared/ui/ScalePressable";
 import { TextField } from "@/shared/ui/TextField";
-import { MaterialCommunityIcons } from "@/shared/ui/icons";
-import { haptics } from "@/shared/utils/haptics";
 import { spacing, useTheme } from "@/theme";
 import {
   defaultFolderColorKey,
@@ -49,6 +50,14 @@ type FolderNameSheetProps = {
 };
 
 const COLOR_KEYS = Object.keys(folderColors) as FolderColorKey[];
+const FOLDER_SWATCH_OPTIONS: ColorSwatchOption<FolderColorKey>[] = COLOR_KEYS.map(
+  (key) => ({
+    key,
+    color: folderColors[key].background,
+    checkColor: folderColors[key].foreground,
+    accessibilityLabel: `${key} folder color`,
+  })
+);
 const OPEN_MS = 280;
 const CLOSE_MS = 220;
 const EASE = Easing.bezier(0.2, 0, 0, 1);
@@ -58,7 +67,7 @@ export function FolderNameSheet({
   onClose,
   onSubmit,
 }: FolderNameSheetProps) {
-  const { theme } = useTheme();
+  const { theme, isDark, amoled } = useTheme();
   const insets = useSafeAreaInsets();
   const height = Dimensions.get("screen").height;
   const reduceMotion = useReducedMotion();
@@ -75,20 +84,19 @@ export function FolderNameSheet({
   const [isPrivate, setIsPrivate] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const [keyboardHeight, setKeyboardHeight] = useState(0);
-
-  useEffect(() => {
-    const show = Keyboard.addListener("keyboardDidShow", (event) => {
-      setKeyboardHeight(event.endCoordinates.height);
-    });
-    const hide = Keyboard.addListener("keyboardDidHide", () => {
-      setKeyboardHeight(0);
-    });
-    return () => {
-      show.remove();
-      hide.remove();
-    };
-  }, []);
+  const {
+    keyboardOpen,
+    keyboardInset,
+    containerHeight,
+    onContainerLayout,
+  } = useKeyboardInset();
+  const hostHeight = containerHeight > 0 ? containerHeight : height;
+  const maxSheetHeight = Math.max(320, hostHeight - insets.top - 16);
+  const bottomPadding =
+    keyboardInset +
+    (keyboardOpen
+      ? spacing[2]
+      : Math.max(insets.bottom + spacing[2], spacing[4]));
 
   useEffect(() => {
     visibleRef.current = visible;
@@ -229,7 +237,7 @@ export function FolderNameSheet({
       }}
     >
       <GestureHandlerRootView style={styles.flex}>
-      <KeyboardAvoidingView behavior="padding" style={styles.flex}>
+        <View style={styles.flex} onLayout={onContainerLayout}>
         <Animated.View
           pointerEvents="none"
           style={[
@@ -251,13 +259,13 @@ export function FolderNameSheet({
           style={[
             styles.sheet,
             {
-              maxHeight: Math.max(
-                320,
-                height - insets.top - keyboardHeight - 16
-              ),
-              paddingBottom: Math.max(insets.bottom, spacing[3]),
+              maxHeight: maxSheetHeight,
+              paddingBottom: bottomPadding,
               backgroundColor: theme.colors.popup,
-              borderColor: theme.colors.popupBorder,
+              borderColor:
+                amoled && isDark
+                  ? "rgba(255, 255, 255, 0.11)"
+                  : theme.colors.popupBorder,
               borderTopLeftRadius: theme.shapes.sheet,
               borderTopRightRadius: theme.shapes.sheet,
             },
@@ -277,7 +285,7 @@ export function FolderNameSheet({
           >
             <AppText variant="titleLarge">New folder</AppText>
             <AppText variant="bodySmall" color={theme.colors.popupMuted}>
-              Give it a short name and a colour.
+              Give it a short name and a color.
             </AppText>
 
             <TextField
@@ -291,6 +299,7 @@ export function FolderNameSheet({
                 }
               }}
               placeholder="For example, Reading list"
+              containerColor={theme.colors.popup}
               autoFocus
               maxLength={40}
               error={error}
@@ -302,43 +311,14 @@ export function FolderNameSheet({
 
             <View style={styles.colorSection}>
               <AppText variant="bodySmall" color={theme.colors.popupMuted}>
-                Folder colour
+                Folder color
               </AppText>
-              <View style={styles.colorRow}>
-                {COLOR_KEYS.map((key) => {
-                  const selected = colorKey === key;
-                  return (
-                    <ScalePressable
-                      key={key}
-                      accessibilityRole="radio"
-                      accessibilityLabel={`${key} folder colour`}
-                      accessibilityState={{ checked: selected }}
-                      onPress={() => {
-                        haptics.selection();
-                        setColorKey(key);
-                      }}
-                      scaleTo={0.9}
-                      style={[
-                        styles.swatch,
-                        {
-                          backgroundColor: folderColors[key].background,
-                          borderColor: selected
-                            ? theme.colors.onSurface
-                            : "transparent",
-                        },
-                      ]}
-                    >
-                      {selected ? (
-                        <MaterialCommunityIcons
-                          name="check"
-                          size={18}
-                          color={folderColors[key].foreground}
-                        />
-                      ) : null}
-                    </ScalePressable>
-                  );
-                })}
-              </View>
+              <ColorSwatchGrid
+                options={FOLDER_SWATCH_OPTIONS}
+                selectedKey={colorKey}
+                onSelect={setColorKey}
+                columns={5}
+              />
             </View>
 
             <View
@@ -373,7 +353,7 @@ export function FolderNameSheet({
                   void handleCreate();
                 }}
                 loading={submitting}
-                disabled={submitting}
+                disabled={submitting || name.trim().length === 0}
               />
               <Button
                 label="Cancel"
@@ -384,7 +364,7 @@ export function FolderNameSheet({
             </View>
           </ScrollView>
         </Animated.View>
-      </KeyboardAvoidingView>
+        </View>
       </GestureHandlerRootView>
     </Modal>
   );
@@ -420,19 +400,6 @@ const styles = StyleSheet.create({
   },
   colorSection: {
     gap: spacing[2],
-  },
-  colorRow: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: spacing[3],
-  },
-  swatch: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    borderWidth: 2,
-    alignItems: "center",
-    justifyContent: "center",
   },
   privateRow: {
     flexDirection: "row",

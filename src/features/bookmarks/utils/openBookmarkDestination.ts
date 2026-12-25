@@ -3,9 +3,6 @@ import { useRouter } from "expo-router";
 import { getSetting } from "@/core/preferences/appSettingsRepository";
 import { getBookmarkPrivacy } from "@/core/database/privateVaultRepository";
 import { isReadableArticleUrl } from "@/features/reader/utils/isReadableArticleUrl";
-import {
-  shouldBypassReaderForDomain,
-} from "@/features/reader/utils/readerDomainFallbacks";
 import { openExternalUrl } from "@/shared/utils/openExternalUrl";
 
 type AppRouter = ReturnType<typeof useRouter>;
@@ -29,9 +26,7 @@ export async function openBookmarkDestination(
   }
 
   const preference = await getSetting("reader_open_links").catch(() => null);
-  const bypassReader =
-    preference === "browser" ||
-    (await shouldBypassReaderForDomain(bookmark.originalUrl));
+  const bypassReader = preference === "browser";
   if (bypassReader) {
     const privacy = await getBookmarkPrivacy(bookmark.id).catch(
       () => "unavailable" as const

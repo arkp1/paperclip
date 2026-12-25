@@ -8,12 +8,32 @@ import type { IconName } from "@/shared/ui/icons";
 const SORT_OPTIONS: {
   icon: IconName;
   label: string;
+  shortLabel: string;
   mode: BookmarkSortMode;
 }[] = [
-  { mode: "recent", icon: "sort-clock-descending-outline", label: "Newest first" },
-  { mode: "oldest", icon: "sort-clock-ascending-outline", label: "Oldest first" },
-  { mode: "title", icon: "sort-alphabetical-ascending", label: "Title A–Z" },
+  {
+    mode: "recent",
+    icon: "sort-clock-descending-outline",
+    label: "Newest first",
+    shortLabel: "Newest",
+  },
+  {
+    mode: "oldest",
+    icon: "sort-clock-ascending-outline",
+    label: "Oldest first",
+    shortLabel: "Oldest",
+  },
+  {
+    mode: "title",
+    icon: "sort-alphabetical-ascending",
+    label: "Title A–Z",
+    shortLabel: "A–Z",
+  },
 ];
+
+export function formatBookmarkSortLabel(mode: BookmarkSortMode): string {
+  return SORT_OPTIONS.find((option) => option.mode === mode)?.shortLabel ?? "Newest";
+}
 
 type BookmarkSortDialogProps = {
   visible: boolean;

@@ -6,7 +6,7 @@ import {
   Text,
   TextButton,
 } from "@expo/ui/jetpack-compose";
-import { fillMaxSize } from "@expo/ui/jetpack-compose/modifiers";
+import { alpha, fillMaxSize } from "@expo/ui/jetpack-compose/modifiers";
 
 import { MaterialHost } from "@/shared/ui/MaterialHost";
 import { styles } from "@/styles/shared/ui/Button.styles";
@@ -33,56 +33,43 @@ const buttonByVariant = {
 
 function getButtonColors(
   variant: ButtonVariant,
-  inactive: boolean,
   colors: ColorScheme
 ) {
-  const disabledContainer = colors.surfaceContainer;
-  const disabledContent = colors.onSurfaceVariant;
-
-  if (inactive) {
-    return {
-      containerColor: variant === "outlined" || variant === "text" ? "transparent" : disabledContainer,
-      contentColor: disabledContent,
-      disabledContainerColor: disabledContainer,
-      disabledContentColor: disabledContent,
-    };
-  }
-
   switch (variant) {
     case "filled":
       return {
         containerColor: colors.primary,
         contentColor: colors.onPrimary,
-        disabledContainerColor: disabledContainer,
-        disabledContentColor: disabledContent,
+        disabledContainerColor: colors.primary,
+        disabledContentColor: colors.onPrimary,
       };
     case "tonal":
       return {
         containerColor: colors.primaryContainer,
         contentColor: colors.onPrimaryContainer,
-        disabledContainerColor: disabledContainer,
-        disabledContentColor: disabledContent,
+        disabledContainerColor: colors.primaryContainer,
+        disabledContentColor: colors.onPrimaryContainer,
       };
     case "outlined":
       return {
         containerColor: "transparent",
         contentColor: colors.onSurface,
         disabledContainerColor: "transparent",
-        disabledContentColor: disabledContent,
+        disabledContentColor: colors.onSurfaceVariant,
       };
     case "text":
       return {
         containerColor: "transparent",
         contentColor: colors.primary,
         disabledContainerColor: "transparent",
-        disabledContentColor: disabledContent,
+        disabledContentColor: colors.onSurfaceVariant,
       };
     case "destructive":
       return {
         containerColor: colors.error,
         contentColor: colors.onError,
-        disabledContainerColor: disabledContainer,
-        disabledContentColor: disabledContent,
+        disabledContainerColor: colors.error,
+        disabledContentColor: colors.onError,
       };
   }
 }
@@ -101,16 +88,16 @@ export function Button({
   const { theme } = useTheme();
   const Component = buttonByVariant[variant];
   const isInactive = disabled || loading;
-  const colors = getButtonColors(variant, isInactive, theme.colors);
+  const colors = getButtonColors(variant, theme.colors);
 
   return (
     <MaterialHost style={styles.host}>
       <Component
-        onClick={onPress}
+        onClick={isInactive ? undefined : onPress}
         enabled={!isInactive}
         colors={colors}
         shape={Shape.Pill({})}
-        modifiers={[fillMaxSize()]}
+        modifiers={isInactive ? [fillMaxSize(), alpha(0.42)] : [fillMaxSize()]}
       >
         <Text style={{ fontFamily: "GoogleSansFlex-Regular" }}>
           {loading ? `${label}…` : label}

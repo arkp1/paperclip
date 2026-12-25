@@ -9,8 +9,8 @@ export const styles = StyleSheet.create({
     gap: spacing[3],
   },
   header: {
-    gap: spacing[6],
-    marginBottom: spacing[2],
+    gap: spacing[5],
+    marginBottom: spacing[1],
   },
   smartGrid: {
     flexDirection: "row",

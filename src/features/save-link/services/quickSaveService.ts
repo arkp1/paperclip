@@ -8,8 +8,22 @@ import { cacheArticleInBackground } from "@/features/reader/services/articleServ
 import { validateHttpUrl } from "@/shared/utils/url";
 
 export type QuickSaveResult =
-  | { status: "saved"; bookmarkId: string }
-  | { status: "duplicate" }
+  | {
+      status: "saved";
+      bookmarkId: string;
+      title: string;
+      domain: string;
+      folderId: string | null;
+      note: string | null;
+    }
+  | {
+      status: "duplicate";
+      bookmarkId: string;
+      title: string;
+      domain: string;
+      folderId: string | null;
+      note: string | null;
+    }
   | { status: "invalid" }
   | { status: "error" };
 
@@ -41,7 +55,14 @@ async function performQuickSave(rawUrl: string): Promise<QuickSaveResult> {
   try {
     const existing = await findBookmarkByUrl(validation.url);
     if (existing) {
-      return { status: "duplicate" };
+      return {
+        status: "duplicate",
+        bookmarkId: existing.id,
+        title: existing.title || validation.domain,
+        domain: existing.domain || validation.domain,
+        folderId: existing.folderId,
+        note: existing.note,
+      };
     }
 
     const saved = await createBookmark({
@@ -63,7 +84,14 @@ async function performQuickSave(rawUrl: string): Promise<QuickSaveResult> {
     void cacheArticleInBackground(saved.id);
     emitBookmarkChanged(saved.id);
 
-    return { status: "saved", bookmarkId: saved.id };
+    return {
+      status: "saved",
+      bookmarkId: saved.id,
+      title: saved.title || validation.domain,
+      domain: saved.domain || validation.domain,
+      folderId: saved.folderId,
+      note: saved.note,
+    };
   } catch (error) {
     console.warn("Could not quick-save the shared link.", error);
     return { status: "error" };

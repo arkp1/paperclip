@@ -441,6 +441,42 @@ export async function updateBookmarkContent(
   });
 }
 
+/**
+ * Updates only the note without flipping title_is_user_edited, so background
+ * metadata enrichment can still replace the placeholder domain title.
+ */
+export async function updateBookmarkNote(
+  id: string,
+  note: string | null
+): Promise<void> {
+  return withPrivacyWriteLock(async () => {
+    const privacy = await getBookmarkPrivacy(id);
+    if (privacy === "unavailable") {
+      throw new Error("The private vault is locked.");
+    }
+    if (privacy === "private") {
+      const existing = await getVaultBookmarkById(id);
+      if (!existing) {
+        throw new Error("This bookmark no longer exists.");
+      }
+      await updateVaultBookmarkContent(id, { title: existing.title, note });
+      return;
+    }
+
+    const database = await getDatabase();
+    const result = await database.runAsync(
+      "UPDATE bookmarks SET note = ?, updated_at = ? WHERE id = ?",
+      note,
+      Date.now(),
+      id
+    );
+
+    if (result.changes === 0) {
+      throw new Error("This bookmark no longer exists.");
+    }
+  });
+}
+
 export async function moveBookmark(
   id: string,
   folderId: string | null
@@ -587,25 +623,30 @@ export async function deleteBookmark(id: string): Promise<void> {
     );
 
     if (publicRow) {
-      await database.withTransactionAsync(async () => {
-        await database.runAsync("DELETE FROM bookmarks WHERE id = ?", id);
-        await database.runAsync(
-          "DELETE FROM app_settings WHERE key IN (?, ?)",
-          `reader_progress:${id}`,
-          `reader_annotations:${id}`
-        );
-      });
-      if (publicRow.previewImagePath) {
-        try {
-          const refRow = await database.getFirstAsync<{ count: number }>(
-            "SELECT COUNT(*) AS count FROM bookmarks WHERE preview_image_path = ?",
-            publicRow.previewImagePath
+      try {
+        await database.withTransactionAsync(async () => {
+          await database.runAsync(
+            "DELETE FROM article_contents WHERE bookmark_id = ?",
+            id
           );
-          if ((refRow?.count ?? 0) === 0) {
-            deletePreviewImage(publicRow.previewImagePath);
-          }
-        } catch (error) {
-          console.warn("Could not verify preview image references after delete.", error);
+          await database.runAsync(
+            "DELETE FROM app_settings WHERE key IN (?, ?)",
+            `reader_progress:${id}`,
+            `reader_annotations:${id}`
+          );
+          await database.runAsync("DELETE FROM bookmarks WHERE id = ?", id);
+        });
+      } catch (error) {
+        console.warn("[delete]", id, error);
+        throw error;
+      }
+      if (publicRow.previewImagePath) {
+        const refRow = await database.getFirstAsync<{ count: number }>(
+          "SELECT COUNT(*) AS count FROM bookmarks WHERE preview_image_path = ?",
+          publicRow.previewImagePath
+        );
+        if ((refRow?.count ?? 0) === 0) {
+          deletePreviewImage(publicRow.previewImagePath);
         }
       }
       await cleanupUnreferencedArticleImages(database);

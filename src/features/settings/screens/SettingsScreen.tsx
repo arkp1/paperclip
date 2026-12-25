@@ -4,11 +4,15 @@ import Constants from "expo-constants";
 import { useRouter } from "expo-router";
 import { useEffect, useState } from "react";
 import { ScrollView, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { appAlert as Alert } from "@/shared/ui/appAlert";
 
 import { AppText } from "@/shared/ui/AppText";
-import { Button } from "@/shared/ui/Button";
+import {
+  ColorSwatchGrid,
+  type ColorSwatchOption,
+} from "@/shared/ui/ColorSwatchGrid";
 import { useFloatingNavigationInset } from "@/shared/ui/FloatingBottomNavigation";
 import { MaterialCommunityIcons, type IconName } from "@/shared/ui/icons";
 import { MaterialHost } from "@/shared/ui/MaterialHost";
@@ -17,7 +21,12 @@ import { Screen } from "@/shared/ui/Screen";
 import { SegmentedControl } from "@/shared/ui/SegmentedControl";
 import { TopAppBar } from "@/shared/ui/TopAppBar";
 import { styles } from "@/styles/features/settings/SettingsScreen.styles";
-import { accentOptions, accentSwatch, useTheme } from "@/theme";
+import {
+  accentOptions,
+  accentSwatch,
+  useTheme,
+  type AccentKey,
+} from "@/theme";
 import type { ThemeMode } from "@/theme/ThemeProvider";
 import { resetPrivateVault } from "@/core/database/privateVault";
 import { resetLegacyPrivateDataInPublicDatabase } from "@/core/database/vaultTransfers";
@@ -41,9 +50,18 @@ const OPEN_LINK_OPTIONS = [
   { value: "browser" as const, label: "Browser", accessibilityLabel: "Open in browser" },
 ];
 
+const ACCENT_SWATCH_OPTIONS: ColorSwatchOption<AccentKey>[] = accentOptions.map(
+  (option) => ({
+    key: option.key,
+    color: accentSwatch(option.key),
+    accessibilityLabel: `${option.label} accent`,
+  })
+);
+
 export function SettingsScreen() {
   const {
     theme,
+    isDark,
     mode,
     setMode,
     accent,
@@ -54,7 +72,9 @@ export function SettingsScreen() {
     setFolderTonal,
   } = useTheme();
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const bottomInset = useFloatingNavigationInset();
+  const contentBottomPadding = Math.max(bottomInset + 24, insets.bottom + 120);
   const version = Constants.expoConfig?.version ?? "1.0.0";
   const [openLinks, setOpenLinks] = useState<"reader" | "browser">("reader");
 
@@ -66,6 +86,19 @@ export function SettingsScreen() {
       .catch(() => setOpenLinks("reader"));
   }, []);
 
+  const isAmoled = amoled && isDark;
+  const cardBorderColor = isAmoled
+    ? "rgba(255, 255, 255, 0.11)"
+    : theme.colors.outlineVariant;
+  const dividerColor = isAmoled
+    ? "rgba(255, 255, 255, 0.11)"
+    : theme.colors.outlineVariant;
+  const destructiveTextColor = isDark ? "#F87171" : "#DC2626";
+  const destructiveBgColor = isDark
+    ? "rgba(220, 38, 38, 0.14)"
+    : "rgba(220, 38, 38, 0.10)";
+  const destructiveBorderColor = "rgba(220, 38, 38, 0.35)";
+
   return (
     <Screen>
       <TopAppBar title="Settings" icon="cog-outline" />
@@ -76,93 +109,73 @@ export function SettingsScreen() {
         </AppText>
       </View>
       <ScrollView
-        contentContainerStyle={[styles.content, { paddingBottom: bottomInset }]}
+        contentContainerStyle={[
+          styles.content,
+          { paddingBottom: contentBottomPadding },
+        ]}
       >
         <View style={styles.section}>
           <AppText variant="eyebrow" color={theme.colors.primary}>
             Appearance
           </AppText>
 
-          <View
-            style={[
-              styles.group,
-              styles.themeGroup,
-              { borderColor: theme.colors.outlineVariant },
-            ]}
-          >
-            <View style={styles.themeCopy}>
-              <AppText variant="bodyLarge">Theme</AppText>
-              <AppText
-                variant="bodySmall"
-                color={theme.colors.onSurfaceVariant}
-              >
-                Light, dark, or follow the system.
-              </AppText>
+          <View style={[styles.group, { borderColor: cardBorderColor }]}>
+            <View
+              style={[
+                styles.themeSection,
+                styles.rowBorder,
+                { borderBottomColor: dividerColor },
+              ]}
+            >
+              <View style={styles.themeCopy}>
+                <AppText variant="bodyLarge">Theme</AppText>
+                <AppText
+                  variant="bodySmall"
+                  color={theme.colors.onSurfaceVariant}
+                >
+                  Light, dark, or follow the system.
+                </AppText>
+              </View>
+
+              <SegmentedControl
+                options={THEME_SEGMENT_OPTIONS}
+                value={mode}
+                onChange={setMode}
+              />
             </View>
 
-            <SegmentedControl
-              options={THEME_SEGMENT_OPTIONS}
-              value={mode}
-              onChange={setMode}
-            />
-          </View>
+            <View
+              style={[
+                styles.themeSection,
+                styles.rowBorder,
+                { borderBottomColor: dividerColor },
+              ]}
+            >
+              <View style={styles.themeCopy}>
+                <AppText variant="bodyLarge">Accent</AppText>
+                <AppText
+                  variant="bodySmall"
+                  color={theme.colors.onSurfaceVariant}
+                >
+                  Pick an accent color.
+                </AppText>
+              </View>
 
-          <View
-            style={[
-              styles.group,
-              styles.themeGroup,
-              { borderColor: theme.colors.outlineVariant },
-            ]}
-          >
-            <View style={styles.themeCopy}>
-              <AppText variant="bodyLarge">Accent</AppText>
-              <AppText
-                variant="bodySmall"
-                color={theme.colors.onSurfaceVariant}
-              >
-                Pick an accent colour.
-              </AppText>
+              <ColorSwatchGrid
+                options={ACCENT_SWATCH_OPTIONS}
+                selectedKey={accent}
+                onSelect={setAccent}
+                swatchSize={38}
+              />
             </View>
 
-            <View style={styles.accentRow}>
-              {accentOptions.map((option) => {
-                const selected = accent === option.key;
-                return (
-                  <ScalePressable
-                    key={option.key}
-                    accessibilityRole="radio"
-                    accessibilityLabel={`${option.label} accent`}
-                    accessibilityState={{ checked: selected }}
-                    onPress={() => setAccent(option.key)}
-                    scaleTo={0.92}
-                    style={[
-                      styles.swatch,
-                      {
-                        backgroundColor: accentSwatch(option.key),
-                        borderColor: selected
-                          ? theme.colors.onSurface
-                          : "transparent",
-                      },
-                    ]}
-                  >
-                    {selected ? (
-                      <View
-                        style={[
-                          styles.swatchCheck,
-                          { backgroundColor: theme.colors.surface },
-                        ]}
-                      />
-                    ) : null}
-                  </ScalePressable>
-                );
-              })}
-            </View>
-          </View>
-
-          <View
-            style={[styles.group, { borderColor: theme.colors.outlineVariant }]}
-          >
-            <View style={styles.row}>
+            <View
+              style={[
+                styles.row,
+                styles.rowBorder,
+                { borderBottomColor: dividerColor },
+              ]}
+            >
               <View style={styles.rowCopy}>
                 <AppText variant="bodyLarge">AMOLED black</AppText>
                 <AppText
@@ -184,19 +197,15 @@ export function SettingsScreen() {
                 />
               </MaterialHost>
             </View>
-          </View>
 
-          <View
-            style={[styles.group, { borderColor: theme.colors.outlineVariant }]}
-          >
             <View style={styles.row}>
               <View style={styles.rowCopy}>
-                <AppText variant="bodyLarge">Folder Accent</AppText>
+                <AppText variant="bodyLarge">Folder accent</AppText>
                 <AppText
                   variant="bodySmall"
                   color={theme.colors.onSurfaceVariant}
                 >
-                  Tint folder cards with their colour.
+                  Tint folder cards with their color.
                 </AppText>
               </View>
               <MaterialHost matchContents>
@@ -220,8 +229,8 @@ export function SettingsScreen() {
           <View
             style={[
               styles.group,
-              styles.themeGroup,
-              { borderColor: theme.colors.outlineVariant },
+              styles.themeSection,
+              { borderColor: cardBorderColor },
             ]}
           >
             <View style={styles.themeCopy}>
@@ -253,29 +262,26 @@ export function SettingsScreen() {
             Privacy &amp; security
           </AppText>
 
-          <View
-            style={[styles.group, { borderColor: theme.colors.outlineVariant }]}
-          >
-            <InfoRow
+          <View style={styles.infoNotes}>
+            <InfoNote
               icon="shield-lock-outline"
-              title="Locked folders"
-              description="Lock folders from their menu. Private data stays in a secured vault."
+              text="Locked folders: lock folders from their menu. Private data stays in a secured vault."
             />
-            <InfoRow
+            <InfoNote
               icon="lock-outline"
-              title="Session lock"
-              description="Private folders lock when you leave the app."
+              text="Session lock: private folders lock when you leave the app."
             />
           </View>
-          <Button
-            label="Reset private vault"
-            variant="text"
+
+          <ScalePressable
+            accessibilityRole="button"
+            accessibilityLabel="Reset private vault"
+            scaleTo={0.985}
             onPress={() => {
               Alert.alert(
                 "Reset private vault?",
                 "This permanently deletes every private folder, saved link, article, annotation, and preview. Public data is not affected.",
                 [
-                  { text: "Cancel", style: "cancel" },
                   {
                     text: "Reset vault",
                     style: "destructive",
@@ -299,10 +305,27 @@ export function SettingsScreen() {
                         );
                     },
                   },
+                  { text: "Cancel", style: "cancel" },
                 ]
               );
             }}
-          />
+            style={[
+              styles.destructiveButton,
+              {
+                backgroundColor: destructiveBgColor,
+                borderColor: destructiveBorderColor,
+              },
+            ]}
+          >
+            <MaterialCommunityIcons
+              name="alert-circle-outline"
+              size={18}
+              color={destructiveTextColor}
+            />
+            <AppText variant="labelLarge" color={destructiveTextColor}>
+              Reset private vault
+            </AppText>
+          </ScalePressable>
         </View>
 
         <View style={styles.section}>
@@ -310,9 +333,7 @@ export function SettingsScreen() {
             Your data
           </AppText>
 
-          <View
-            style={[styles.group, { borderColor: theme.colors.outlineVariant }]}
-          >
+          <View style={[styles.group, { borderColor: cardBorderColor }]}>
             <ScalePressable
               onPress={() => router.push("/backup")}
               scaleTo={0.99}
@@ -326,12 +347,12 @@ export function SettingsScreen() {
                 action
               />
             </ScalePressable>
-            <InfoRow
-              icon="information-outline"
-              title="Local-first storage"
-              description="Your library stays on this device."
-            />
           </View>
+
+          <InfoNote
+            icon="information-outline"
+            text="Local-first storage: your library stays on this device."
+          />
         </View>
 
         <View style={styles.section}>
@@ -339,9 +360,7 @@ export function SettingsScreen() {
             About
           </AppText>
 
-          <View
-            style={[styles.group, { borderColor: theme.colors.outlineVariant }]}
-          >
+          <View style={[styles.group, { borderColor: cardBorderColor }]}>
             <InfoRow
               icon="paperclip"
               title={`Paperclip ${version}`}
@@ -366,7 +385,7 @@ function InfoRow({ icon, title, description, action = false }: InfoRowProps) {
 
   return (
     <View
-      style={[styles.row, { borderColor: theme.colors.outlineVariant }]}
+      style={styles.row}
       accessible
       accessibilityLabel={`${title}. ${description}`}
     >
@@ -388,6 +407,33 @@ function InfoRow({ icon, title, description, action = false }: InfoRowProps) {
           color={theme.colors.primary}
         />
       ) : null}
+    </View>
+  );
+}
+
+type InfoNoteProps = {
+  icon: IconName;
+  text: string;
+};
+
+function InfoNote({ icon, text }: InfoNoteProps) {
+  const { theme } = useTheme();
+
+  return (
+    <View style={styles.infoNoteRow}>
+      <MaterialCommunityIcons
+        name={icon}
+        size={15}
+        color={theme.colors.onSurfaceVariant}
+        style={styles.infoNoteIcon}
+      />
+      <AppText
+        variant="bodySmall"
+        color={theme.colors.onSurfaceVariant}
+        style={styles.infoNoteText}
+      >
+        {text}
+      </AppText>
     </View>
   );
 }

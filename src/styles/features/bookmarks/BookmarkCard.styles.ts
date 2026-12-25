@@ -4,9 +4,10 @@ import { spacing } from "@/theme";
 
 export const styles = StyleSheet.create({
   gridCard: {
+    flex: 1,
     width: "100%",
     borderRadius: 20,
-    borderWidth: StyleSheet.hairlineWidth,
+    borderWidth: 1,
     overflow: "hidden",
     shadowColor: "#1A1625",
     shadowOpacity: 0.06,
@@ -17,7 +18,7 @@ export const styles = StyleSheet.create({
   cardsCard: {
     width: "100%",
     borderRadius: 20,
-    borderWidth: StyleSheet.hairlineWidth,
+    borderWidth: 1,
     overflow: "hidden",
     shadowColor: "#1A1625",
     shadowOpacity: 0.06,
@@ -31,7 +32,7 @@ export const styles = StyleSheet.create({
     gap: spacing[3],
     padding: spacing[3],
     borderRadius: 16,
-    borderWidth: StyleSheet.hairlineWidth,
+    borderWidth: 1,
     overflow: "hidden",
     shadowColor: "#1A1625",
     shadowOpacity: 0.05,
@@ -43,6 +44,7 @@ export const styles = StyleSheet.create({
     opacity: 0.86,
   },
   gridContent: {
+    flex: 1,
     padding: spacing[3],
     gap: spacing[1],
   },
@@ -52,15 +54,33 @@ export const styles = StyleSheet.create({
   },
   listContent: {
     flex: 1,
+    justifyContent: "center",
+    gap: spacing[1],
+  },
+  listMetaStack: {
     gap: spacing[1],
   },
   metaRow: {
     flexDirection: "row",
     alignItems: "center",
+  },
+  metaRowWithAction: {
     paddingRight: 32,
+  },
+  matchContext: {
+    marginTop: 1,
+    opacity: 0.85,
   },
   titleBlock: {
     minHeight: 40,
+  },
+  gridTitle: {
+    fontSize: 14,
+    lineHeight: 19,
+  },
+  cardFooter: {
+    marginTop: "auto",
+    gap: spacing[1],
   },
   moreButton: {
     position: "absolute",
@@ -73,19 +93,19 @@ export const styles = StyleSheet.create({
     justifyContent: "center",
     zIndex: 3,
   },
-  progressTrack: {
-    position: "absolute",
-    left: 0,
-    right: 0,
-    bottom: 0,
-    height: 3,
-    backgroundColor: "rgba(120, 112, 130, 0.18)",
-    overflow: "hidden",
-    zIndex: 4,
+  listMoreButton: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    alignItems: "center",
+    justifyContent: "center",
+    alignSelf: "center",
   },
-  progressFill: {
-    height: "100%",
-    minWidth: 4,
+  progressBar: {
+    marginTop: spacing[1],
+  },
+  progressBarWithAction: {
+    marginRight: 32,
   },
   fallback: {
     flex: 1,

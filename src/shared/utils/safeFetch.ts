@@ -12,11 +12,10 @@ export class UnsafeRemoteUrlError extends Error {
 const MAX_REDIRECTS = 5;
 
 export const BROWSER_USER_AGENT =
-  "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36 Paperclip/1.0";
+  "Mozilla/5.0 (Android 14; Mobile; rv:133.0) Gecko/133.0 Firefox/133.0";
 
 export const BROWSER_HTML_HEADERS = {
-  Accept:
-    "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
+  Accept: "text/html,application/xhtml+xml",
   "Accept-Language": "en-US,en;q=0.9",
   "User-Agent": BROWSER_USER_AGENT,
 } as const;
@@ -73,7 +72,8 @@ export async function fetchSafeRemote(
 
     try {
       currentUrl = resolveSafeRedirectUrl(currentUrl, location);
-    } catch {
+    } catch (error) {
+      console.warn("[preview]", currentUrl, "unsafe redirect:", location, error);
       throw new UnsafeRemoteUrlError();
     }
   }

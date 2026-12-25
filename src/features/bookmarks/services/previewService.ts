@@ -5,6 +5,7 @@ import {
 } from "@/core/database/privateVaultRepository";
 import { PUBLIC_BOOKMARK_TRANSFER_FILTER } from "@/core/database/vaultTransferState";
 import {
+  getBookmarkById,
   getPublicBookmarkById,
   deleteBookmark,
   markBookmarkPreviewFailed,
@@ -22,7 +23,12 @@ import {
 } from "@/core/files/previewFileStore";
 
 const PREVIEW_RETRY_COOLDOWN_MS = 10 * 60 * 1000;
+const AUTO_SWEEP_RETRY_COOLDOWN_MS = 60 * 1000;
+const AUTO_SWEEP_DEBOUNCE_MS = 20 * 1000;
 const PREVIEW_REFRESH_CONCURRENCY = 3;
+
+let activeSweepPromise: Promise<void> | null = null;
+let lastSweepAt = 0;
 
 /**
  * Caches the preview image for a freshly saved bookmark. The row already
@@ -97,7 +103,7 @@ export async function refreshBookmarkPreview(bookmarkId: string): Promise<void> 
     try {
       downloaded = await downloadPreviewImage(metadata.imageUrl);
     } catch (error) {
-      console.warn("Could not download the preview image.", error);
+      console.warn("[preview]", metadata.imageUrl, "image download failed:", error);
     }
   }
 
@@ -154,8 +160,13 @@ export async function refreshBookmarkPreview(bookmarkId: string): Promise<void> 
 }
 
 export async function deleteBookmarkWithAssets(bookmarkId: string): Promise<void> {
+  const bookmark = await getBookmarkById(bookmarkId);
   await deleteBookmark(bookmarkId);
   emitBookmarkChanged(bookmarkId);
+
+  if (bookmark?.previewImagePath) {
+    deletePreviewImage(bookmark.previewImagePath);
+  }
 }
 
 /**
@@ -189,11 +200,88 @@ export async function refreshMissingPreviews(limit = 30): Promise<void> {
     rows,
     PREVIEW_REFRESH_CONCURRENCY,
     async (row) => {
-      await refreshBookmarkPreview(row.id).catch(async () => {
+      await refreshBookmarkPreview(row.id).catch(async (error: unknown) => {
+        console.warn("[preview]", row.id, error);
         await markBookmarkPreviewFailed(row.id).catch(() => {
           // Continue with the remaining previews even if the marker fails.
         });
       });
     }
   );
+}
+
+/**
+ * Lightweight, deduplicated foreground sweep for recent saved bookmarks still
+ * missing a title or preview image (e.g., links shared through ShareActivity).
+ */
+export function sweepMissingPreviews(limit = 15): Promise<void> {
+  if (activeSweepPromise) {
+    return activeSweepPromise;
+  }
+  const now = Date.now();
+  if (now - lastSweepAt < AUTO_SWEEP_DEBOUNCE_MS) {
+    return Promise.resolve();
+  }
+  lastSweepAt = now;
+
+  activeSweepPromise = (async () => {
+    const database = await getDatabase();
+    const rows = await database.getAllAsync<{ id: string }>(
+      `SELECT b.id
+       FROM bookmarks b
+       LEFT JOIN folders f ON f.id = b.folder_id
+       WHERE (f.is_private IS NULL OR f.is_private = 0)
+         AND ${PUBLIC_BOOKMARK_TRANSFER_FILTER}
+         AND (
+           b.preview_image_path IS NULL
+           OR b.preview_status IN ('pending', 'failed')
+           OR (b.domain IS NOT NULL AND lower(trim(b.title)) = lower(trim(b.domain)))
+         )
+         AND (
+           b.preview_fetched_at IS NULL
+           OR (
+             (b.preview_status IN ('pending', 'failed')
+              OR (b.domain IS NOT NULL AND lower(trim(b.title)) = lower(trim(b.domain))))
+             AND b.preview_fetched_at < ?
+           )
+           OR b.preview_fetched_at < ?
+         )
+       ORDER BY
+         CASE
+           WHEN b.domain IS NOT NULL AND lower(trim(b.title)) = lower(trim(b.domain)) THEN 0
+           WHEN b.preview_status = 'pending' THEN 1
+           ELSE 2
+         END,
+         b.created_at DESC
+       LIMIT ?`,
+      now - AUTO_SWEEP_RETRY_COOLDOWN_MS,
+      now - PREVIEW_RETRY_COOLDOWN_MS,
+      limit
+    );
+
+    if (rows.length === 0) {
+      return;
+    }
+
+    await runWithConcurrency(
+      rows,
+      PREVIEW_REFRESH_CONCURRENCY,
+      async (row) => {
+        await refreshBookmarkPreview(row.id).catch(async (error: unknown) => {
+          console.warn("[preview]", row.id, error);
+          await markBookmarkPreviewFailed(row.id).catch(() => {
+            // Continue with the remaining previews even if the marker fails.
+          });
+        });
+      }
+    );
+  })()
+    .catch((error: unknown) => {
+      console.warn("[preview]", "sweep", error);
+    })
+    .finally(() => {
+      activeSweepPromise = null;
+    });
+
+  return activeSweepPromise;
 }

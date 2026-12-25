@@ -4,11 +4,14 @@ import { View, type ImageStyle, type StyleProp } from "react-native";
 
 import { resolvePreviewImageUri } from "@/core/files/previewFileStore";
 import type { Bookmark, BookmarkView } from "@/features/bookmarks/types";
+import { AppText } from "@/shared/ui/AppText";
 import { HighlightedText } from "@/shared/ui/HighlightedText";
+import { ReadingProgressBar } from "@/shared/ui/ReadingProgressBar";
 import { ScalePressable } from "@/shared/ui/ScalePressable";
 import { MaterialCommunityIcons } from "@/shared/ui/icons";
+import { formatRelativeTime } from "@/shared/utils/formatRelativeTime";
 import { styles } from "@/styles/features/bookmarks/BookmarkCard.styles";
-import { folderColors, pickFolderColorKey, useTheme } from "@/theme";
+import { useTheme } from "@/theme";
 
 type BookmarkCardProps = {
   bookmark: Bookmark | BookmarkView;
@@ -30,6 +33,31 @@ function BookmarkCardComponent({
   const { theme } = useTheme();
   const domain = getDisplayDomain(bookmark);
   const folderName = "folderName" in bookmark ? bookmark.folderName : null;
+  const savedAt = formatRelativeTime(bookmark.createdAt);
+  const rawTitle = bookmark.title.trim();
+  const isDuplicateDomainTitle = isTitleMissingOrDomain(
+    rawTitle,
+    domain,
+    bookmark.originalUrl
+  );
+  const displayTitle = isDuplicateDomainTitle ? domain : rawTitle;
+  const isList = variant === "list";
+  const isGrid = variant === "grid";
+  const hasActions = Boolean(onLongPress || onMorePress);
+  const metaText = isGrid
+    ? isDuplicateDomainTitle
+      ? savedAt
+      : domain
+    : isDuplicateDomainTitle
+      ? [folderName, savedAt].filter(Boolean).join(" · ")
+      : [domain, savedAt].filter(Boolean).join(" · ");
+  const matchContext = getMatchContext(
+    bookmark,
+    displayTitle,
+    domain,
+    folderName,
+    highlightQuery ?? ""
+  );
   const readingProgress = bookmark.readingProgress ?? null;
   const lastLongPressAt = useRef(0);
 
@@ -53,8 +81,8 @@ function BookmarkCardComponent({
   return (
     <ScalePressable
       accessibilityRole="button"
-      accessibilityLabel={`${bookmark.title}. ${domain}.${
-        bookmark.isFavorite ? " Favourite." : ""
+      accessibilityLabel={`${displayTitle}.${metaText ? ` ${metaText}.` : ""}${
+        bookmark.isFavorite ? " Favorite." : ""
       }`}
       accessibilityHint="Opens the saved link. Use More actions for options."
       accessibilityActions={[
@@ -75,7 +103,7 @@ function BookmarkCardComponent({
       delayLongPress={350}
       scaleTo={0.985}
       style={[
-        variant === "list"
+        isList
           ? styles.listCard
           : variant === "cards"
             ? styles.cardsCard
@@ -89,7 +117,7 @@ function BookmarkCardComponent({
       <BookmarkPreview
         bookmark={bookmark}
         style={
-          variant === "list"
+          isList
             ? previewStyles.list
             : variant === "cards"
               ? previewStyles.cards
@@ -99,7 +127,7 @@ function BookmarkCardComponent({
 
       <View
         style={
-          variant === "list"
+          isList
             ? styles.listContent
             : variant === "cards"
               ? styles.cardsContent
@@ -107,47 +135,62 @@ function BookmarkCardComponent({
         }
       >
         <HighlightedText
-          text={bookmark.title}
+          text={displayTitle}
           query={highlightQuery ?? ""}
           variant="titleSmall"
-          numberOfLines={2}
-          style={styles.titleBlock}
+          numberOfLines={isGrid ? 3 : 2}
+          style={
+            isGrid
+              ? [styles.titleBlock, styles.gridTitle]
+              : isList
+                ? undefined
+                : styles.titleBlock
+          }
         />
 
-        <View style={styles.metaRow}>
-          <HighlightedText
-            text={folderName ? `${domain} · ${folderName}` : domain}
-            query={highlightQuery ?? ""}
-            variant="bodySmall"
-            color={theme.colors.onSurfaceVariant}
-            numberOfLines={1}
+        <View style={isGrid ? styles.cardFooter : isList ? styles.listMetaStack : undefined}>
+          {metaText ? (
+            <View style={[styles.metaRow, !isList && hasActions ? styles.metaRowWithAction : null]}>
+              <HighlightedText
+                text={metaText}
+                query={highlightQuery ?? ""}
+                variant="bodySmall"
+                color={theme.colors.onSurfaceVariant}
+                numberOfLines={1}
+              />
+            </View>
+          ) : null}
+
+          {matchContext ? (
+            <AppText
+              variant="labelSmall"
+              color={theme.colors.onSurfaceVariant}
+              numberOfLines={1}
+              style={styles.matchContext}
+            >
+              {matchContext}
+            </AppText>
+          ) : null}
+
+          <ReadingProgressBar
+            progress={readingProgress}
+            style={[
+              isList ? undefined : styles.progressBar,
+              !isList && hasActions ? styles.progressBarWithAction : null,
+            ]}
           />
         </View>
       </View>
 
-      {readingProgress !== null && readingProgress > 0 ? (
-        <View style={styles.progressTrack}>
-          <View
-            style={[
-              styles.progressFill,
-              {
-                width: `${Math.min(100, Math.max(2, readingProgress * 100))}%`,
-                backgroundColor: theme.colors.primary,
-              },
-            ]}
-          />
-        </View>
-      ) : null}
-
-      {onLongPress || onMorePress ? (
+      {hasActions ? (
         <ScalePressable
           accessibilityRole="button"
-          accessibilityLabel={`More actions for ${bookmark.title}`}
+          accessibilityLabel={`More actions for ${displayTitle}`}
           onPress={openActions}
-          hitSlop={8}
+          hitSlop={isList ? 10 : 8}
           scaleTo={0.9}
           style={[
-            styles.moreButton,
+            isList ? styles.listMoreButton : styles.moreButton,
             {
               backgroundColor: theme.colors.surface,
             },
@@ -192,27 +235,89 @@ function BookmarkPreview({ bookmark, style }: BookmarkPreviewProps) {
 
   return (
     <View style={style}>
-      <FallbackArtwork seed={bookmark.domain ?? bookmark.originalUrl} />
+      <FallbackArtwork />
     </View>
   );
 }
 
-function FallbackArtwork({ seed }: { seed: string }) {
-  const tint = folderColors[pickFolderColorKey(seed)];
+function FallbackArtwork() {
+  const { theme } = useTheme();
 
   return (
     <View
-      style={[styles.fallback, { backgroundColor: tint.background }]}
+      style={[
+        styles.fallback,
+        { backgroundColor: theme.colors.primaryContainer },
+      ]}
       accessible={false}
       importantForAccessibility="no-hide-descendants"
     >
       <MaterialCommunityIcons
         name="link-variant"
         size={26}
-        color={tint.foreground}
+        color={theme.colors.primary}
       />
     </View>
   );
+}
+
+function normalizeHost(value: string): string {
+  return value
+    .trim()
+    .toLowerCase()
+    .replace(/^https?:\/\//, "")
+    .replace(/^www\./, "")
+    .replace(/\/+$/, "");
+}
+
+function isTitleMissingOrDomain(
+  title: string,
+  domain: string,
+  originalUrl: string
+): boolean {
+  if (!title) {
+    return true;
+  }
+  const normalizedTitle = normalizeHost(title);
+  return (
+    normalizedTitle === normalizeHost(domain) ||
+    normalizedTitle === normalizeHost(originalUrl)
+  );
+}
+
+function getMatchContext(
+  bookmark: Bookmark | BookmarkView,
+  displayTitle: string,
+  domain: string,
+  folderName: string | null,
+  rawQuery: string
+): string | null {
+  const needle = rawQuery.trim().toLowerCase();
+  if (!needle) {
+    return null;
+  }
+  if (displayTitle.toLowerCase().includes(needle)) {
+    return null;
+  }
+  if (folderName && folderName.toLowerCase().includes(needle)) {
+    return `Matched in folder: ${folderName}`;
+  }
+  if (bookmark.note && bookmark.note.toLowerCase().includes(needle)) {
+    return "Matched in note";
+  }
+  if (
+    bookmark.originalUrl.toLowerCase().includes(needle) &&
+    !domain.toLowerCase().includes(needle)
+  ) {
+    return "Matched in URL";
+  }
+  if (
+    bookmark.description &&
+    bookmark.description.toLowerCase().includes(needle)
+  ) {
+    return "Matched in description";
+  }
+  return null;
 }
 
 function getDisplayDomain(bookmark: Bookmark | BookmarkView): string {
@@ -230,5 +335,5 @@ function getDisplayDomain(bookmark: Bookmark | BookmarkView): string {
 const previewStyles = {
   grid: { width: "100%", aspectRatio: 16 / 9 },
   cards: { width: "100%", aspectRatio: 2.15 },
-  list: { width: 76, height: 76, borderRadius: 14, overflow: "hidden" },
+  list: { width: 72, height: 72, borderRadius: 14, overflow: "hidden" },
 } satisfies Record<string, ImageStyle>;
