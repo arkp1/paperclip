@@ -1,6 +1,6 @@
 # Paperclip Privacy Policy
 
-**Last updated:** 2026-11-28  
+**Last updated:** 2026-12-25  
 **App:** Paperclip  
 **Application ID:** `com.arkp.paperclip`
 
@@ -34,6 +34,7 @@ Paperclip only handles data you explicitly choose to save or open:
 
 - We do not sell data, run ads, or use third-party analytics. No backend operated by the developer receives your data.
 - When you save a link, Paperclip fetches that page's metadata (title, description, preview image) directly from the website. That request goes from your device to that website and is governed by its privacy policy.
+- **Exception for X (`x.com` / `twitter.com`) status links:** because X blocks direct unauthenticated metadata requests, entering or saving an X status URL sends the handle and status ID to `api.fxtwitter.com` (with fallback to `api.vxtwitter.com`) to fetch preview metadata (author, text, media). Those third-party services are governed by their own privacy policies.
 - When you open an article in Reader, Paperclip fetches and parses the article page directly from its source.
 - When you open a saved link externally, the URL is handed to your system browser, which handles it under its own policy.
 - Paperclip never sends your bookmarks, notes, reading progress, preview images, or vault content to any server, including the developer's.

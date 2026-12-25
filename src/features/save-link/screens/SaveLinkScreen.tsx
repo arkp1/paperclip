@@ -87,6 +87,7 @@ export function SaveLinkScreen({
   const [duplicateHint, setDuplicateHint] = useState<Bookmark | null>(null);
   const [keyboardOpen, setKeyboardOpen] = useState(false);
   const titleEditedRef = useRef(false);
+  const lastDestinationRef = useRef<string | null>(null);
 
   useEffect(() => {
     const show = Keyboard.addListener("keyboardDidShow", () => {
@@ -118,7 +119,14 @@ export function SaveLinkScreen({
 
   useEffect(() => {
     // A new destination gets a fresh title; only edits made after this point
-    // should block metadata enrichment.
+    // should block metadata enrichment. Whitespace-only edits do not change
+    // the destination and must preserve the user's title.
+    const validation = validateHttpUrl(url);
+    const nextDestination = validation.valid ? validation.url : url.trim();
+    if (lastDestinationRef.current === nextDestination) {
+      return;
+    }
+    lastDestinationRef.current = nextDestination;
     titleEditedRef.current = false;
   }, [url]);
 

@@ -68,7 +68,12 @@ export function SaveLinkSheet({
     animatedKeyboardInset.value = reduceMotion
       ? keyboardInset
       : withTiming(keyboardInset, { duration: 180, easing: SHEET_EASING });
-  }, [animatedKeyboardInset, keyboardInset, reduceMotion]);
+    if (visibleRef.current && keyboardOpen) {
+      expanded.value = 1;
+      animateTo(expandedHeight);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [animatedKeyboardInset, expandedHeight, keyboardInset, keyboardOpen, reduceMotion]);
 
   const animateTo = (value: number, close = false) => {
     if (reduceMotion) {
@@ -125,9 +130,7 @@ export function SaveLinkSheet({
   }, [mounted, visible]);
 
   const sheetStyle = useAnimatedStyle(() => ({
-    height: keyboardOpen
-      ? expandedHeight
-      : Math.min(sheetHeight.value, expandedHeight),
+    height: Math.min(sheetHeight.value, expandedHeight),
     maxHeight: expandedHeight,
     paddingBottom: animatedKeyboardInset.value,
   }));

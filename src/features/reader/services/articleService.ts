@@ -22,6 +22,7 @@ import {
 } from "@/shared/utils/safeFetch";
 import { readBoundedText } from "@/shared/utils/boundedResponse";
 import {
+  beginArticleImagePublication,
   cacheArticleImage,
   resolvePreviewImageUri,
 } from "@/core/files/previewFileStore";
@@ -415,15 +416,19 @@ export async function saveWebViewExtractedArticle(
     if ((await getBookmarkPrivacy(bookmarkId)) !== "public") {
       return;
     }
+    const current = await getReadableBookmarkById(bookmarkId);
+    if (!current) {
+      return;
+    }
     const normalize = (v: string | null | undefined) =>
       (v ?? "").trim().toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/\/+$/, "");
     const titleIsDomain =
-      !bookmark.title.trim() ||
-      normalize(bookmark.title) === normalize(bookmark.domain);
+      !current.title.trim() ||
+      normalize(current.title) === normalize(current.domain);
     const extractedTitle =
       titleIsDomain && payload.title?.trim() ? payload.title.trim() : null;
     const excerpt =
-      !bookmark.description && payload.excerpt?.trim()
+      !current.description && payload.excerpt?.trim()
         ? payload.excerpt.trim().slice(0, 400)
         : null;
     if (!extractedTitle && !excerpt) {
@@ -434,9 +439,9 @@ export async function saveWebViewExtractedArticle(
       description: excerpt,
       sourceName: null,
       canonicalUrl: null,
-      previewStatus: bookmark.previewStatus,
+      previewStatus: current.previewStatus,
       previewFetchedAt: Date.now(),
-      previewImagePath: bookmark.previewImagePath,
+      previewImagePath: current.previewImagePath,
     });
     emitBookmarkChanged(bookmarkId);
   }).catch(() => undefined);
@@ -714,17 +719,22 @@ async function cacheArticleImagesForBookmark(
   if (privacy !== "public") {
     return;
   }
-  const blocks = await cacheArticleImages(article.blocks);
-  if (blocks === article.blocks) {
-    return;
+  const releasePublication = beginArticleImagePublication();
+  try {
+    const blocks = await cacheArticleImages(article.blocks);
+    if (blocks === article.blocks) {
+      return;
+    }
+    const latestPrivacy = await getBookmarkPrivacy(bookmarkId).catch(
+      () => "unavailable" as const
+    );
+    if (latestPrivacy !== "public") {
+      return;
+    }
+    await saveArticle(bookmarkId, { ...article, blocks });
+  } finally {
+    releasePublication();
   }
-  const latestPrivacy = await getBookmarkPrivacy(bookmarkId).catch(
-    () => "unavailable" as const
-  );
-  if (latestPrivacy !== "public") {
-    return;
-  }
-  await saveArticle(bookmarkId, { ...article, blocks });
 }
 
 async function hydrateCachedArticleImages(

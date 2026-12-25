@@ -128,11 +128,15 @@ export async function refreshBookmarkPreview(bookmarkId: string): Promise<void> 
       throw new Error("The bookmark moved to the private vault.");
     }
 
+    const effectivePreviewImagePath =
+      previewImagePath ?? current.previewImagePath;
     const previewStatus: PreviewStatus = previewImagePath
       ? "success"
-      : metadata.title || metadata.description
-        ? "partial"
-        : "unavailable";
+      : current.previewImagePath
+        ? current.previewStatus
+        : metadata.title || metadata.description
+          ? "partial"
+          : "unavailable";
 
     await updateBookmarkMetadata(bookmarkId, {
       title: metadata.title,
@@ -141,7 +145,7 @@ export async function refreshBookmarkPreview(bookmarkId: string): Promise<void> 
       canonicalUrl: metadata.canonicalUrl,
       previewStatus,
       previewFetchedAt: Date.now(),
-      previewImagePath,
+      previewImagePath: effectivePreviewImagePath,
     }).catch((error: unknown) => {
       if (previewImagePath) {
         deletePreviewImage(previewImagePath);
@@ -150,6 +154,7 @@ export async function refreshBookmarkPreview(bookmarkId: string): Promise<void> 
     });
 
     if (
+      previewImagePath &&
       current.previewImagePath &&
       current.previewImagePath !== previewImagePath
     ) {
@@ -235,20 +240,20 @@ export function sweepMissingPreviews(limit = 15): Promise<void> {
          AND (
            b.preview_image_path IS NULL
            OR b.preview_status IN ('pending', 'failed')
-           OR (b.domain IS NOT NULL AND lower(trim(b.title)) = lower(trim(b.domain)))
+           OR (b.title_is_user_edited = 0 AND b.domain IS NOT NULL AND lower(trim(b.title)) = lower(trim(b.domain)))
          )
          AND (
            b.preview_fetched_at IS NULL
            OR (
              (b.preview_status IN ('pending', 'failed')
-              OR (b.domain IS NOT NULL AND lower(trim(b.title)) = lower(trim(b.domain))))
+              OR (b.title_is_user_edited = 0 AND b.domain IS NOT NULL AND lower(trim(b.title)) = lower(trim(b.domain))))
              AND b.preview_fetched_at < ?
            )
            OR b.preview_fetched_at < ?
          )
        ORDER BY
          CASE
-           WHEN b.domain IS NOT NULL AND lower(trim(b.title)) = lower(trim(b.domain)) THEN 0
+           WHEN b.title_is_user_edited = 0 AND b.domain IS NOT NULL AND lower(trim(b.title)) = lower(trim(b.domain)) THEN 0
            WHEN b.preview_status = 'pending' THEN 1
            ELSE 2
          END,

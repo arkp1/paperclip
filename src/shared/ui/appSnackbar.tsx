@@ -4,6 +4,7 @@ import { StyleSheet, View } from "react-native";
 import Animated, { FadeInDown, FadeOutDown } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { useReaderAudioInset } from "@/features/reader/audio/ReaderAudioProvider";
 import { AppText } from "@/shared/ui/AppText";
 import { getBarBottomOffset } from "@/shared/ui/FloatingBottomNavigation";
 import { useReducedMotion } from "@/shared/hooks/useReducedMotion";
@@ -26,6 +27,7 @@ export function AppSnackbarHost() {
   const { isDark } = useTheme();
   const pathname = usePathname();
   const insets = useSafeAreaInsets();
+  const audioInset = useReaderAudioInset();
   const reduceMotion = useReducedMotion();
   const [message, setMessage] = useState<string | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -56,7 +58,7 @@ export function AppSnackbarHost() {
   const isTabScreen = TAB_ROUTES.has(pathname);
   const bottomOffset = isTabScreen
     ? getBarBottomOffset(insets.bottom) + CAPSULE_HEIGHT + 16
-    : insets.bottom + 16;
+    : insets.bottom + 16 + audioInset;
 
   return (
     <View

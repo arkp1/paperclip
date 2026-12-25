@@ -257,12 +257,30 @@ export function resolveUrlAgainstBase(
   const rawSegments = `${baseDir}${relPath}`.split("/");
   const resolved: string[] = [];
 
-  for (const segment of rawSegments) {
-    if (!segment || segment === ".") {
+  for (let i = 0; i < rawSegments.length; i++) {
+    const segment = rawSegments[i];
+    if (segment === ".") {
+      if (i === rawSegments.length - 1) {
+        resolved.push("");
+      }
       continue;
     }
     if (segment === "..") {
-      resolved.pop();
+      if (resolved.length > 0 && resolved[resolved.length - 1] !== "") {
+        resolved.pop();
+      } else if (resolved.length > 0) {
+        resolved.pop();
+        if (resolved.length > 0) {
+          resolved.pop();
+        }
+      }
+      if (i === rawSegments.length - 1) {
+        resolved.push("");
+      }
+      continue;
+    }
+    // Skip the single leading empty segment created by splitting at index 0.
+    if (i === 0 && segment === "") {
       continue;
     }
     resolved.push(segment);

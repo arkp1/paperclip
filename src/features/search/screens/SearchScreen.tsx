@@ -55,8 +55,8 @@ export function SearchScreen() {
   const keyboardBottomInset =
     keyboardHeight > 0
       ? windowResized
-        ? spacing[4]
-        : keyboardHeight + spacing[4]
+        ? spacing[4] + audioInset
+        : keyboardHeight + spacing[4] + audioInset
       : insets.bottom + spacing[6] + audioInset;
 
   const openBookmark = useCallback(

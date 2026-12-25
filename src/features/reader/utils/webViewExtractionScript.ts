@@ -247,17 +247,25 @@ export function buildExtractionScript(options: ExtractionScriptOptions): string 
     var parts = [];
     var textParts = [];
     for (var j = 0; j < nodes.length; j++) {
-      var tag = nodes[j].tagName.toLowerCase();
+      var el = nodes[j];
+      if (
+        el.parentElement &&
+        el.parentElement.closest &&
+        el.parentElement.closest("blockquote")
+      ) {
+        continue;
+      }
+      var tag = el.tagName.toLowerCase();
       if (tag === "img") {
-        var src = nodes[j].getAttribute("src") || nodes[j].getAttribute("data-src");
-        if (src) parts.push(nodes[j].outerHTML);
+        var src = el.getAttribute("src") || el.getAttribute("data-src");
+        if (src) parts.push(el.outerHTML);
       } else if (tag === "figure") {
-        var figImg = nodes[j].querySelector("img");
+        var figImg = el.querySelector("img");
         if (figImg) parts.push(figImg.outerHTML);
       } else {
-        var t = (nodes[j].textContent || "").replace(/\\s+/g, " ").trim();
+        var t = (el.textContent || "").replace(/\\s+/g, " ").trim();
         if (t && (tag.indexOf("h") === 0 || t.length >= 30)) {
-          parts.push(nodes[j].outerHTML);
+          parts.push(el.outerHTML);
           textParts.push(t);
         }
       }

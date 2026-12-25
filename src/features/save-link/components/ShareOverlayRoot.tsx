@@ -33,6 +33,7 @@ import {
   subscribeBookmarkChanges,
 } from "@/features/bookmarks/services/bookmarkEvents";
 import { getAllFolders } from "@/features/folders/data/folderRepository";
+import { enqueueShareRetry } from "@/features/save-link/services/shareRetryQueue";
 import type { Folder } from "@/features/folders/types";
 import { quickSaveLink } from "@/features/save-link/services/quickSaveService";
 import { extractSharedUrl } from "@/features/save-link/utils/sharePayload";
@@ -158,6 +159,12 @@ function ShareOverlayContent({
     clearAutoDismiss();
   }, [clearAutoDismiss]);
 
+  const refreshWidgetsSoon = useCallback(() => {
+    void import("@/features/widgets/widgetUpdater")
+      .then((module) => module.refreshPaperclipWidgets())
+      .catch(() => undefined);
+  }, []);
+
   const dismiss = useCallback(() => {
     if (dismissedRef.current) {
       return;
@@ -166,9 +173,7 @@ function ShareOverlayContent({
     clearAutoDismiss();
     Keyboard.dismiss();
 
-    void import("@/features/widgets/widgetUpdater")
-      .then((module) => module.refreshPaperclipWidgets())
-      .catch(() => undefined);
+    refreshWidgetsSoon();
 
     Animated.parallel([
       Animated.timing(backdropOpacity, {
@@ -308,12 +313,14 @@ function ShareOverlayContent({
         );
         setPhase(result.status);
         haptics.success();
+        refreshWidgetsSoon();
       } else if (result.status === "invalid") {
         setPhase("invalid");
         setSubtitle(rawPayload || "No link found");
       } else {
         setPhase("error");
         setSubtitle(validation.domain);
+        void enqueueShareRetry(validation.url);
         haptics.error();
       }
 
@@ -329,6 +336,7 @@ function ShareOverlayContent({
   }, [
     clearAutoDismiss,
     launchId,
+    refreshWidgetsSoon,
     scheduleAutoDismiss,
     sharedSubject,
     sharedText,
@@ -394,6 +402,7 @@ function ShareOverlayContent({
         .then(() => {
           setCurrentFolderId(targetFolderId);
           emitBookmarkChanged(bookmarkId);
+          refreshWidgetsSoon();
           haptics.success();
           setExpanded("none");
           setActionDoneLabel(`Moved to ${label}`);
@@ -408,7 +417,7 @@ function ShareOverlayContent({
           setBusyAction(false);
         });
     },
-    [bookmarkId, busyAction, cancelAutoDismiss, scheduleAutoDismiss]
+    [bookmarkId, busyAction, cancelAutoDismiss, refreshWidgetsSoon, scheduleAutoDismiss]
   );
 
   const handleSaveNote = useCallback(() => {
