@@ -16,7 +16,7 @@ import Animated, {
 } from "react-native-reanimated";
 
 import { useReducedMotion } from "@/shared/hooks/useReducedMotion";
-import { useTheme } from "@/theme";
+import { springs, useTheme } from "@/theme";
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 const INK_SIZE = 180;
@@ -38,7 +38,7 @@ type ScalePressableProps = Omit<PressableProps, "style"> & {
 export function ScalePressable({
   style,
   pressFeedback = "radial",
-  scaleTo = 0.98,
+  scaleTo = 0.975,
   inkColor,
   children,
   onPressIn,
@@ -98,14 +98,10 @@ export function ScalePressable({
 
   const animateScale = (value: number) => {
     if (reduceMotion || pressFeedback === "none") {
+      scale.value = 1;
       return;
     }
-    scale.value = withSpring(value, {
-      damping: 22,
-      stiffness: 420,
-      mass: 0.5,
-      overshootClamping: true,
-    });
+    scale.value = withSpring(value, springs.press);
   };
 
   const scaleStyle = useAnimatedStyle(() => ({

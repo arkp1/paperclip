@@ -1,7 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Dimensions,
-  Keyboard,
   Modal,
   Pressable,
   ScrollView,
@@ -9,18 +8,23 @@ import {
   View,
 } from "react-native";
 import { Gesture, GestureDetector, GestureHandlerRootView } from "react-native-gesture-handler";
-import { Switch } from "@expo/ui/jetpack-compose";
+import { Switch, type TextFieldRef } from "@expo/ui/jetpack-compose";
 import { semantics } from "@expo/ui/jetpack-compose/modifiers";
 import Animated, {
   Easing,
+  cancelAnimation,
   runOnJS,
   useAnimatedStyle,
   useSharedValue,
+  withSequence,
   withSpring,
   withTiming,
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { FolderIconPicker } from "@/features/folders/components/FolderIconPicker";
+import { PaperFolderIcon } from "@/features/folders/components/PaperFolderIcon";
+import type { FolderIconKey } from "@/features/folders/folderIcons";
 import { validateFolderName } from "@/features/folders/validation";
 import { useKeyboardInset } from "@/shared/hooks/useKeyboardInset";
 import { useReducedMotion } from "@/shared/hooks/useReducedMotion";
@@ -32,10 +36,15 @@ import {
 } from "@/shared/ui/ColorSwatchGrid";
 import { MaterialHost } from "@/shared/ui/MaterialHost";
 import { TextField } from "@/shared/ui/TextField";
-import { spacing, useTheme } from "@/theme";
+import { dismissKeyboard } from "@/shared/utils/dismissKeyboard";
+import { haptics } from "@/shared/utils/haptics";
 import {
   defaultFolderColorKey,
   folderColors,
+  motion,
+  spacing,
+  springs,
+  useTheme,
   type FolderColorKey,
 } from "@/theme";
 
@@ -45,7 +54,8 @@ type FolderNameSheetProps = {
   onSubmit: (
     name: string,
     colorKey: FolderColorKey,
-    isPrivate: boolean
+    isPrivate: boolean,
+    iconKey: string | null
   ) => Promise<string | null>;
 };
 
@@ -58,9 +68,8 @@ const FOLDER_SWATCH_OPTIONS: ColorSwatchOption<FolderColorKey>[] = COLOR_KEYS.ma
     accessibilityLabel: `${key} folder color`,
   })
 );
-const OPEN_MS = 280;
-const CLOSE_MS = 220;
-const EASE = Easing.bezier(0.2, 0, 0, 1);
+const EXIT_EASE = Easing.out(Easing.cubic);
+const ENTER_EASE = Easing.out(Easing.quad);
 
 export function FolderNameSheet({
   visible,
@@ -72,18 +81,89 @@ export function FolderNameSheet({
   const height = Dimensions.get("screen").height;
   const reduceMotion = useReducedMotion();
   const sheetTravel = Math.max(520, height * 0.8);
+
   const offset = useSharedValue(sheetTravel);
+  const backdropProgress = useSharedValue(0);
+  const sheetOpacity = useSharedValue(1);
   const dragStart = useSharedValue(0);
+
   const [mounted, setMounted] = useState(visible);
+  const [openSession, setOpenSession] = useState(0);
   const visibleRef = useRef(visible);
+  const mountedRef = useRef(mounted);
+  const visibleShared = useSharedValue(visible);
+  const closeTokenShared = useSharedValue(0);
+  const closeTokenRef = useRef(0);
+  const enterStartedRef = useRef(false);
+  const enterFrameRef = useRef<number | null>(null);
+  const enterFallbackRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const closeFallbackRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const focusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const submitCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const inputRef = useRef<TextFieldRef>(null);
+
   const [name, setName] = useState("");
   const [colorKey, setColorKey] = useState<FolderColorKey>(
     defaultFolderColorKey
   );
+  const [iconKey, setIconKey] = useState<FolderIconKey>("none");
   const [isPrivate, setIsPrivate] = useState(false);
+  const previewScale = useSharedValue(1);
+  const prevSelectionRef = useRef(`${colorKey}:${iconKey}`);
+
+  useEffect(() => {
+    const key = `${colorKey}:${iconKey}`;
+    if (prevSelectionRef.current === key) {
+      return;
+    }
+    prevSelectionRef.current = key;
+    if (reduceMotion) {
+      previewScale.value = 1;
+      return;
+    }
+    cancelAnimation(previewScale);
+    previewScale.value = withSequence(
+      withTiming(1.05, { duration: 60, easing: Easing.out(Easing.cubic) }),
+      withTiming(1, { duration: 115, easing: Easing.out(Easing.cubic) })
+    );
+  }, [colorKey, iconKey, previewScale, reduceMotion]);
+
+  const previewStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: previewScale.value }],
+  }));
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const submittingRef = useRef(submitting);
+  visibleRef.current = visible;
+  mountedRef.current = mounted;
+  submittingRef.current = submitting;
+
+  const cancelPendingTimers = useCallback(() => {
+    if (focusTimerRef.current) {
+      clearTimeout(focusTimerRef.current);
+      focusTimerRef.current = null;
+    }
+    if (submitCloseTimerRef.current) {
+      clearTimeout(submitCloseTimerRef.current);
+      submitCloseTimerRef.current = null;
+    }
+  }, []);
+
+  const clearMotionTimers = useCallback(() => {
+    if (enterFrameRef.current !== null) {
+      cancelAnimationFrame(enterFrameRef.current);
+      enterFrameRef.current = null;
+    }
+    if (enterFallbackRef.current) {
+      clearTimeout(enterFallbackRef.current);
+      enterFallbackRef.current = null;
+    }
+    if (closeFallbackRef.current) {
+      clearTimeout(closeFallbackRef.current);
+      closeFallbackRef.current = null;
+    }
+  }, []);
+
   const {
     keyboardOpen,
     keyboardInset,
@@ -102,99 +182,233 @@ export function FolderNameSheet({
     visibleRef.current = visible;
   }, [visible]);
 
+  const startEnterAnimation = useCallback(() => {
+    if (!visibleRef.current || enterStartedRef.current) {
+      return;
+    }
+    enterStartedRef.current = true;
+    if (enterFrameRef.current !== null) {
+      cancelAnimationFrame(enterFrameRef.current);
+      enterFrameRef.current = null;
+    }
+    if (enterFallbackRef.current) {
+      clearTimeout(enterFallbackRef.current);
+      enterFallbackRef.current = null;
+    }
+
+    if (reduceMotion) {
+      offset.value = 0;
+      backdropProgress.value = withTiming(1, {
+        duration: motion.reduceMotionFade,
+        easing: ENTER_EASE,
+      });
+      sheetOpacity.value = withTiming(1, {
+        duration: motion.reduceMotionFade,
+        easing: ENTER_EASE,
+      });
+      return;
+    }
+
+    sheetOpacity.value = 1;
+    backdropProgress.value = withTiming(1, {
+      duration: motion.dialogScrimIn,
+      easing: ENTER_EASE,
+    });
+    offset.value = withSpring(0, springs.sheetEnter);
+  }, [backdropProgress, offset, reduceMotion, sheetOpacity]);
+
+  const finishClose = useCallback((token: number) => {
+    if (visibleRef.current || closeTokenRef.current !== token) {
+      return;
+    }
+    if (closeFallbackRef.current) {
+      clearTimeout(closeFallbackRef.current);
+      closeFallbackRef.current = null;
+    }
+    if (mountedRef.current) {
+      mountedRef.current = false;
+      setMounted(false);
+      // Reset transient form flags only after the exit animation unmounts.
+      setError(null);
+      setSubmitting(false);
+    }
+  }, []);
+
   useEffect(() => {
     if (visible) {
-      if (closeFallbackRef.current) {
-        clearTimeout(closeFallbackRef.current);
-        closeFallbackRef.current = null;
-      }
+      clearMotionTimers();
+      closeTokenRef.current += 1;
+      closeTokenShared.value = closeTokenRef.current;
+      visibleShared.value = true;
+      enterStartedRef.current = false;
+      cancelPendingTimers();
+      dismissKeyboard();
+      setOpenSession((session) => session + 1);
+
+      cancelAnimation(offset);
+      cancelAnimation(backdropProgress);
+      cancelAnimation(sheetOpacity);
+
+      // Initialize closed state BEFORE mounting the Modal window.
+      offset.value = reduceMotion ? 0 : sheetTravel;
+      sheetOpacity.value = reduceMotion ? 0 : 1;
+      backdropProgress.value = 0;
+
+      mountedRef.current = true;
       setMounted(true);
       setName("");
       setColorKey(defaultFolderColorKey);
+      setIconKey("none");
       setIsPrivate(false);
       setError(null);
       setSubmitting(false);
-      if (reduceMotion) {
-        offset.value = 0;
-      } else {
-        offset.value = sheetTravel;
-        offset.value = withSpring(0, {
-          damping: 27,
-          stiffness: 260,
-          mass: 0.9,
-          overshootClamping: true,
-        });
-      }
+
+      enterFallbackRef.current = setTimeout(() => {
+        enterFallbackRef.current = null;
+        startEnterAnimation();
+      }, 64);
       return;
     }
-    if (!mounted) {
+
+    clearMotionTimers();
+    enterStartedRef.current = false;
+    visibleShared.value = false;
+    cancelPendingTimers();
+    dismissKeyboard(inputRef.current);
+
+    if (!mountedRef.current) {
       return;
     }
+
+    const token = closeTokenRef.current + 1;
+    closeTokenRef.current = token;
+    closeTokenShared.value = token;
+
+    const exitDuration = reduceMotion
+      ? motion.reduceMotionFade
+      : motion.sheetOut;
+
+    cancelAnimation(offset);
+    cancelAnimation(backdropProgress);
+    cancelAnimation(sheetOpacity);
+
+    backdropProgress.value = withTiming(0, {
+      duration: exitDuration,
+      easing: EXIT_EASE,
+    });
+
     if (reduceMotion) {
-      offset.value = sheetTravel;
-      setMounted(false);
-      return;
-    }
-    offset.value = withTiming(
-      sheetTravel,
-      { duration: CLOSE_MS, easing: EASE },
-      (finished) => {
-        if (finished && !visibleRef.current) {
-          runOnJS(setMounted)(false);
+      sheetOpacity.value = withTiming(
+        0,
+        { duration: exitDuration, easing: EXIT_EASE },
+        (finished) => {
+          if (
+            finished &&
+            !visibleShared.value &&
+            closeTokenShared.value === token
+          ) {
+            runOnJS(finishClose)(token);
+          }
         }
-      }
-    );
+      );
+    } else {
+      offset.value = withTiming(
+        sheetTravel,
+        { duration: exitDuration, easing: EXIT_EASE },
+        (finished) => {
+          if (
+            finished &&
+            !visibleShared.value &&
+            closeTokenShared.value === token
+          ) {
+            runOnJS(finishClose)(token);
+          }
+        }
+      );
+    }
+
     // If the animation is interrupted or its callback is dropped, the Modal
     // must still unmount instead of staying mounted behind the app.
     closeFallbackRef.current = setTimeout(() => {
-      if (!visibleRef.current) {
-        setMounted(false);
-      }
-    }, CLOSE_MS + 120);
+      finishClose(token);
+    }, exitDuration + 100);
     // Visibility drives the sheet lifecycle.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    return () => {
-      if (closeFallbackRef.current) {
-        clearTimeout(closeFallbackRef.current);
-        closeFallbackRef.current = null;
-      }
-    };
   }, [visible]);
 
-  const sheetStyle = useAnimatedStyle(() => {
-    const progress = Math.max(
-      0,
-      Math.min(1, 1 - offset.value / sheetTravel)
-    );
-    return {
-      transform: [
-        { translateY: offset.value },
-        { scale: 0.985 + progress * 0.015 },
-      ],
-    };
-  });
-  const backdropStyle = useAnimatedStyle(() => ({
-    opacity: Math.max(0, 1 - offset.value / sheetTravel) * 0.44,
+  useEffect(
+    () => () => {
+      cancelPendingTimers();
+      clearMotionTimers();
+    },
+    [cancelPendingTimers, clearMotionTimers]
+  );
+
+  const handleModalShow = useCallback(() => {
+    if (!visibleRef.current) {
+      return;
+    }
+    enterFrameRef.current = requestAnimationFrame(() => {
+      enterFrameRef.current = null;
+      startEnterAnimation();
+    });
+    if (submittingRef.current) {
+      return;
+    }
+    if (focusTimerRef.current) {
+      clearTimeout(focusTimerRef.current);
+    }
+    focusTimerRef.current = setTimeout(() => {
+      focusTimerRef.current = null;
+      if (!visibleRef.current || submittingRef.current) {
+        return;
+      }
+      inputRef.current?.focus().catch(() => undefined);
+    }, 140);
+  }, [startEnterAnimation]);
+
+  const handleClose = useCallback(() => {
+    if (submittingRef.current) {
+      return;
+    }
+    cancelPendingTimers();
+    dismissKeyboard(inputRef.current);
+    onClose();
+  }, [cancelPendingTimers, onClose]);
+
+  const sheetStyle = useAnimatedStyle(() => ({
+    opacity: Math.max(0, Math.min(1, sheetOpacity.value)),
+    transform: [{ translateY: offset.value }],
   }));
 
+  const backdropStyle = useAnimatedStyle(() => {
+    const dragFactor = Math.max(0, Math.min(1, 1 - Math.max(0, offset.value) / sheetTravel));
+    const baseOpacity = Math.max(0, Math.min(1, backdropProgress.value));
+    return {
+      opacity: baseOpacity * dragFactor * 0.44,
+    };
+  });
+
   const drag = Gesture.Pan()
+    .enabled(!submitting)
     .minDistance(0)
     .onBegin(() => {
       dragStart.value = offset.value;
     })
     .onUpdate((event) => {
-      offset.value = Math.max(0, dragStart.value + event.translationY);
+      const raw = dragStart.value + event.translationY;
+      offset.value = raw >= 0 ? raw : raw / (1 + Math.abs(raw) / 90);
     })
     .onEnd((event) => {
-      if (offset.value > 96 || event.velocityY > 850) {
-        runOnJS(onClose)();
+      if (submittingRef.current) {
+        offset.value = withSpring(0, springs.sheetSnap);
         return;
       }
-      offset.value = withSpring(0, {
-        damping: 28,
-        stiffness: 300,
-        overshootClamping: true,
-      });
+      if (offset.value > 96 || event.velocityY > 850) {
+        runOnJS(handleClose)();
+        return;
+      }
+      offset.value = withSpring(0, springs.sheetSnap);
     });
 
   const handleCreate = async () => {
@@ -208,15 +422,28 @@ export function FolderNameSheet({
     }
     setError(null);
     setSubmitting(true);
+    cancelPendingTimers();
     try {
-      const message = await onSubmit(validation.name, colorKey, isPrivate);
+      const message = await onSubmit(
+        validation.name,
+        colorKey,
+        isPrivate,
+        iconKey === "none" ? null : iconKey
+      );
       if (message) {
         setError(message);
         setSubmitting(false);
         return;
       }
-      Keyboard.dismiss();
-      setTimeout(onClose, 120);
+      haptics.light();
+      dismissKeyboard(inputRef.current);
+      submitCloseTimerRef.current = setTimeout(() => {
+        submitCloseTimerRef.current = null;
+        if (visibleRef.current) {
+          dismissKeyboard(inputRef.current);
+          onClose();
+        }
+      }, 120);
     } catch {
       setError("Something went wrong while saving the folder.");
       setSubmitting(false);
@@ -230,14 +457,15 @@ export function FolderNameSheet({
       animationType="none"
       statusBarTranslucent
       navigationBarTranslucent
-      onRequestClose={() => {
-        if (!submitting) {
-          onClose();
-        }
-      }}
+      onShow={handleModalShow}
+      onRequestClose={handleClose}
     >
       <GestureHandlerRootView style={styles.flex}>
-        <View style={styles.flex} onLayout={onContainerLayout}>
+        <View
+          style={styles.flex}
+          pointerEvents={visible ? "auto" : "none"}
+          onLayout={onContainerLayout}
+        >
         <Animated.View
           pointerEvents="none"
           style={[
@@ -248,11 +476,7 @@ export function FolderNameSheet({
         />
         <Pressable
           style={StyleSheet.absoluteFill}
-          onPress={() => {
-            if (!submitting) {
-              onClose();
-            }
-          }}
+          onPress={handleClose}
           accessibilityLabel="Dismiss create folder"
         />
         <Animated.View
@@ -264,7 +488,7 @@ export function FolderNameSheet({
               backgroundColor: theme.colors.popup,
               borderColor:
                 amoled && isDark
-                  ? "rgba(255, 255, 255, 0.11)"
+                  ? "rgba(255, 255, 255, 0.08)"
                   : theme.colors.popupBorder,
               borderTopLeftRadius: theme.shapes.sheet,
               borderTopRightRadius: theme.shapes.sheet,
@@ -283,13 +507,25 @@ export function FolderNameSheet({
             showsVerticalScrollIndicator={false}
             contentContainerStyle={styles.content}
           >
-            <AppText variant="titleLarge">New folder</AppText>
-            <AppText variant="bodySmall" color={theme.colors.popupMuted}>
-              Give it a short name and a color.
-            </AppText>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: spacing[3] }}>
+              <Animated.View style={previewStyle}>
+                <PaperFolderIcon
+                  colorKey={colorKey}
+                  iconKey={iconKey === "none" ? null : iconKey}
+                  size={52}
+                />
+              </Animated.View>
+              <View style={{ flex: 1, gap: 2 }}>
+                <AppText variant="titleLarge">New folder</AppText>
+                <AppText variant="bodySmall" color={theme.colors.popupMuted}>
+                  Give it a short name, color, and icon.
+                </AppText>
+              </View>
+            </View>
 
             <TextField
-              key={mounted ? "folder-sheet-open" : "folder-sheet-closed"}
+              key={`folder-sheet-${openSession}`}
+              inputRef={inputRef}
               label="Folder name"
               value={name}
               onChangeText={(value) => {
@@ -300,10 +536,9 @@ export function FolderNameSheet({
               }}
               placeholder="For example, Reading list"
               containerColor={theme.colors.popup}
-              autoFocus
               maxLength={40}
               error={error}
-              editable={!submitting}
+              editable={visible && !submitting}
               onSubmitEditing={() => {
                 void handleCreate();
               }}
@@ -318,6 +553,16 @@ export function FolderNameSheet({
                 selectedKey={colorKey}
                 onSelect={setColorKey}
                 columns={5}
+              />
+            </View>
+
+            <View style={styles.colorSection}>
+              <AppText variant="bodySmall" color={theme.colors.popupMuted}>
+                Folder icon
+              </AppText>
+              <FolderIconPicker
+                selectedKey={iconKey}
+                onSelect={setIconKey}
               />
             </View>
 
@@ -357,8 +602,8 @@ export function FolderNameSheet({
               />
               <Button
                 label="Cancel"
-                variant="text"
-                onPress={onClose}
+                variant="subtle"
+                onPress={handleClose}
                 disabled={submitting}
               />
             </View>
@@ -374,7 +619,7 @@ const styles = StyleSheet.create({
   flex: { flex: 1, justifyContent: "flex-end" },
   sheet: {
     width: "100%",
-    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopWidth: 1,
     paddingTop: spacing[2],
     overflow: "hidden",
   },
@@ -414,6 +659,6 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   actions: {
-    gap: spacing[2],
+    gap: 10,
   },
 });

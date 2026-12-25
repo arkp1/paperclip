@@ -2,7 +2,21 @@ import { StyleSheet } from "react-native";
 
 import { spacing } from "@/theme";
 
+export const READER_HEADER_HEIGHT = 64;
+export const READER_FOOTER_HEIGHT = 48;
+export const READER_PAGE_PADDING_TOP = spacing[3];
+export const READER_PAGE_PADDING_BOTTOM = spacing[3];
+export const READER_PAGE_PADDING_LEFT = spacing[4];
+export const READER_PAGE_PADDING_RIGHT = spacing[4] + 10;
+export const READER_PAGE_IMAGE_HEIGHT = 150;
+
 export const styles = StyleSheet.create({
+  headerSlot: {
+    height: READER_HEADER_HEIGHT,
+    justifyContent: "center",
+    overflow: "visible",
+    zIndex: 20,
+  },
   headerActions: {
     flexDirection: "row",
     alignItems: "center",
@@ -35,19 +49,63 @@ export const styles = StyleSheet.create({
     fontSize: 12,
     lineHeight: 17,
   },
+  selectionPill: {
+    position: "absolute",
+    top: spacing[2],
+    alignSelf: "center",
+    zIndex: 25,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing[1],
+    paddingLeft: spacing[3],
+    paddingRight: spacing[1],
+    paddingVertical: 4,
+    borderRadius: 999,
+    borderWidth: StyleSheet.hairlineWidth,
+    elevation: 4,
+    shadowColor: "#000000",
+    shadowOpacity: 0.14,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 2 },
+  },
+  selectionPillAction: {
+    paddingHorizontal: spacing[2],
+    paddingVertical: 6,
+    borderRadius: 999,
+  },
+  selectionPillText: {
+    fontSize: 12,
+    lineHeight: 16,
+    fontWeight: "600",
+  },
+  pageViewport: {
+    flex: 1,
+    overflow: "hidden",
+  },
   page: {
-    height: "100%",
+    flex: 1,
     overflow: "hidden",
   },
   pageList: {
     flex: 1,
   },
   content: {
-    paddingLeft: spacing[4],
-    paddingRight: spacing[4] + 10,
+    paddingLeft: READER_PAGE_PADDING_LEFT,
+    paddingRight: READER_PAGE_PADDING_RIGHT,
     paddingTop: spacing[4],
     paddingBottom: 148,
     gap: spacing[4],
+  },
+  paginatedContent: {
+    paddingLeft: READER_PAGE_PADDING_LEFT,
+    paddingRight: READER_PAGE_PADDING_RIGHT,
+    paddingTop: READER_PAGE_PADDING_TOP,
+    paddingBottom: READER_PAGE_PADDING_BOTTOM,
+    gap: spacing[4],
+    overflow: "hidden",
+  },
+  articleHeader: {
+    gap: spacing[2],
   },
   imageBlock: {
     gap: spacing[2],
@@ -59,24 +117,46 @@ export const styles = StyleSheet.create({
     backgroundColor: "rgba(120, 112, 130, 0.12)",
   },
   pageImage: {
-    height: 150,
+    height: READER_PAGE_IMAGE_HEIGHT,
   },
   caption: {
     fontSize: 11,
     lineHeight: 16,
   },
-  pageFooter: {
-    position: "absolute",
-    left: 0,
-    right: 0,
-    bottom: 104,
-    alignItems: "center",
+  bookFooter: {
+    flexShrink: 0,
+    justifyContent: "flex-start",
+    zIndex: 10,
+  },
+  bookFooterInner: {
+    height: READER_FOOTER_HEIGHT,
+    paddingLeft: READER_PAGE_PADDING_LEFT,
+    paddingRight: READER_PAGE_PADDING_RIGHT,
+    justifyContent: "center",
+    gap: spacing[2],
+  },
+  footerProgressTrack: {
+    height: 2,
+    width: "100%",
+    borderRadius: 1,
+    overflow: "hidden",
+  },
+  footerProgressTrackBg: {
+    ...StyleSheet.absoluteFill,
+    opacity: 0.22,
+  },
+  footerProgressFill: {
+    height: 2,
+    borderRadius: 1,
+    opacity: 0.48,
   },
   pageIndicator: {
-    fontSize: 11,
+    fontSize: 12,
     lineHeight: 16,
-    fontWeight: "600",
-    letterSpacing: 0.4,
+    fontWeight: "500",
+    fontVariant: ["tabular-nums"],
+    textAlign: "center",
+    opacity: 0.78,
   },
   searchHit: {
     backgroundColor: "#FFE082",
@@ -93,19 +173,6 @@ export const styles = StyleSheet.create({
     paddingLeft: spacing[3],
     marginTop: spacing[2],
     marginBottom: spacing[2],
-  },
-  fixedPageFooter: {
-    position: "absolute",
-    left: 0,
-    right: 0,
-    alignItems: "center",
-    zIndex: 20,
-  },
-  pageNumberPill: {
-    paddingHorizontal: spacing[3],
-    paddingVertical: spacing[1],
-    borderRadius: 999,
-    borderWidth: StyleSheet.hairlineWidth,
   },
   title: {
     fontSize: 30,

@@ -10,6 +10,7 @@ import {
   movePublicFolderToVault,
   moveVaultFolderToPublic,
   updateVaultFolderColor,
+  updateVaultFolderIcon,
   updateVaultFolderName,
 } from "@/core/database/privateVaultRepository";
 import { isPrivateVaultOpen } from "@/core/database/privateVault";
@@ -92,6 +93,61 @@ function mapFolderRow(row: FolderRow): Folder {
   };
 }
 
+/**
+ * Fetches up to 3 recent non-null bookmark preview paths per public folder
+ * in a single SQLite query (no N+1 per card).
+ */
+async function attachFolderPreviewThumbnails(
+  folders: Folder[]
+): Promise<Folder[]> {
+  if (folders.length === 0) {
+    return folders;
+  }
+  const database = await getDatabase();
+  try {
+    const rows = await database.getAllAsync<{
+      folderId: string;
+      previewImagePath: string;
+    }>(
+      `SELECT folderId, previewImagePath
+       FROM (
+         SELECT
+           b.folder_id AS folderId,
+           b.preview_image_path AS previewImagePath,
+           ROW_NUMBER() OVER (
+             PARTITION BY b.folder_id
+             ORDER BY b.created_at DESC
+           ) AS rn
+         FROM bookmarks b
+         INNER JOIN folders f ON f.id = b.folder_id
+         WHERE f.is_private = 0
+           AND b.preview_image_path IS NOT NULL
+           AND TRIM(b.preview_image_path) != ''
+           AND ${PUBLIC_BOOKMARK_TRANSFER_FILTER}
+       )
+       WHERE rn <= 3`
+    );
+    const byFolder = new Map<string, string[]>();
+    for (const row of rows) {
+      const list = byFolder.get(row.folderId);
+      if (list) {
+        if (list.length < 3) {
+          list.push(row.previewImagePath);
+        }
+      } else {
+        byFolder.set(row.folderId, [row.previewImagePath]);
+      }
+    }
+    return folders.map((folder) => ({
+      ...folder,
+      previewThumbnails: byFolder.get(folder.id) ?? [],
+    }));
+  } catch {
+    // Graceful fallback if window functions are unavailable on an older build.
+    return folders;
+  }
+}
+
 export async function getAllFolders(): Promise<Folder[]> {
   const database = await getDatabase();
   const rows = await database.getAllAsync<FolderRow>(
@@ -101,7 +157,7 @@ export async function getAllFolders(): Promise<Folder[]> {
      GROUP BY f.id
      ORDER BY f.sort_order ASC, f.name COLLATE NOCASE ASC`
   );
-  return rows.map(mapFolderRow);
+  return attachFolderPreviewThumbnails(rows.map(mapFolderRow));
 }
 
 export async function getPrivateFolders(): Promise<Folder[]> {
@@ -151,6 +207,30 @@ export async function setFolderColor(
     const result = await database.runAsync(
       "UPDATE folders SET color_key = ?, updated_at = ? WHERE id = ?",
       colorKey,
+      Date.now(),
+      folderId
+    );
+
+    if (result.changes === 0) {
+      throw new FolderNotFoundError();
+    }
+  });
+}
+
+export async function setFolderIcon(
+  folderId: string,
+  iconKey: string | null
+): Promise<void> {
+  const normalized = iconKey && iconKey !== "none" ? iconKey : null;
+  return withPrivacyWriteLock(async () => {
+    if (await isVaultFolder(folderId)) {
+      await updateVaultFolderIcon(folderId, normalized);
+      return;
+    }
+    const database = await getDatabase();
+    const result = await database.runAsync(
+      "UPDATE folders SET icon_key = ?, updated_at = ? WHERE id = ?",
+      normalized,
       Date.now(),
       folderId
     );
@@ -270,7 +350,8 @@ export async function createPrivateFolder(
   try {
     return await createVaultFolder(
       validation.name,
-      input.colorKey ?? "lavender"
+      input.colorKey ?? "lavender",
+      input.iconKey && input.iconKey !== "none" ? input.iconKey : null
     );
   } catch (error) {
     throw mapFolderWriteError(error);

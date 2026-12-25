@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { FlatList, RefreshControl, View } from "react-native";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { RefreshControl, View } from "react-native";
+import Animated, { Easing, LinearTransition } from "react-native-reanimated";
 
 import { appAlert as Alert } from "@/shared/ui/appAlert";
 import { appSnackbar } from "@/shared/ui/appSnackbar";
@@ -19,10 +20,14 @@ import {
   createPrivateFolder,
   renameFolder as renameFolderRecord,
   setFolderColor,
+  setFolderIcon,
   setFolderPrivate,
 } from "@/features/folders/data/folderRepository";
 import { useFolders } from "@/features/folders/hooks/useFolders";
-import { unlockPrivateSpace } from "@/core/security/privateSpaceSession";
+import {
+  unlockPrivateSpace,
+  usePrivateSpaceSession,
+} from "@/core/security/privateSpaceSession";
 import type { Folder, FolderDeleteStrategy } from "@/features/folders/types";
 import type { FolderColorKey } from "@/theme";
 import { AppText } from "@/shared/ui/AppText";
@@ -33,14 +38,18 @@ import type { MenuAnchor } from "@/shared/ui/MenuAnchor";
 import { LoadingState } from "@/shared/ui/LoadingState";
 import { Screen } from "@/shared/ui/Screen";
 import { TopAppBar } from "@/shared/ui/TopAppBar";
+import { useReducedMotion } from "@/shared/hooks/useReducedMotion";
+import { LIST_LAYOUT_DURATION } from "@/shared/motion/presets";
 import { haptics } from "@/shared/utils/haptics";
 import { styles } from "@/styles/features/folders/FoldersScreen.styles";
 import { useTheme } from "@/theme";
 
 export function FoldersScreen() {
   const { theme } = useTheme();
+  const reduceMotion = useReducedMotion();
   const router = useRouter();
   const bottomInset = useFloatingNavigationInset();
+  const { isUnlocked } = usePrivateSpaceSession();
 
   const {
     folders,
@@ -64,9 +73,26 @@ export function FoldersScreen() {
   const [actionsAnchor, setActionsAnchor] = useState<MenuAnchor | null>(null);
   const [renameFolder, setRenameFolder] = useState<Folder | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Folder | null>(null);
+  const [layoutReady, setLayoutReady] = useState(false);
   const createRefreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingPrivateCountRefresh = useRef(false);
   const renameRefreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    if (status === "ready" && !layoutReady) {
+      setLayoutReady(true);
+    }
+  }, [layoutReady, status]);
+
+  const itemLayoutAnimation = useMemo(
+    () =>
+      layoutReady && !reduceMotion
+        ? LinearTransition.duration(LIST_LAYOUT_DURATION).easing(
+            Easing.out(Easing.cubic)
+          )
+        : undefined,
+    [layoutReady, reduceMotion]
+  );
 
   useEffect(
     () => subscribeCreateFolder(() => setCreateVisible(true)),
@@ -88,7 +114,8 @@ export function FoldersScreen() {
   const handleCreate = async (
     name: string,
     colorKey: FolderColorKey,
-    isPrivate: boolean
+    isPrivate: boolean,
+    iconKey: string | null
   ): Promise<string | null> => {
     try {
       if (isPrivate) {
@@ -96,9 +123,9 @@ export function FoldersScreen() {
         if (!unlocked.success) {
           return unlocked.message;
         }
-        await createPrivateFolder({ name, colorKey });
+        await createPrivateFolder({ name, colorKey, iconKey });
       } else {
-        await createFolder({ name, colorKey });
+        await createFolder({ name, colorKey, iconKey });
       }
       // Refresh the list and confirm only after the sheet and IME close.
       pendingPrivateCountRefresh.current =
@@ -125,7 +152,8 @@ export function FoldersScreen() {
 
   const handleRename = async (
     name: string,
-    colorKey: FolderColorKey
+    colorKey: FolderColorKey,
+    iconKey: string | null
   ): Promise<string | null> => {
     if (!renameFolder) {
       return null;
@@ -134,6 +162,7 @@ export function FoldersScreen() {
     try {
       await renameFolderRecord(renameFolder.id, name);
       await setFolderColor(renameFolder.id, colorKey);
+      await setFolderIcon(renameFolder.id, iconKey);
       // Update the card only after the dialog and IME have finished closing.
       if (renameRefreshTimer.current) {
         clearTimeout(renameRefreshTimer.current);
@@ -198,15 +227,16 @@ export function FoldersScreen() {
     <Screen>
       <TopAppBar title="Folders" icon="folder-outline" />
 
-      <FlatList
+      <Animated.FlatList
         data={folders}
         scrollEventThrottle={16}
         keyExtractor={(folder) => folder.id}
+        itemLayoutAnimation={itemLayoutAnimation}
         initialNumToRender={8}
         maxToRenderPerBatch={8}
         windowSize={7}
         updateCellsBatchingPeriod={50}
-        removeClippedSubviews
+        removeClippedSubviews={false}
         contentContainerStyle={[styles.listContent, { paddingBottom: bottomInset }]}
         refreshControl={
           <RefreshControl
@@ -225,7 +255,8 @@ export function FoldersScreen() {
                 <SmartCollectionCard
                   icon="bookmark-multiple-outline"
                   title="All bookmarks"
-                  subtitle={`${allCount} saved`}
+                  subtitle="Every saved link"
+                  count={allCount}
                   tone="accent"
                   onPress={() => router.push("/bookmarks/all")}
                 />
@@ -234,7 +265,8 @@ export function FoldersScreen() {
                 <SmartCollectionCard
                   icon="heart-outline"
                   title="Favorites"
-                  subtitle={`${favoriteCount} saved`}
+                  subtitle="Pinned links"
+                  count={favoriteCount}
                   tone="favorites"
                   onPress={() => router.push("/bookmarks/favourites")}
                 />
@@ -243,22 +275,24 @@ export function FoldersScreen() {
                 <SmartCollectionCard
                   icon="inbox-outline"
                   title="Uncategorized"
-                  subtitle={`${uncategorizedCount} saved`}
+                  subtitle="Needs a folder"
+                  count={uncategorizedCount}
                   tone="uncategorized"
                   onPress={() => router.push("/bookmarks/uncategorized")}
                 />
               </View>
               <View style={styles.smartGridItem}>
                 <SmartCollectionCard
-                  icon="lock-outline"
+                  icon={isUnlocked ? "lock-open-outline" : "lock-outline"}
                   title="Private"
                   subtitle={
                     privateFolderCount === null
-                      ? "Locked"
+                      ? "Vault protected"
                       : `${privateFolderCount} ${
                           privateFolderCount === 1 ? "folder" : "folders"
                         }`
                   }
+                  statusLabel={isUnlocked ? "Unlocked" : "Locked"}
                   tone="private"
                   onPress={() =>
                     router.push({
@@ -319,6 +353,7 @@ export function FoldersScreen() {
         description="Choose a new name for this folder."
         initialValue={renameFolder?.name ?? ""}
         initialColorKey={renameFolder?.colorKey}
+        initialIconKey={renameFolder?.iconKey}
         confirmLabel="Save"
         onClose={() => setRenameFolder(null)}
         onSubmit={handleRename}

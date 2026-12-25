@@ -1,7 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Dimensions,
-  Keyboard,
   Modal,
   Platform,
   Pressable,
@@ -10,6 +9,7 @@ import {
   StyleSheet,
   View,
 } from "react-native";
+import type { TextFieldRef } from "@expo/ui/jetpack-compose";
 import {
   Gesture,
   GestureDetector,
@@ -17,15 +17,20 @@ import {
 } from "react-native-gesture-handler";
 import Animated, {
   Easing,
+  Extrapolation,
+  cancelAnimation,
+  interpolate,
+  interpolateColor,
   runOnJS,
   useAnimatedStyle,
   useSharedValue,
+  withSequence,
   withSpring,
   withTiming,
+  type SharedValue,
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { appAlert as Alert } from "@/shared/ui/appAlert";
 import { appSnackbar } from "@/shared/ui/appSnackbar";
 import * as Clipboard from "expo-clipboard";
 import { useRouter } from "expo-router";
@@ -51,9 +56,10 @@ import { AppText } from "@/shared/ui/AppText";
 import { Button } from "@/shared/ui/Button";
 import { ScalePressable } from "@/shared/ui/ScalePressable";
 import { TextField } from "@/shared/ui/TextField";
+import { dismissKeyboard } from "@/shared/utils/dismissKeyboard";
 import { MaterialCommunityIcons, type IconName } from "@/shared/ui/icons";
 import { styles } from "@/styles/features/bookmarks/BookmarkActionsDialog.styles";
-import { spacing, useTheme } from "@/theme";
+import { motion, spacing, springs, useTheme } from "@/theme";
 
 type Mode = "actions" | "edit" | "move" | "delete";
 
@@ -62,8 +68,10 @@ type DeleteTarget = {
   title: string;
 };
 
-const CLOSE_MS = 220;
-const EASE = Easing.bezier(0.2, 0, 0, 1);
+const EXIT_EASE = Easing.out(Easing.cubic);
+const ENTER_EASE = Easing.out(Easing.quad);
+const COPY_TIMING = { duration: 120, easing: Easing.out(Easing.cubic) };
+const COPY_HOLD_MS = 1200;
 
 function getHeaderDomain(bookmark: Bookmark | BookmarkView): string {
   const domain = bookmark.domain?.trim();
@@ -84,6 +92,9 @@ type QuickActionTileProps = {
   borderColor: string;
   contentColor: string;
   onPress: () => void;
+  active?: boolean;
+  popTrigger?: number;
+  reduceMotion?: boolean;
 };
 
 function QuickActionTile({
@@ -93,13 +104,38 @@ function QuickActionTile({
   borderColor,
   contentColor,
   onPress,
+  popTrigger = 0,
+  reduceMotion = false,
 }: QuickActionTileProps) {
+  const iconScale = useSharedValue(1);
+  const prevTriggerRef = useRef(popTrigger);
+
+  useEffect(() => {
+    if (popTrigger === prevTriggerRef.current) {
+      return;
+    }
+    prevTriggerRef.current = popTrigger;
+    if (reduceMotion) {
+      iconScale.value = 1;
+      return;
+    }
+    cancelAnimation(iconScale);
+    iconScale.value = withSequence(
+      withTiming(1.18, { duration: 85, easing: Easing.out(Easing.quad) }),
+      withTiming(1, { duration: 110, easing: Easing.out(Easing.cubic) })
+    );
+  }, [iconScale, popTrigger, reduceMotion]);
+
+  const iconAnimStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: iconScale.value }],
+  }));
+
   return (
     <ScalePressable
       accessibilityRole="button"
       accessibilityLabel={label}
       onPress={onPress}
-      scaleTo={0.95}
+      scaleTo={0.94}
       style={[
         styles.quickTile,
         {
@@ -108,11 +144,139 @@ function QuickActionTile({
         },
       ]}
     >
-      <MaterialCommunityIcons name={icon} size={22} color={contentColor} />
+      <Animated.View style={iconAnimStyle}>
+        <MaterialCommunityIcons name={icon} size={22} color={contentColor} />
+      </Animated.View>
       <AppText variant="labelLarge" color={contentColor} numberOfLines={1}>
         {label}
       </AppText>
     </ScalePressable>
+  );
+}
+
+type CopyActionTileProps = {
+  copied: boolean;
+  copiedProgress: SharedValue<number>;
+  baseBg: string;
+  baseBorder: string;
+  baseFg: string;
+  copiedBg: string;
+  copiedFg: string;
+  onPress: () => void;
+};
+
+function CopyActionTile({
+  copied,
+  copiedProgress,
+  baseBg,
+  baseBorder,
+  baseFg,
+  copiedBg,
+  copiedFg,
+  onPress,
+}: CopyActionTileProps) {
+  const tileStyle = useAnimatedStyle(() => ({
+    backgroundColor: interpolateColor(copiedProgress.value, [0, 1], [baseBg, copiedBg]),
+    borderColor: interpolateColor(
+      copiedProgress.value,
+      [0, 1],
+      [baseBorder, "transparent"]
+    ),
+  }));
+
+  const copyIconStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(copiedProgress.value, [0, 1], [1, 0], Extrapolation.CLAMP),
+    transform: [
+      {
+        scale: interpolate(
+          copiedProgress.value,
+          [0, 1],
+          [1, 0.78],
+          Extrapolation.CLAMP
+        ),
+      },
+    ],
+  }));
+
+  const checkIconStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(copiedProgress.value, [0, 1], [0, 1], Extrapolation.CLAMP),
+    transform: [
+      {
+        scale: interpolate(
+          copiedProgress.value,
+          [0, 1],
+          [0.78, 1],
+          Extrapolation.CLAMP
+        ),
+      },
+    ],
+  }));
+
+  const copyLabelStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(copiedProgress.value, [0, 1], [1, 0], Extrapolation.CLAMP),
+  }));
+
+  const copiedLabelStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(copiedProgress.value, [0, 1], [0, 1], Extrapolation.CLAMP),
+  }));
+
+  return (
+    <Animated.View
+      style={[
+        styles.quickTile,
+        {
+          paddingVertical: 0,
+          paddingHorizontal: 0,
+          overflow: "hidden",
+        },
+        tileStyle,
+      ]}
+    >
+      <ScalePressable
+        accessibilityRole="button"
+        accessibilityLabel={copied ? "Link copied" : "Copy link"}
+        onPress={onPress}
+        scaleTo={0.94}
+        style={{
+          flex: 1,
+          alignSelf: "stretch",
+          borderRadius: 18,
+          alignItems: "center",
+          justifyContent: "center",
+          paddingVertical: spacing[3],
+          paddingHorizontal: spacing[2],
+          gap: spacing[1],
+        }}
+      >
+        <View
+          style={{
+            width: 22,
+            height: 22,
+            alignItems: "center",
+            justifyContent: "center",
+          }}
+        >
+          <Animated.View style={[{ position: "absolute" }, copyIconStyle]}>
+            <MaterialCommunityIcons name="content-copy" size={22} color={baseFg} />
+          </Animated.View>
+          <Animated.View style={[{ position: "absolute" }, checkIconStyle]}>
+            <MaterialCommunityIcons name="check" size={22} color={copiedFg} />
+          </Animated.View>
+        </View>
+        <View style={{ alignItems: "center", justifyContent: "center" }}>
+          <Animated.View style={copyLabelStyle}>
+            <AppText variant="labelLarge" color={baseFg} numberOfLines={1}>
+              Copy
+            </AppText>
+          </Animated.View>
+          <Animated.View style={[{ position: "absolute" }, copiedLabelStyle]}>
+            <AppText variant="labelLarge" color={copiedFg} numberOfLines={1}>
+              Copied
+            </AppText>
+          </Animated.View>
+        </View>
+      </ScalePressable>
+    </Animated.View>
   );
 }
 
@@ -137,11 +301,27 @@ export function BookmarkActionsDialog({
   const height = Dimensions.get("screen").height;
   const reduceMotion = useReducedMotion();
   const sheetTravel = Math.max(520, height * 0.8);
+
   const offset = useSharedValue(sheetTravel);
+  const backdropProgress = useSharedValue(0);
+  const sheetOpacity = useSharedValue(1);
+  const modeProgress = useSharedValue(1);
   const dragStart = useSharedValue(0);
+
   const [mounted, setMounted] = useState(visible);
   const visibleRef = useRef(visible);
+  const mountedRef = useRef(mounted);
+  const visibleShared = useSharedValue(visible);
+  const closeTokenShared = useSharedValue(0);
+  const closeTokenRef = useRef(0);
+  const enterStartedRef = useRef(false);
+  const enterFrameRef = useRef<number | null>(null);
+  const enterFallbackRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const closeFallbackRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const focusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const titleInputRef = useRef<TextFieldRef>(null);
+  const noteInputRef = useRef<TextFieldRef>(null);
+
   const {
     keyboardOpen,
     keyboardInset,
@@ -157,6 +337,41 @@ export function BookmarkActionsDialog({
       : Math.max(insets.bottom + spacing[2], spacing[4]));
 
   const [mode, setMode] = useState<Mode>("actions");
+  const modeRef = useRef<Mode>(mode);
+  const prevModeRef = useRef<Mode>(mode);
+  modeRef.current = mode;
+  visibleRef.current = visible;
+  mountedRef.current = mounted;
+
+  const cancelFocusTimer = useCallback(() => {
+    if (focusTimerRef.current) {
+      clearTimeout(focusTimerRef.current);
+      focusTimerRef.current = null;
+    }
+  }, []);
+
+  const clearMotionTimers = useCallback(() => {
+    if (enterFrameRef.current !== null) {
+      cancelAnimationFrame(enterFrameRef.current);
+      enterFrameRef.current = null;
+    }
+    if (enterFallbackRef.current) {
+      clearTimeout(enterFallbackRef.current);
+      enterFallbackRef.current = null;
+    }
+    if (closeFallbackRef.current) {
+      clearTimeout(closeFallbackRef.current);
+      closeFallbackRef.current = null;
+    }
+  }, []);
+
+  const exitEditMode = useCallback(() => {
+    cancelFocusTimer();
+    dismissKeyboard(titleInputRef.current, noteInputRef.current);
+    setError(null);
+    setMode("actions");
+  }, [cancelFocusTimer]);
+
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
   const [editTitle, setEditTitle] = useState("");
   const [editNote, setEditNote] = useState("");
@@ -164,12 +379,33 @@ export function BookmarkActionsDialog({
   const [saving, setSaving] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+  const copiedProgress = useSharedValue(0);
+  const [favoriteOverride, setFavoriteOverride] = useState<boolean | null>(null);
+  const confirmedFavoriteRef = useRef<boolean>(bookmark?.isFavorite ?? false);
+  const favoriteReqIdRef = useRef(0);
+  const prevBookmarkIdRef = useRef<string | null>(bookmark?.id ?? null);
+  const [favoritePopTick, setFavoritePopTick] = useState(0);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Keep the last bookmark while the sheet animates out.
   const [displayedBookmark, setDisplayedBookmark] = useState(bookmark);
+
+  const clearCopyTimer = useCallback(() => {
+    if (copyTimerRef.current) {
+      clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = null;
+    }
+  }, []);
 
   useEffect(() => {
     if (bookmark) {
       setDisplayedBookmark(bookmark);
+      if (prevBookmarkIdRef.current !== bookmark.id) {
+        prevBookmarkIdRef.current = bookmark.id;
+        confirmedFavoriteRef.current = bookmark.isFavorite;
+        favoriteReqIdRef.current += 1;
+        setFavoriteOverride(null);
+      }
     }
   }, [bookmark]);
 
@@ -177,91 +413,260 @@ export function BookmarkActionsDialog({
     visibleRef.current = visible;
   }, [visible]);
 
+  // Subtle crossfade + lift when switching between actions/edit/move/delete views.
+  useEffect(() => {
+    if (prevModeRef.current === mode) {
+      return;
+    }
+    prevModeRef.current = mode;
+    if (reduceMotion) {
+      modeProgress.value = 0;
+      modeProgress.value = withTiming(1, {
+        duration: motion.reduceMotionFade,
+        easing: ENTER_EASE,
+      });
+      return;
+    }
+    modeProgress.value = 0;
+    modeProgress.value = withTiming(1, {
+      duration: 170,
+      easing: EXIT_EASE,
+    });
+  }, [mode, modeProgress, reduceMotion]);
+
+  const startEnterAnimation = useCallback(() => {
+    if (!visibleRef.current || enterStartedRef.current) {
+      return;
+    }
+    enterStartedRef.current = true;
+    if (enterFrameRef.current !== null) {
+      cancelAnimationFrame(enterFrameRef.current);
+      enterFrameRef.current = null;
+    }
+    if (enterFallbackRef.current) {
+      clearTimeout(enterFallbackRef.current);
+      enterFallbackRef.current = null;
+    }
+
+    if (reduceMotion) {
+      offset.value = 0;
+      backdropProgress.value = withTiming(1, {
+        duration: motion.reduceMotionFade,
+        easing: ENTER_EASE,
+      });
+      sheetOpacity.value = withTiming(1, {
+        duration: motion.reduceMotionFade,
+        easing: ENTER_EASE,
+      });
+      return;
+    }
+
+    sheetOpacity.value = 1;
+    backdropProgress.value = withTiming(1, {
+      duration: motion.dialogScrimIn,
+      easing: ENTER_EASE,
+    });
+    offset.value = withSpring(0, springs.sheetEnter);
+  }, [backdropProgress, offset, reduceMotion, sheetOpacity]);
+
+  const handleModalShow = useCallback(() => {
+    if (!visibleRef.current) {
+      return;
+    }
+    // Wait one frame after Android attaches the Modal window so frame 0 paints
+    // at the closed position before the enter spring begins.
+    enterFrameRef.current = requestAnimationFrame(() => {
+      enterFrameRef.current = null;
+      startEnterAnimation();
+    });
+  }, [startEnterAnimation]);
+
+  const finishClose = useCallback(
+    (token: number) => {
+      if (visibleRef.current || closeTokenRef.current !== token) {
+        return;
+      }
+      if (closeFallbackRef.current) {
+        clearTimeout(closeFallbackRef.current);
+        closeFallbackRef.current = null;
+      }
+      if (mountedRef.current) {
+        mountedRef.current = false;
+        setMounted(false);
+        // Reset internal mode and transient state only after the exit animation unmounts.
+        setMode("actions");
+        setDeleteTarget(null);
+        setError(null);
+        setCopied(false);
+        cancelAnimation(copiedProgress);
+        copiedProgress.value = 0;
+        setFavoriteOverride(null);
+        setDisplayedBookmark(null);
+      }
+    },
+    [copiedProgress]
+  );
+
   useEffect(() => {
     if (visible) {
-      if (closeFallbackRef.current) {
-        clearTimeout(closeFallbackRef.current);
-        closeFallbackRef.current = null;
-      }
+      clearMotionTimers();
+      closeTokenRef.current += 1;
+      closeTokenShared.value = closeTokenRef.current;
+      visibleShared.value = true;
+      enterStartedRef.current = false;
+      cancelFocusTimer();
+      dismissKeyboard();
+
+      // Cancel any in-flight exit animation so it cannot race this open cycle.
+      cancelAnimation(offset);
+      cancelAnimation(backdropProgress);
+      cancelAnimation(sheetOpacity);
+
+      // Initialize in the closed state BEFORE mounting the Modal window.
+      offset.value = reduceMotion ? 0 : sheetTravel;
+      sheetOpacity.value = reduceMotion ? 0 : 1;
+      backdropProgress.value = 0;
+      modeProgress.value = 1;
+
+      mountedRef.current = true;
       setMounted(true);
       setMode("actions");
+      setDeleteTarget(null);
       setError(null);
-      if (reduceMotion) {
-        offset.value = 0;
-      } else {
-        offset.value = sheetTravel;
-        offset.value = withSpring(0, {
-          damping: 27,
-          stiffness: 260,
-          mass: 0.9,
-          overshootClamping: true,
-        });
-      }
+
+      enterFallbackRef.current = setTimeout(() => {
+        enterFallbackRef.current = null;
+        startEnterAnimation();
+      }, 64);
       return;
     }
-    if (!mounted) {
+
+    clearMotionTimers();
+    enterStartedRef.current = false;
+    visibleShared.value = false;
+    cancelFocusTimer();
+    dismissKeyboard(titleInputRef.current, noteInputRef.current);
+
+    if (!mountedRef.current) {
       return;
     }
+
+    const token = closeTokenRef.current + 1;
+    closeTokenRef.current = token;
+    closeTokenShared.value = token;
+
+    const exitDuration = reduceMotion
+      ? motion.reduceMotionFade
+      : motion.sheetOut;
+
+    cancelAnimation(offset);
+    cancelAnimation(backdropProgress);
+    cancelAnimation(sheetOpacity);
+
+    backdropProgress.value = withTiming(0, {
+      duration: exitDuration,
+      easing: EXIT_EASE,
+    });
+
     if (reduceMotion) {
-      offset.value = sheetTravel;
-      setMounted(false);
-      return;
-    }
-    offset.value = withTiming(
-      sheetTravel,
-      { duration: CLOSE_MS, easing: EASE },
-      (finished) => {
-        if (finished && !visibleRef.current) {
-          runOnJS(setMounted)(false);
+      sheetOpacity.value = withTiming(
+        0,
+        { duration: exitDuration, easing: EXIT_EASE },
+        (finished) => {
+          if (
+            finished &&
+            !visibleShared.value &&
+            closeTokenShared.value === token
+          ) {
+            runOnJS(finishClose)(token);
+          }
         }
-      }
-    );
+      );
+    } else {
+      offset.value = withTiming(
+        sheetTravel,
+        { duration: exitDuration, easing: EXIT_EASE },
+        (finished) => {
+          if (
+            finished &&
+            !visibleShared.value &&
+            closeTokenShared.value === token
+          ) {
+            runOnJS(finishClose)(token);
+          }
+        }
+      );
+    }
+
     closeFallbackRef.current = setTimeout(() => {
-      if (!visibleRef.current) {
-        setMounted(false);
-      }
-    }, CLOSE_MS + 120);
+      finishClose(token);
+    }, exitDuration + 100);
     // Visibility drives the sheet lifecycle.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    return () => {
-      if (closeFallbackRef.current) {
-        clearTimeout(closeFallbackRef.current);
-        closeFallbackRef.current = null;
-      }
-    };
   }, [visible]);
 
   useEffect(() => {
+    if (visible && mode === "edit") {
+      cancelFocusTimer();
+      focusTimerRef.current = setTimeout(() => {
+        focusTimerRef.current = null;
+        if (!visibleRef.current || modeRef.current !== "edit") {
+          return;
+        }
+        titleInputRef.current?.focus().catch(() => undefined);
+      }, 140);
+      return cancelFocusTimer;
+    }
+    cancelFocusTimer();
+  }, [cancelFocusTimer, mode, visible]);
+
+  useEffect(
+    () => () => {
+      cancelFocusTimer();
+      clearMotionTimers();
+      clearCopyTimer();
+    },
+    [cancelFocusTimer, clearCopyTimer, clearMotionTimers]
+  );
+
+  useEffect(() => {
     if (visible) {
       setMode("actions");
       setError(null);
+      setCopied(false);
+      cancelAnimation(copiedProgress);
+      copiedProgress.value = 0;
+      setFavoriteOverride(null);
+      clearCopyTimer();
     }
-  }, [bookmark?.id, visible]);
+  }, [bookmark?.id, clearCopyTimer, copiedProgress, visible]);
 
-  const sheetStyle = useAnimatedStyle(() => {
-    const progress = Math.max(
-      0,
-      Math.min(1, 1 - offset.value / sheetTravel)
-    );
+  const sheetStyle = useAnimatedStyle(() => ({
+    opacity: Math.max(0, Math.min(1, sheetOpacity.value)),
+    transform: [{ translateY: offset.value }],
+  }));
+
+  const modeContentStyle = useAnimatedStyle(() => ({
+    opacity: Math.max(0, Math.min(1, modeProgress.value)),
+    transform: [{ translateY: (1 - modeProgress.value) * (reduceMotion ? 0 : 8) }],
+  }));
+
+  const backdropStyle = useAnimatedStyle(() => {
+    const dragFactor = Math.max(0, Math.min(1, 1 - Math.max(0, offset.value) / sheetTravel));
+    const baseOpacity = Math.max(0, Math.min(1, backdropProgress.value));
     return {
-      transform: [
-        { translateY: offset.value },
-        { scale: 0.985 + progress * 0.015 },
-      ],
+      opacity: baseOpacity * dragFactor * 0.5,
     };
   });
-
-  const backdropStyle = useAnimatedStyle(() => ({
-    opacity: Math.max(0, 1 - offset.value / sheetTravel) * 0.5,
-  }));
 
   const activeBookmark = bookmark ?? displayedBookmark;
 
   const closeAll = () => {
-    Keyboard.dismiss();
-    setMode("actions");
-    setDeleteTarget(null);
-    setError(null);
+    cancelFocusTimer();
+    clearCopyTimer();
+    dismissKeyboard(titleInputRef.current, noteInputRef.current);
+    // Keep mode, deleteTarget, error, and displayedBookmark frozen during the
+    // exit animation; finishClose() resets them only after the Modal unmounts.
     onClose();
   };
 
@@ -271,18 +676,16 @@ export function BookmarkActionsDialog({
       dragStart.value = offset.value;
     })
     .onUpdate((event) => {
-      offset.value = Math.max(0, dragStart.value + event.translationY);
+      const raw = dragStart.value + event.translationY;
+      // Gentle rubber-band resistance if pulled upward past 0.
+      offset.value = raw >= 0 ? raw : raw / (1 + Math.abs(raw) / 90);
     })
     .onEnd((event) => {
       if (offset.value > 96 || event.velocityY > 850) {
         runOnJS(closeAll)();
         return;
       }
-      offset.value = withSpring(0, {
-        damping: 28,
-        stiffness: 300,
-        overshootClamping: true,
-      });
+      offset.value = withSpring(0, springs.sheetSnap);
     });
 
   if (!activeBookmark) {
@@ -310,6 +713,7 @@ export function BookmarkActionsDialog({
         title: editTitle,
         note: editNote.trim() || null,
       });
+      haptics.light();
       onChanged();
       closeAll();
     } catch {
@@ -334,6 +738,7 @@ export function BookmarkActionsDialog({
   const applyMove = async (folderId: string | null) => {
     try {
       await moveBookmark(activeBookmark.id, folderId);
+      haptics.light();
       onChanged();
       closeAll();
     } catch {
@@ -344,13 +749,31 @@ export function BookmarkActionsDialog({
   const copyLink = async () => {
     try {
       await Clipboard.setStringAsync(activeBookmark.originalUrl);
-      haptics.light();
-      closeAll();
+      haptics.success();
+      setCopied(true);
+      clearCopyTimer();
+      cancelAnimation(copiedProgress);
+      copiedProgress.value = reduceMotion ? 1 : withTiming(1, COPY_TIMING);
+      copyTimerRef.current = setTimeout(() => {
+        copyTimerRef.current = null;
+        if (reduceMotion) {
+          copiedProgress.value = 0;
+          setCopied(false);
+        } else {
+          copiedProgress.value = withTiming(0, COPY_TIMING, (finished) => {
+            if (finished) {
+              runOnJS(setCopied)(false);
+            }
+          });
+        }
+      }, COPY_HOLD_MS);
       if (Platform.OS === "android" && Number(Platform.Version) < 33) {
         appSnackbar.show("Link copied");
       }
-    } catch {
-      Alert.alert("Could not copy the link", "Please try again.");
+    } catch (err) {
+      console.warn("[copy-link]", err);
+      haptics.error();
+      setError("Could not copy the link. Please try again.");
     }
   };
 
@@ -358,8 +781,10 @@ export function BookmarkActionsDialog({
     try {
       await Share.share({ message: activeBookmark.originalUrl });
       closeAll();
-    } catch {
-      Alert.alert("Could not share the link", "Please try again.");
+    } catch (err) {
+      console.warn("[share-link]", err);
+      haptics.error();
+      setError("Could not share the link. Please try again.");
     }
   };
 
@@ -369,6 +794,7 @@ export function BookmarkActionsDialog({
 
     try {
       await refreshBookmarkPreview(activeBookmark.id);
+      haptics.light();
       onChanged();
       closeAll();
     } catch {
@@ -378,14 +804,24 @@ export function BookmarkActionsDialog({
     }
   };
 
+  const effectiveIsFavorite = favoriteOverride ?? activeBookmark.isFavorite;
+
   const toggleFavorite = async () => {
+    const nextFavorite = !effectiveIsFavorite;
+    const reqId = ++favoriteReqIdRef.current;
+    setError(null);
+    setFavoriteOverride(nextFavorite);
+    setFavoritePopTick((tick) => tick + 1);
+    haptics.selection();
     try {
-      await setBookmarkFavorite(activeBookmark.id, !activeBookmark.isFavorite);
-      haptics.selection();
+      await setBookmarkFavorite(activeBookmark.id, nextFavorite);
+      confirmedFavoriteRef.current = nextFavorite;
       onChanged();
-      closeAll();
     } catch {
-      setError("Could not update favorites.");
+      if (favoriteReqIdRef.current === reqId) {
+        setFavoriteOverride(confirmedFavoriteRef.current);
+        setError("Could not update favorites.");
+      }
     }
   };
 
@@ -396,6 +832,7 @@ export function BookmarkActionsDialog({
     };
     setSaving(true);
     setError(null);
+    haptics.warning();
 
     try {
       await deleteBookmarkWithAssets(target.id);
@@ -413,6 +850,7 @@ export function BookmarkActionsDialog({
   };
 
   const confirmDelete = () => {
+    haptics.warning();
     setError(null);
     setDeleteTarget({
       id: activeBookmark.id,
@@ -424,10 +862,10 @@ export function BookmarkActionsDialog({
   const isActionsMode = mode === "actions";
   const isAmoled = amoled && isDark;
   const sheetBorderColor = isAmoled
-    ? "rgba(255, 255, 255, 0.11)"
+    ? "rgba(255, 255, 255, 0.08)"
     : theme.colors.popupBorder;
   const dividerColor = isAmoled
-    ? "rgba(255, 255, 255, 0.1)"
+    ? "rgba(255, 255, 255, 0.08)"
     : theme.colors.outlineVariant;
   const tileBackground = theme.colors.primaryContainer;
   const tileForeground = theme.colors.onPrimaryContainer;
@@ -442,6 +880,16 @@ export function BookmarkActionsDialog({
     : isDark
       ? "#EBB7C1"
       : "#9A4A57";
+  const copiedActiveBg = isAmoled
+    ? "#182820"
+    : isDark
+      ? "#243A2F"
+      : "#DDF2E5";
+  const copiedActiveColor = isAmoled
+    ? "#A4E2BD"
+    : isDark
+      ? "#A3DFBC"
+      : "#1F6B43";
   const headerTitle =
     activeBookmark.title.trim() || getHeaderDomain(activeBookmark);
   const headerDomain = getHeaderDomain(activeBookmark);
@@ -463,6 +911,7 @@ export function BookmarkActionsDialog({
       animationType="none"
       statusBarTranslucent
       navigationBarTranslucent
+      onShow={handleModalShow}
       onRequestClose={() => {
         if (saving) {
           return;
@@ -470,12 +919,16 @@ export function BookmarkActionsDialog({
         if (isActionsMode) {
           closeAll();
         } else {
-          setMode("actions");
+          exitEditMode();
         }
       }}
     >
       <GestureHandlerRootView style={styles.flex}>
-        <View style={styles.flex} onLayout={onContainerLayout}>
+        <View
+          style={styles.flex}
+          pointerEvents={visible ? "auto" : "none"}
+          onLayout={onContainerLayout}
+        >
           <Animated.View
             pointerEvents="none"
             style={[
@@ -514,326 +967,394 @@ export function BookmarkActionsDialog({
               </View>
             </GestureDetector>
 
-            {mode === "delete" ? (
-              <View style={styles.moveContainer}>
-                <View style={styles.deleteHeader}>
-                  <View
-                    style={[
-                      styles.deleteBadge,
-                      { backgroundColor: theme.colors.errorContainer },
-                    ]}
-                    accessible={false}
-                    importantForAccessibility="no-hide-descendants"
-                  >
-                    <MaterialCommunityIcons
-                      name="delete-outline"
-                      size={24}
-                      color={theme.colors.onErrorContainer}
-                    />
+            <Animated.View style={[{ flexShrink: 1 }, modeContentStyle]}>
+              {mode === "delete" ? (
+                <View style={styles.moveContainer}>
+                  <View style={styles.deleteHeader}>
+                    <View
+                      style={{
+                        width: 56,
+                        height: 56,
+                        borderRadius: 20,
+                        alignItems: "center",
+                        justifyContent: "center",
+                        marginBottom: spacing[1],
+                        backgroundColor: isDark
+                          ? amoled
+                            ? "rgba(236, 156, 147, 0.14)"
+                            : "rgba(236, 156, 147, 0.16)"
+                          : "rgba(184, 66, 58, 0.12)",
+                      }}
+                      accessible={false}
+                      importantForAccessibility="no-hide-descendants"
+                    >
+                      <View
+                        style={[
+                          styles.deleteBadge,
+                          {
+                            width: 44,
+                            height: 44,
+                            borderRadius: 14,
+                            marginBottom: 0,
+                            backgroundColor: theme.colors.errorContainer,
+                          },
+                        ]}
+                      >
+                        <MaterialCommunityIcons
+                          name="delete-outline"
+                          size={22}
+                          color={theme.colors.onErrorContainer}
+                        />
+                      </View>
+                    </View>
+                    <View style={styles.deleteCopy}>
+                      <AppText
+                        variant="titleLarge"
+                        style={styles.deleteTitle}
+                        accessibilityRole="header"
+                      >
+                        Delete this link?
+                      </AppText>
+                      <View
+                        style={{
+                          flexDirection: "row",
+                          alignItems: "center",
+                          gap: 6,
+                          paddingHorizontal: spacing[3],
+                          paddingVertical: 6,
+                          marginTop: 4,
+                          borderRadius: 999,
+                          borderWidth: 1,
+                          maxWidth: 290,
+                          backgroundColor: isDark
+                            ? amoled
+                              ? "rgba(255, 255, 255, 0.06)"
+                              : "rgba(255, 255, 255, 0.07)"
+                            : theme.colors.surfaceContainerLow,
+                          borderColor: isDark
+                            ? "rgba(255, 255, 255, 0.1)"
+                            : "rgba(0, 0, 0, 0.08)",
+                        }}
+                      >
+                        <MaterialCommunityIcons
+                          name="link-variant"
+                          size={14}
+                          color={theme.colors.popupMuted}
+                        />
+                        <AppText
+                          variant="labelMedium"
+                          color={theme.colors.onSurface}
+                          numberOfLines={1}
+                          ellipsizeMode="tail"
+                          style={{ flexShrink: 1 }}
+                        >
+                          {deleteTarget?.title || headerDomain || headerTitle}
+                        </AppText>
+                      </View>
+                    </View>
                   </View>
-                  <View style={styles.deleteCopy}>
-                    <AppText variant="titleLarge" accessibilityRole="header">
-                      Delete this link?
-                    </AppText>
+
+                  {error ? (
                     <AppText
                       variant="bodySmall"
-                      color={theme.colors.popupMuted}
-                      numberOfLines={2}
-                      ellipsizeMode="tail"
+                      color={theme.colors.error}
+                      style={[styles.errorText, { textAlign: "center" }]}
                     >
-                      {deleteTarget?.title || headerTitle}
+                      {error}
                     </AppText>
+                  ) : null}
+
+                  <View style={styles.actionsRow}>
+                    <View style={styles.actionCell}>
+                      <Button
+                        label="Cancel"
+                        variant="subtle"
+                        disabled={saving}
+                        onPress={() => {
+                          setDeleteTarget(null);
+                          setError(null);
+                          setMode("actions");
+                        }}
+                      />
+                    </View>
+                    <View style={styles.actionCell}>
+                      <Button
+                        label="Delete link"
+                        variant="destructive"
+                        loading={saving}
+                        disabled={saving}
+                        onPress={() => {
+                          void removeBookmark();
+                        }}
+                      />
+                    </View>
                   </View>
                 </View>
+              ) : mode === "move" ? (
+                <View style={styles.moveContainer}>
+                  <View style={styles.subHeader}>
+                    <AppText variant="titleLarge">Move to folder</AppText>
+                    <AppText variant="bodySmall" color={theme.colors.popupMuted}>
+                      Choose a destination. Uncategorized removes it from its folder.
+                    </AppText>
+                  </View>
 
-                {error ? (
-                  <AppText
-                    variant="bodySmall"
-                    color={theme.colors.error}
-                    style={styles.errorText}
-                  >
-                    {error}
-                  </AppText>
-                ) : null}
-
-                <View style={styles.actions}>
-                  <Button
-                    label="Delete link"
-                    variant="destructive"
-                    loading={saving}
-                    disabled={saving}
-                    onPress={() => {
-                      void removeBookmark();
+                  <FolderPickerContent
+                    folders={folders}
+                    selectedFolderId={activeBookmark.folderId}
+                    onSelect={(folderId) => {
+                      void applyMove(folderId);
                     }}
                   />
-                  <Button
-                    label="Cancel"
-                    variant="text"
-                    disabled={saving}
-                    onPress={() => {
-                      setDeleteTarget(null);
-                      setError(null);
-                      setMode("actions");
-                    }}
-                  />
-                </View>
-              </View>
-            ) : mode === "move" ? (
-              <View style={styles.moveContainer}>
-                <View style={styles.subHeader}>
-                  <AppText variant="titleLarge">Move to folder</AppText>
-                  <AppText variant="bodySmall" color={theme.colors.popupMuted}>
-                    Choose a destination. Uncategorized removes it from its folder.
-                  </AppText>
-                </View>
 
-                <FolderPickerContent
-                  folders={folders}
-                  selectedFolderId={activeBookmark.folderId}
-                  onSelect={(folderId) => {
-                    void applyMove(folderId);
-                  }}
-                />
+                  {error ? (
+                    <AppText
+                      variant="bodySmall"
+                      color={theme.colors.error}
+                      style={styles.errorText}
+                    >
+                      {error}
+                    </AppText>
+                  ) : null}
 
-                {error ? (
-                  <AppText
-                    variant="bodySmall"
-                    color={theme.colors.error}
-                    style={styles.errorText}
-                  >
-                    {error}
-                  </AppText>
-                ) : null}
-
-                <View style={styles.actions}>
-                  <Button
-                    label="Cancel"
-                    variant="text"
-                    onPress={() => setMode("actions")}
-                  />
+                  <View style={styles.actions}>
+                    <Button
+                      label="Cancel"
+                      variant="subtle"
+                      onPress={() => setMode("actions")}
+                    />
+                  </View>
                 </View>
-              </View>
-            ) : (
-              <ScrollView
-                style={styles.scroller}
-                keyboardShouldPersistTaps="handled"
-                showsVerticalScrollIndicator={false}
-                contentContainerStyle={styles.sheetContent}
-              >
-                {isActionsMode ? (
-                  <>
-                    <View style={styles.linkHeader}>
-                      <AppText
-                        variant="titleMedium"
-                        numberOfLines={1}
-                        ellipsizeMode="tail"
-                      >
-                        {headerTitle}
-                      </AppText>
-                      {showHeaderDomain ? (
+              ) : (
+                <ScrollView
+                  style={styles.scroller}
+                  keyboardShouldPersistTaps="handled"
+                  showsVerticalScrollIndicator={false}
+                  contentContainerStyle={styles.sheetContent}
+                >
+                  {isActionsMode ? (
+                    <>
+                      <View style={styles.linkHeader}>
                         <AppText
-                          variant="bodySmall"
-                          color={theme.colors.popupMuted}
+                          variant="titleMedium"
                           numberOfLines={1}
                           ellipsizeMode="tail"
                         >
-                          {headerDomain}
+                          {headerTitle}
                         </AppText>
-                      ) : null}
-                    </View>
+                        {showHeaderDomain ? (
+                          <AppText
+                            variant="bodySmall"
+                            color={theme.colors.popupMuted}
+                            numberOfLines={1}
+                            ellipsizeMode="tail"
+                          >
+                            {headerDomain}
+                          </AppText>
+                        ) : null}
+                      </View>
 
-                    <View
-                      style={[
-                        styles.divider,
-                        { backgroundColor: dividerColor },
-                      ]}
-                    />
-
-                    <View style={styles.quickRow}>
-                      <QuickActionTile
-                        icon="content-copy"
-                        label="Copy"
-                        backgroundColor={tileBackground}
-                        borderColor={tileBorder}
-                        contentColor={tileForeground}
-                        onPress={() => {
-                          void copyLink();
-                        }}
+                      <View
+                        style={[
+                          styles.divider,
+                          { backgroundColor: dividerColor },
+                        ]}
                       />
-                      <QuickActionTile
-                        icon="share-variant"
-                        label="Share"
-                        backgroundColor={tileBackground}
-                        borderColor={tileBorder}
-                        contentColor={tileForeground}
-                        onPress={() => {
-                          void shareLink();
-                        }}
-                      />
-                      <QuickActionTile
-                        icon={
-                          activeBookmark.isFavorite ? "heart" : "heart-outline"
-                        }
-                        label={
-                          activeBookmark.isFavorite ? "Favorited" : "Favorite"
-                        }
-                        backgroundColor={
-                          activeBookmark.isFavorite
-                            ? favoriteActiveBg
-                            : tileBackground
-                        }
-                        borderColor={
-                          activeBookmark.isFavorite ? "transparent" : tileBorder
-                        }
-                        contentColor={
-                          activeBookmark.isFavorite
-                            ? favoriteActiveColor
-                            : tileForeground
-                        }
-                        onPress={() => {
-                          void toggleFavorite();
-                        }}
-                      />
-                    </View>
 
-                    <View
-                      style={[
-                        styles.divider,
-                        { backgroundColor: dividerColor },
-                      ]}
-                    />
-
-                    <View style={styles.actionGroup}>
-                      {showDetails ? (
-                        <ActionRow
-                          icon="information-outline"
-                          label="View details"
-                          trailing="chevron"
+                      <View style={styles.quickRow}>
+                        <CopyActionTile
+                          copied={copied}
+                          copiedProgress={copiedProgress}
+                          baseBg={tileBackground}
+                          baseBorder={tileBorder}
+                          baseFg={tileForeground}
+                          copiedBg={copiedActiveBg}
+                          copiedFg={copiedActiveColor}
                           onPress={() => {
-                            closeAll();
-                            router.push({
-                              pathname: "/bookmarks/[bookmarkId]",
-                              params: { bookmarkId: activeBookmark.id },
-                            });
+                            void copyLink();
                           }}
                         />
-                      ) : null}
-                      <ActionRow
-                        icon="pencil-outline"
-                        label="Edit title & note"
-                        onPress={startEdit}
-                      />
-                      <ActionRow
-                        icon="folder-move-outline"
-                        label="Move to folder"
-                        trailing="chevron"
-                        onPress={() => {
-                          void openMove();
-                        }}
-                      />
-                      <ActionRow
-                        icon="refresh"
-                        label={
-                          refreshing
-                            ? "Refreshing preview…"
-                            : "Refresh preview"
-                        }
-                        disabled={refreshing}
-                        onPress={() => {
-                          void refreshPreview();
-                        }}
-                      />
-                    </View>
-
-                    <View
-                      style={[
-                        styles.divider,
-                        { backgroundColor: dividerColor },
-                      ]}
-                    />
-
-                    <ActionRow
-                      icon="delete-outline"
-                      label="Delete link"
-                      destructive
-                      onPress={() => {
-                        setError(null);
-                        confirmDelete();
-                      }}
-                    />
-
-                    {error ? (
-                      <AppText
-                        variant="bodySmall"
-                        color={theme.colors.error}
-                        style={styles.errorText}
-                      >
-                        {error}
-                      </AppText>
-                    ) : null}
-                  </>
-                ) : (
-                  <>
-                    <View style={styles.subHeader}>
-                      <AppText variant="titleLarge">Edit link</AppText>
-                      <AppText
-                        variant="bodySmall"
-                        color={theme.colors.popupMuted}
-                      >
-                        Update the title or note. The URL is never changed here.
-                      </AppText>
-                    </View>
-
-                    <View style={styles.form}>
-                      <TextField
-                        key={`edit-title-${activeBookmark.id}`}
-                        label="Title"
-                        value={editTitle}
-                        onChangeText={(value) => {
-                          setEditTitle(value);
-                          if (error) {
-                            setError(null);
+                        <QuickActionTile
+                          icon="share-variant"
+                          label="Share"
+                          backgroundColor={tileBackground}
+                          borderColor={tileBorder}
+                          contentColor={tileForeground}
+                          reduceMotion={reduceMotion}
+                          onPress={() => {
+                            void shareLink();
+                          }}
+                        />
+                        <QuickActionTile
+                          icon={
+                            effectiveIsFavorite ? "heart" : "heart-outline"
                           }
+                          label={
+                            effectiveIsFavorite ? "Favorited" : "Favorite"
+                          }
+                          backgroundColor={
+                            effectiveIsFavorite
+                              ? favoriteActiveBg
+                              : tileBackground
+                          }
+                          borderColor={
+                            effectiveIsFavorite ? "transparent" : tileBorder
+                          }
+                          contentColor={
+                            effectiveIsFavorite
+                              ? favoriteActiveColor
+                              : tileForeground
+                          }
+                          popTrigger={favoritePopTick}
+                          reduceMotion={reduceMotion}
+                          onPress={() => {
+                            void toggleFavorite();
+                          }}
+                        />
+                      </View>
+
+                      <View
+                        style={[
+                          styles.divider,
+                          { backgroundColor: dividerColor },
+                        ]}
+                      />
+
+                      <View style={styles.actionGroup}>
+                        {showDetails ? (
+                          <ActionRow
+                            icon="information-outline"
+                            label="View details"
+                            trailing="chevron"
+                            onPress={() => {
+                              closeAll();
+                              router.push({
+                                pathname: "/bookmarks/[bookmarkId]",
+                                params: { bookmarkId: activeBookmark.id },
+                              });
+                            }}
+                          />
+                        ) : null}
+                        <ActionRow
+                          icon="pencil-outline"
+                          label="Edit title & note"
+                          onPress={startEdit}
+                        />
+                        <ActionRow
+                          icon="folder-move-outline"
+                          label="Move to folder"
+                          trailing="chevron"
+                          onPress={() => {
+                            void openMove();
+                          }}
+                        />
+                        <ActionRow
+                          icon="refresh"
+                          label={
+                            refreshing
+                              ? "Refreshing preview…"
+                              : "Refresh preview"
+                          }
+                          disabled={refreshing}
+                          onPress={() => {
+                            void refreshPreview();
+                          }}
+                        />
+                      </View>
+
+                      <View
+                        style={[
+                          styles.divider,
+                          { backgroundColor: dividerColor },
+                        ]}
+                      />
+
+                      <ActionRow
+                        icon="delete-outline"
+                        label="Delete link"
+                        destructive
+                        onPress={() => {
+                          setError(null);
+                          confirmDelete();
                         }}
-                        maxLength={300}
-                        containerColor={theme.colors.popup}
-                        autoFocus
                       />
-                      <TextField
-                        key={`edit-note-${activeBookmark.id}`}
-                        label="Note"
-                        value={editNote}
-                        onChangeText={setEditNote}
-                        containerColor={theme.colors.popup}
-                        multiline
-                      />
+
                       {error ? (
-                        <AppText variant="bodySmall" color={theme.colors.error}>
+                        <AppText
+                          variant="bodySmall"
+                          color={theme.colors.error}
+                          style={styles.errorText}
+                        >
                           {error}
                         </AppText>
                       ) : null}
-                    </View>
+                    </>
+                  ) : (
+                    <>
+                      <View style={styles.subHeader}>
+                        <AppText variant="titleLarge">Edit link</AppText>
+                        <AppText
+                          variant="bodySmall"
+                          color={theme.colors.popupMuted}
+                        >
+                          Update the title or note. The URL is never changed here.
+                        </AppText>
+                      </View>
 
-                    <View style={styles.actions}>
-                      <Button
-                        label="Save changes"
-                        onPress={() => {
-                          void saveEdit();
-                        }}
-                        loading={saving}
-                        disabled={saving || editTitle.trim().length === 0}
-                      />
-                      <Button
-                        label="Cancel"
-                        variant="text"
-                        onPress={() => setMode("actions")}
-                        disabled={saving}
-                      />
-                    </View>
-                  </>
-                )}
-              </ScrollView>
-            )}
+                      <View style={styles.form}>
+                        <TextField
+                          key={`edit-title-${activeBookmark.id}`}
+                          inputRef={titleInputRef}
+                          label="Title"
+                          value={editTitle}
+                          onChangeText={(value) => {
+                            setEditTitle(value);
+                            if (error) {
+                              setError(null);
+                            }
+                          }}
+                          maxLength={300}
+                          containerColor={theme.colors.popup}
+                          editable={visible && !saving && mode === "edit"}
+                        />
+                        <TextField
+                          key={`edit-note-${activeBookmark.id}`}
+                          inputRef={noteInputRef}
+                          label="Note"
+                          value={editNote}
+                          onChangeText={setEditNote}
+                          containerColor={theme.colors.popup}
+                          multiline
+                          editable={visible && !saving && mode === "edit"}
+                        />
+                        {error ? (
+                          <AppText variant="bodySmall" color={theme.colors.error}>
+                            {error}
+                          </AppText>
+                        ) : null}
+                      </View>
+
+                      <View style={styles.actions}>
+                        <Button
+                          label="Save changes"
+                          onPress={() => {
+                            void saveEdit();
+                          }}
+                          loading={saving}
+                          disabled={saving || editTitle.trim().length === 0}
+                        />
+                        <Button
+                          label="Cancel"
+                          variant="subtle"
+                          onPress={exitEditMode}
+                          disabled={saving}
+                        />
+                      </View>
+                    </>
+                  )}
+                </ScrollView>
+              )}
+            </Animated.View>
           </Animated.View>
         </View>
       </GestureHandlerRootView>

@@ -1,8 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   BackHandler,
   Dimensions,
-  Keyboard,
   Pressable,
   StyleSheet,
   View,
@@ -21,7 +20,8 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { SaveLinkScreen } from "@/features/save-link/screens/SaveLinkScreen";
 import { useKeyboardInset } from "@/shared/hooks/useKeyboardInset";
 import { useReducedMotion } from "@/shared/hooks/useReducedMotion";
-import { useTheme } from "@/theme";
+import { dismissKeyboard } from "@/shared/utils/dismissKeyboard";
+import { motion, springs, useTheme } from "@/theme";
 
 type SaveLinkSheetProps = {
   visible: boolean;
@@ -30,8 +30,9 @@ type SaveLinkSheetProps = {
 };
 
 const SHEET_EASING = Easing.bezier(0.2, 0, 0, 1);
-const CLOSE_MS = 220;
-const SNAP_MS = 240;
+const EXIT_EASE = Easing.out(Easing.cubic);
+const ENTER_EASE = Easing.out(Easing.quad);
+const SNAP_MS = 220;
 
 export function SaveLinkSheet({
   visible,
@@ -54,12 +55,24 @@ export function SaveLinkSheet({
     expandedHeight,
     Math.max(420, Math.round(hostHeight * 0.78))
   );
+
   const [mounted, setMounted] = useState(visible);
   const visibleRef = useRef(visible);
-  useEffect(() => {
-    visibleRef.current = visible;
-  }, [visible]);
-  const sheetHeight = useSharedValue(0);
+  const mountedRef = useRef(mounted);
+  const enterFrameRef = useRef<number | null>(null);
+  const closeFallbackRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  visibleRef.current = visible;
+  mountedRef.current = mounted;
+
+  const handleClose = useCallback(() => {
+    dismissKeyboard();
+    onClose();
+  }, [onClose]);
+
+  const sheetHeight = useSharedValue(collapsedHeight);
+  const translateY = useSharedValue(collapsedHeight);
+  const backdropProgress = useSharedValue(0);
+  const sheetOpacity = useSharedValue(1);
   const expanded = useSharedValue(0);
   const dragStart = useSharedValue(0);
   const animatedKeyboardInset = useSharedValue(0);
@@ -70,73 +83,136 @@ export function SaveLinkSheet({
       : withTiming(keyboardInset, { duration: 180, easing: SHEET_EASING });
     if (visibleRef.current && keyboardOpen) {
       expanded.value = 1;
-      animateTo(expandedHeight);
+      sheetHeight.value = reduceMotion
+        ? expandedHeight
+        : withSpring(expandedHeight, springs.sheetEnter);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [animatedKeyboardInset, expandedHeight, keyboardInset, keyboardOpen, reduceMotion]);
 
-  const animateTo = (value: number, close = false) => {
-    if (reduceMotion) {
-      sheetHeight.value = value;
-      if (close) {
-        setMounted(false);
-      }
-      return;
+  const clearTimers = useCallback(() => {
+    if (enterFrameRef.current !== null) {
+      cancelAnimationFrame(enterFrameRef.current);
+      enterFrameRef.current = null;
     }
-    sheetHeight.value = close
-      ? withTiming(
-          value,
-          {
-            duration: CLOSE_MS,
-            easing: SHEET_EASING,
-          },
-          (finished) => {
-            if (finished && !visibleRef.current) {
-              runOnJS(setMounted)(false);
-            }
-          }
-        )
-      : withSpring(value, {
-          damping: 26,
-          stiffness: 280,
-          mass: 0.9,
-          overshootClamping: true,
-        });
-  };
+    if (closeFallbackRef.current) {
+      clearTimeout(closeFallbackRef.current);
+      closeFallbackRef.current = null;
+    }
+  }, []);
 
   useEffect(() => {
     if (visible) {
-      setMounted(true);
+      clearTimers();
+      dismissKeyboard();
+
       expanded.value = 0;
-      sheetHeight.value = 0;
-      animateTo(collapsedHeight);
+      sheetHeight.value = collapsedHeight;
+      translateY.value = reduceMotion ? 0 : collapsedHeight;
+      sheetOpacity.value = reduceMotion ? 0 : 1;
+      backdropProgress.value = 0;
+
+      setMounted(true);
+
+      // Start the enter spring on the next frame after SaveLinkScreen mounts
+      // so the first rendered frame paints at the closed position without jank.
+      enterFrameRef.current = requestAnimationFrame(() => {
+        enterFrameRef.current = null;
+        if (!visibleRef.current) {
+          return;
+        }
+        if (reduceMotion) {
+          backdropProgress.value = withTiming(1, {
+            duration: motion.reduceMotionFade,
+            easing: ENTER_EASE,
+          });
+          sheetOpacity.value = withTiming(1, {
+            duration: motion.reduceMotionFade,
+            easing: ENTER_EASE,
+          });
+          return;
+        }
+        backdropProgress.value = withTiming(1, {
+          duration: motion.dialogScrimIn,
+          easing: ENTER_EASE,
+        });
+        translateY.value = withSpring(0, springs.sheetEnter);
+      });
       return;
     }
-    if (mounted) {
-      animateTo(0, true);
+
+    clearTimers();
+    dismissKeyboard();
+
+    if (!mountedRef.current) {
+      return;
     }
-    // Sheet height is intentionally driven by visible changes.
+
+    const exitDuration = reduceMotion
+      ? motion.reduceMotionFade
+      : motion.sheetOut;
+
+    backdropProgress.value = withTiming(0, {
+      duration: exitDuration,
+      easing: EXIT_EASE,
+    });
+
+    if (reduceMotion) {
+      sheetOpacity.value = withTiming(
+        0,
+        { duration: exitDuration, easing: EXIT_EASE },
+        (finished) => {
+          if (finished && !visibleRef.current) {
+            runOnJS(setMounted)(false);
+          }
+        }
+      );
+    } else {
+      const targetHeight =
+        expanded.value === 1 ? expandedHeight : sheetHeight.value;
+      translateY.value = withTiming(
+        Math.max(targetHeight, collapsedHeight),
+        { duration: exitDuration, easing: EXIT_EASE },
+        (finished) => {
+          if (finished && !visibleRef.current) {
+            runOnJS(setMounted)(false);
+          }
+        }
+      );
+    }
+
+    // The overlay must never outlive the close animation and keep
+    // intercepting touches if a spring callback is interrupted.
+    closeFallbackRef.current = setTimeout(() => {
+      if (!visibleRef.current) {
+        setMounted(false);
+      }
+    }, exitDuration + 120);
+    // Visibility drives the sheet lifecycle.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible]);
 
-  useEffect(() => {
-    if (visible || !mounted) {
-      return;
-    }
-    // The overlay must never outlive the close animation and keep
-    // intercepting touches if a spring callback is interrupted.
-    const timer = setTimeout(() => setMounted(false), 450);
-    return () => clearTimeout(timer);
-  }, [mounted, visible]);
+  useEffect(() => () => clearTimers(), [clearTimers]);
 
   const sheetStyle = useAnimatedStyle(() => ({
+    opacity: Math.max(0, Math.min(1, sheetOpacity.value)),
     height: Math.min(sheetHeight.value, expandedHeight),
     maxHeight: expandedHeight,
     paddingBottom: animatedKeyboardInset.value,
+    transform: [{ translateY: translateY.value }],
   }));
-  const backdropStyle = useAnimatedStyle(() => ({
-    opacity: Math.min(1, sheetHeight.value / expandedHeight) * 0.52,
-  }));
+
+  const backdropStyle = useAnimatedStyle(() => {
+    const travel = Math.max(1, collapsedHeight);
+    const dragFactor = Math.max(
+      0,
+      Math.min(1, 1 - Math.max(0, translateY.value) / travel)
+    );
+    const baseOpacity = Math.max(0, Math.min(1, backdropProgress.value));
+    return {
+      opacity: baseOpacity * dragFactor * 0.52,
+    };
+  });
 
   const drag = Gesture.Pan()
     .minDistance(0)
@@ -144,29 +220,40 @@ export function SaveLinkSheet({
       dragStart.value = sheetHeight.value;
     })
     .onUpdate((event) => {
-      sheetHeight.value = Math.max(
-        0,
-        Math.min(expandedHeight, dragStart.value - event.translationY)
-      );
+      const rawHeight = dragStart.value - event.translationY;
+      if (rawHeight > expandedHeight) {
+        // Gentle rubber-band resistance if pulled upward past expanded height.
+        const over = rawHeight - expandedHeight;
+        sheetHeight.value = expandedHeight;
+        translateY.value = -(over / (1 + over / 90));
+      } else if (rawHeight < collapsedHeight && expanded.value === 0) {
+        sheetHeight.value = collapsedHeight;
+        translateY.value = Math.max(0, collapsedHeight - rawHeight);
+      } else {
+        translateY.value = 0;
+        sheetHeight.value = Math.max(collapsedHeight, rawHeight);
+      }
     })
     .onEnd((event) => {
       const midpoint = (collapsedHeight + expandedHeight) / 2;
+      const effectiveHeight = sheetHeight.value - translateY.value;
       const collapseFromExpanded =
         expanded.value === 1 &&
-        (event.velocityY > 300 ||
-          sheetHeight.value < expandedHeight - 80);
+        (event.velocityY > 300 || effectiveHeight < expandedHeight - 80);
       const shouldExpand =
         expanded.value === 0 &&
-        (event.velocityY < -500 || sheetHeight.value > midpoint);
+        (event.velocityY < -500 || effectiveHeight > midpoint);
       const shouldDismiss =
         expanded.value === 0 &&
-        (event.velocityY > 900 || sheetHeight.value < collapsedHeight - 80);
+        (event.velocityY > 850 || translateY.value > 96);
+
+      if (shouldDismiss) {
+        runOnJS(handleClose)();
+        return;
+      }
 
       if (reduceMotion) {
-        if (shouldDismiss) {
-          runOnJS(onClose)();
-          return;
-        }
+        translateY.value = 0;
         if (expanded.value === 1) {
           if (collapseFromExpanded) {
             expanded.value = 0;
@@ -178,6 +265,8 @@ export function SaveLinkSheet({
         sheetHeight.value = expanded.value ? expandedHeight : collapsedHeight;
         return;
       }
+
+      translateY.value = withSpring(0, springs.sheetSnap);
 
       if (collapseFromExpanded) {
         expanded.value = 0;
@@ -204,10 +293,7 @@ export function SaveLinkSheet({
         });
         return;
       }
-      if (shouldDismiss) {
-        runOnJS(onClose)();
-        return;
-      }
+
       expanded.value = 0;
       sheetHeight.value = withTiming(collapsedHeight, {
         duration: SNAP_MS,
@@ -231,20 +317,24 @@ export function SaveLinkSheet({
                 easing: SHEET_EASING,
               });
         } else {
-          onClose();
+          handleClose();
         }
         return true;
       }
     );
     return () => subscription.remove();
-  }, [collapsedHeight, expanded, mounted, onClose, reduceMotion, sheetHeight]);
+  }, [collapsedHeight, expanded, handleClose, mounted, reduceMotion, sheetHeight]);
 
   if (!mounted) {
     return null;
   }
 
   return (
-    <View style={styles.root} onLayout={onContainerLayout}>
+    <View
+      style={styles.root}
+      pointerEvents={visible ? "auto" : "none"}
+      onLayout={onContainerLayout}
+    >
       <Animated.View
         pointerEvents="none"
         style={[
@@ -265,7 +355,7 @@ export function SaveLinkSheet({
                   easing: SHEET_EASING,
                 });
           } else {
-            onClose();
+            handleClose();
           }
         }}
         style={StyleSheet.absoluteFill}
@@ -279,7 +369,7 @@ export function SaveLinkSheet({
             backgroundColor: theme.colors.popup,
             borderColor:
               amoled && isDark
-                ? "rgba(255, 255, 255, 0.11)"
+                ? "rgba(255, 255, 255, 0.08)"
                 : theme.colors.popupBorder,
             borderTopLeftRadius: theme.shapes.sheet,
             borderTopRightRadius: theme.shapes.sheet,
@@ -297,8 +387,9 @@ export function SaveLinkSheet({
           <View style={styles.content}>
             <SaveLinkScreen
               embedded
+              active={visible}
               onSaved={onSaved}
-              onRequestClose={onClose}
+              onRequestClose={handleClose}
             />
           </View>
         </Animated.View>
@@ -321,7 +412,7 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopWidth: 1,
     overflow: "hidden",
     elevation: 20,
   },

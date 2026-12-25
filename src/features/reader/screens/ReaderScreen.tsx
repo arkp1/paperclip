@@ -18,11 +18,21 @@ import {
   UIManager,
   useWindowDimensions,
   View,
+  type GestureResponderEvent,
 } from "react-native";
+import * as Clipboard from "expo-clipboard";
 import PagerView from "react-native-pager-view";
 import { Image } from "expo-image";
 import { isLoaded } from "expo-font";
-import Animated, { FadeInDown, FadeOutUp } from "react-native-reanimated";
+import Animated, {
+  Easing,
+  FadeInDown,
+  FadeOutUp,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from "react-native-reanimated";
+import { GestureDetector, useTapGesture } from "react-native-gesture-handler";
 import { useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -36,6 +46,7 @@ import { getAllFolders } from "@/features/folders/data/folderRepository";
 import type { Folder } from "@/features/folders/types";
 import { ReaderActionMenu } from "@/features/reader/components/ReaderActionMenu";
 import { ReaderAnnotationSheet } from "@/features/reader/components/ReaderAnnotationSheet";
+import { ReaderHighlightToolbar } from "@/features/reader/components/ReaderHighlightToolbar";
 import { ReaderImageViewer } from "@/features/reader/components/ReaderImageViewer";
 import { ReaderSearchBar } from "@/features/reader/components/ReaderSearchBar";
 import { ReaderSettingsSheet } from "@/features/reader/components/ReaderSettingsSheet";
@@ -65,10 +76,21 @@ import {
   saveReadingProgress,
 } from "@/features/reader/services/readingProgressService";
 import {
+  estimateHeaderHeight,
   paginate,
   stableBlockKey,
   type ReaderPage,
 } from "@/features/reader/utils/paginate";
+import {
+  adjustWordRange,
+  buildSelectionPayload,
+  computeHighlightToolbarTop,
+  resolveBlockHighlightRanges,
+  resolveWordIndexFromPoint,
+  tokenizeWords,
+  type TextLayoutLineMetric,
+  type WordToken,
+} from "@/features/reader/utils/selection";
 import { AppDialog } from "@/shared/ui/AppDialog";
 import { Button } from "@/shared/ui/Button";
 import { ErrorState } from "@/shared/ui/ErrorState";
@@ -83,11 +105,34 @@ import { appSnackbar } from "@/shared/ui/appSnackbar";
 import { TopAppBar } from "@/shared/ui/TopAppBar";
 import * as WebBrowser from "expo-web-browser";
 import { openExternalUrl } from "@/shared/utils/openExternalUrl";
-import { styles } from "@/styles/features/reader/ReaderScreen.styles";
+import {
+  READER_FOOTER_HEIGHT,
+  READER_HEADER_HEIGHT,
+  READER_PAGE_IMAGE_HEIGHT,
+  READER_PAGE_PADDING_BOTTOM,
+  READER_PAGE_PADDING_LEFT,
+  READER_PAGE_PADDING_RIGHT,
+  READER_PAGE_PADDING_TOP,
+  styles,
+} from "@/styles/features/reader/ReaderScreen.styles";
 import { motion, spacing } from "@/theme";
 
 type ReaderScreenProps = {
   bookmarkId: string;
+};
+
+type TextSelectionState = {
+  blockKey: string;
+  blockText: string;
+  fullBlockText: string;
+  sourceOffset: number;
+  tokens: WordToken[];
+  startWord: number;
+  endWord: number;
+  color: HighlightColor;
+  anchorTop: number;
+  anchorBottom: number;
+  pageIndex: number;
 };
 
 /**
@@ -101,12 +146,94 @@ export function ReaderScreen({ bookmarkId }: ReaderScreenProps) {
   const reduceMotion = useReducedMotion();
   const [fullscreen, setFullscreen] = useState(false);
   const fullscreenRef = useRef(false);
-  const { preferences, setFont, setFontSize, setLineHeight, setParagraphSpacing, setWidth, setAlign, setBackground, setPaginate } =
-    useReaderPreferences();
-  const pageHeight = Math.max(
-    240,
-    height - insets.top - (fullscreen ? 0 : 64)
+  const [chromeVisible, setChromeVisible] = useState(true);
+  const chromeVisibleRef = useRef(true);
+  const [textSelection, setTextSelection] = useState<TextSelectionState | null>(
+    null
   );
+  const textSelectionRef = useRef<TextSelectionState | null>(null);
+  textSelectionRef.current = textSelection;
+  const [lastHighlightColor, setLastHighlightColor] =
+    useState<HighlightColor>("yellow");
+  const [selectionCopied, setSelectionCopied] = useState(false);
+  const selectionCopyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null
+  );
+  const blockLayoutsRef = useRef(
+    new Map<string, { y: number; height: number }>()
+  );
+  const textLinesRef = useRef(new Map<string, TextLayoutLineMetric[]>());
+  const clearTextSelection = useCallback(() => {
+    if (selectionCopyTimerRef.current) {
+      clearTimeout(selectionCopyTimerRef.current);
+      selectionCopyTimerRef.current = null;
+    }
+    setSelectionCopied(false);
+    setTextSelection(null);
+  }, []);
+  const { preferences, setFont, setFontSize, setLineHeight, setParagraphSpacing, setWidth, setAlign, setBackground, setPaginate } =
+    useReaderPreferences({
+      onBeforeErrorAlert: () => setSettingsVisible(false),
+    });
+  const [measuredViewport, setMeasuredViewport] = useState({
+    width: 0,
+    height: 0,
+  });
+  const [measuredHeader, setMeasuredHeader] = useState<{
+    key: string;
+    height: number;
+  } | null>(null);
+  const fallbackPageHeight = Math.max(
+    240,
+    height -
+      insets.top -
+      READER_HEADER_HEIGHT -
+      READER_FOOTER_HEIGHT -
+      insets.bottom
+  );
+  const pageHeight =
+    preferences.paginate && measuredViewport.height > 0
+      ? measuredViewport.height
+      : fallbackPageHeight;
+
+  const topBarShown = preferences.paginate
+    ? !fullscreen && chromeVisible
+    : !fullscreen;
+  const topBarProgress = useSharedValue(topBarShown ? 1 : 0);
+  const footerProgressValue = useSharedValue(0);
+
+  useEffect(() => {
+    topBarProgress.value = reduceMotion
+      ? topBarShown
+        ? 1
+        : 0
+      : withTiming(topBarShown ? 1 : 0, {
+          duration: 135,
+          easing: Easing.out(Easing.cubic),
+        });
+  }, [reduceMotion, topBarProgress, topBarShown]);
+
+  const topBarAnimatedStyle = useAnimatedStyle(() => ({
+    opacity: topBarProgress.value,
+    transform: [{ translateY: (1 - topBarProgress.value) * -14 }],
+  }));
+
+  const footerFillAnimatedStyle = useAnimatedStyle(() => ({
+    width: `${Math.max(0, Math.min(100, footerProgressValue.value * 100))}%`,
+  }));
+
+  const toggleChrome = useCallback(() => {
+    if (fullscreenRef.current) {
+      fullscreenRef.current = false;
+      setFullscreen(false);
+      chromeVisibleRef.current = true;
+      setChromeVisible(true);
+      return;
+    }
+    const next = !chromeVisibleRef.current;
+    chromeVisibleRef.current = next;
+    setChromeVisible(next);
+  }, []);
 
   useEffect(() => {
     if (
@@ -120,23 +247,28 @@ export function ReaderScreen({ bookmarkId }: ReaderScreenProps) {
   const toggleFullscreen = useCallback(() => {
     const nextFullscreen = !fullscreenRef.current;
     fullscreenRef.current = nextFullscreen;
-    if (!preferences.paginate) {
-      const currentOffset = scrollOffsetRef.current;
-      const targetOffset =
-        currentOffset > 0
-          ? Math.max(0, currentOffset + (nextFullscreen ? -64 : 64))
-          : 0;
-      scrollOffsetRef.current = targetOffset;
-      if (latestProgress.current) {
-        latestProgress.current = {
-          ...latestProgress.current,
-          offset: targetOffset,
-        };
-      }
-      requestAnimationFrame(() => {
-        scrollRef.current?.scrollTo({ y: targetOffset, animated: false });
-      });
+    if (preferences.paginate) {
+      chromeVisibleRef.current = !nextFullscreen;
+      setChromeVisible(!nextFullscreen);
+      setFullscreen(nextFullscreen);
+      return;
     }
+
+    const currentOffset = scrollOffsetRef.current;
+    const targetOffset =
+      currentOffset > 0
+        ? Math.max(0, currentOffset + (nextFullscreen ? -64 : 64))
+        : 0;
+    scrollOffsetRef.current = targetOffset;
+    if (latestProgress.current) {
+      latestProgress.current = {
+        ...latestProgress.current,
+        offset: targetOffset,
+      };
+    }
+    requestAnimationFrame(() => {
+      scrollRef.current?.scrollTo({ y: targetOffset, animated: false });
+    });
 
     if (!reduceMotion) {
       LayoutAnimation.configureNext({
@@ -175,18 +307,25 @@ export function ReaderScreen({ bookmarkId }: ReaderScreenProps) {
   );
 
   useEffect(() => {
-    if (!fullscreen) {
+    if (!fullscreen && !textSelection) {
       return;
     }
     const subscription = BackHandler.addEventListener(
       "hardwareBackPress",
       () => {
-        toggleFullscreen();
-        return true;
+        if (textSelection) {
+          clearTextSelection();
+          return true;
+        }
+        if (fullscreen) {
+          toggleFullscreen();
+          return true;
+        }
+        return false;
       }
     );
     return () => subscription.remove();
-  }, [fullscreen, toggleFullscreen]);
+  }, [clearTextSelection, fullscreen, textSelection, toggleFullscreen]);
   const {
     bookmark,
     blocks,
@@ -236,6 +375,9 @@ export function ReaderScreen({ bookmarkId }: ReaderScreenProps) {
   const [annotationWritePending, setAnnotationWritePending] = useState(false);
   const annotationWriteRef = useRef(false);
   const [annotationKey, setAnnotationKey] = useState<string | null>(null);
+  const [activeAnnotationId, setActiveAnnotationId] = useState<string | null>(
+    null
+  );
   const [annotationVisible, setAnnotationVisible] = useState(false);
   const [viewerImage, setViewerImage] = useState<{
     src: string;
@@ -252,6 +394,25 @@ export function ReaderScreen({ bookmarkId }: ReaderScreenProps) {
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const scrollOffsetRef = useRef(0);
   const pagesRef = useRef<PagerView>(null);
+  const pageIndexRef = useRef(0);
+  const pageCountRef = useRef(0);
+  const pendingPageRef = useRef<{ page: number; until: number } | null>(null);
+  const isDraggingRef = useRef(false);
+  const lastDragEndedAtRef = useRef(0);
+  const interactiveTouchAtRef = useRef(0);
+  const tapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pageTurnRafRef = useRef<number | null>(null);
+  const handlePageTapRef = useRef<(x: number) => void>(() => {});
+  const persistProgressRef = useRef<
+    (
+      progress: number,
+      offset: number,
+      index: number,
+      mode: "scroll" | "pages",
+      isCompleted?: boolean,
+      force?: boolean
+    ) => void
+  >(() => {});
   const savedProgressRef = useRef<Awaited<
     ReturnType<typeof loadReadingProgress>
   > | null>(null);
@@ -267,22 +428,47 @@ export function ReaderScreen({ bookmarkId }: ReaderScreenProps) {
     completed: boolean;
   } | null>(null);
 
+  useEffect(() => {
+    return () => {
+      if (tapTimerRef.current) {
+        clearTimeout(tapTimerRef.current);
+      }
+      if (selectionCopyTimerRef.current) {
+        clearTimeout(selectionCopyTimerRef.current);
+      }
+      if (pageTurnRafRef.current !== null) {
+        cancelAnimationFrame(pageTurnRafRef.current);
+      }
+    };
+  }, []);
+
   const contentWidth =
     preferences.width === "narrow"
       ? Math.min(560, width - 80)
       : preferences.width === "wide"
         ? width - 16
         : Math.min(680, width - 48);
+  const effectiveViewportWidth =
+    measuredViewport.width > 0 ? measuredViewport.width : width;
+  const effectivePageWidth = Math.max(
+    220,
+    Math.min(contentWidth, effectiveViewportWidth)
+  );
+  const innerTextWidth = Math.max(
+    120,
+    effectivePageWidth - READER_PAGE_PADDING_LEFT - READER_PAGE_PADDING_RIGHT
+  );
   const contentWidthStyle = {
     width: "100%" as const,
     maxWidth: Math.max(220, contentWidth),
     alignSelf: "center" as const,
   };
+  const bodyLineHeight = Math.round(preferences.fontSize * lineHeightMultiplier);
   const bodyStyle = {
     fontFamily,
     fontWeight: "normal" as const,
     fontSize: preferences.fontSize,
-    lineHeight: Math.round(preferences.fontSize * lineHeightMultiplier),
+    lineHeight: bodyLineHeight,
     textAlign: preferences.align,
     color: palette.text,
   };
@@ -293,6 +479,39 @@ export function ReaderScreen({ bookmarkId }: ReaderScreenProps) {
       ...contentWidthStyle,
     },
   ];
+  const paginatedContentStyle = [
+    styles.paginatedContent,
+    {
+      gap: preferences.paragraphSpacing,
+      height: pageHeight,
+      ...contentWidthStyle,
+    },
+  ];
+
+  const headerMeasureKey = `${bookmarkId}|${fontFamily}|${preferences.fontSize}|${Math.round(innerTextWidth)}|${bookmark?.title ?? ""}`;
+  const estimatedHeader = useMemo(
+    () =>
+      bookmark?.title
+        ? estimateHeaderHeight(
+            bookmark.title,
+            innerTextWidth,
+            preferences.fontSize,
+            charWidthFactor,
+            preferences.font === "mono"
+          )
+        : 0,
+    [
+      bookmark?.title,
+      charWidthFactor,
+      innerTextWidth,
+      preferences.font,
+      preferences.fontSize,
+    ]
+  );
+  const effectiveHeaderHeight =
+    measuredHeader && measuredHeader.key === headerMeasureKey
+      ? measuredHeader.height
+      : estimatedHeader;
 
   const keyedBlocks = useMemo(() => {
     const occurrences = new Map<string, number>();
@@ -315,38 +534,97 @@ export function ReaderScreen({ bookmarkId }: ReaderScreenProps) {
         ? paginate(
             keyedBlocks,
             preferences.fontSize,
-            Math.max(220, contentWidth),
+            innerTextWidth,
             pageHeight,
-            preferences.lineHeight,
+            lineHeightMultiplier,
             preferences.paragraphSpacing,
-            charWidthFactor
+            charWidthFactor,
+            {
+              headerHeight: effectiveHeaderHeight,
+              paddingTop: READER_PAGE_PADDING_TOP,
+              paddingBottom: READER_PAGE_PADDING_BOTTOM,
+              imageHeight: READER_PAGE_IMAGE_HEIGHT,
+              imageCaptionGap: spacing[2],
+              captionLineHeight: 16,
+              captionFontSize: 11,
+              quoteInsetWidth: spacing[4] + 2,
+              headingMarginTop: 18,
+              headingFontDelta: 4,
+              isMonospace: preferences.font === "mono",
+              safetyBuffer: 10,
+            }
           )
         : [],
     [
       keyedBlocks,
-      contentWidth,
+      innerTextWidth,
+      pageHeight,
       preferences.fontSize,
-      preferences.lineHeight,
+      lineHeightMultiplier,
       preferences.font,
       preferences.paragraphSpacing,
-      height,
-      pageHeight,
+      charWidthFactor,
+      effectiveHeaderHeight,
       preferences.paginate,
     ]
   );
+  const fullBlockTextByKey = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const block of keyedBlocks) {
+      if (block.type !== "image" && block.sourceKey) {
+        map.set(block.sourceKey, block.text);
+      }
+    }
+    return map;
+  }, [keyedBlocks]);
+  const prevLayoutRef = useRef({
+    paginate: preferences.paginate,
+    pageCount: pages.length,
+  });
   const hasPaginatedContent = pages.some((item) => item.blocks.length > 0);
   const displayProgress = completed
     ? 1
     : preferences.paginate && pages.length > 0
       ? Math.max(0, Math.min(1, (pageIndex + 1) / pages.length))
       : readingProgress;
-  const annotationMap = useMemo(() => {
-    const map = new Map<string, ReaderAnnotation>();
+
+  useEffect(() => {
+    pageIndexRef.current = pageIndex;
+  }, [pageIndex]);
+
+  useEffect(() => {
+    pageCountRef.current = pages.length;
+  }, [pages.length]);
+
+  useEffect(() => {
+    footerProgressValue.value = reduceMotion
+      ? displayProgress
+      : withTiming(displayProgress, {
+          duration: 180,
+          easing: Easing.out(Easing.cubic),
+        });
+  }, [displayProgress, footerProgressValue, reduceMotion]);
+  const annotationsByBlock = useMemo(() => {
+    const map = new Map<string, ReaderAnnotation[]>();
     for (const annotation of annotations) {
-      map.set(annotation.blockKey, annotation);
+      const list = map.get(annotation.blockKey);
+      if (list) {
+        list.push(annotation);
+      } else {
+        map.set(annotation.blockKey, [annotation]);
+      }
     }
     return map;
   }, [annotations]);
+  const activeAnnotation = useMemo(() => {
+    if (activeAnnotationId) {
+      return annotations.find((item) => item.id === activeAnnotationId) ?? null;
+    }
+    if (annotationKey) {
+      return annotationsByBlock.get(annotationKey)?.[0] ?? null;
+    }
+    return null;
+  }, [activeAnnotationId, annotationKey, annotations, annotationsByBlock]);
   const darkReader =
     preferences.background === "grey" || preferences.background === "black";
   const tints = annotationTints(darkReader);
@@ -394,16 +672,28 @@ export function ReaderScreen({ bookmarkId }: ReaderScreenProps) {
     setSearchCursor(0);
   }, [searchQuery]);
   useEffect(() => {
+    const prevLayout = prevLayoutRef.current;
     if (latestProgress.current) {
+      const preservedProgress =
+        prevLayout.paginate && prevLayout.pageCount > 0
+          ? pageIndexRef.current === 0
+            ? 0
+            : (pageIndexRef.current + 0.5) / prevLayout.pageCount
+          : latestProgress.current.progress;
       savedProgressRef.current = {
         ...latestProgress.current,
+        progress: preservedProgress,
         updatedAt: Date.now(),
       };
     }
+    prevLayoutRef.current = {
+      paginate: preferences.paginate,
+      pageCount: pages.length,
+    };
+    clearTextSelection();
     restoredRef.current = false;
-    setPageIndex(0);
   }, [
-    bookmarkId,
+    clearTextSelection,
     fontFamily,
     preferences.fontSize,
     preferences.lineHeight,
@@ -411,7 +701,16 @@ export function ReaderScreen({ bookmarkId }: ReaderScreenProps) {
     preferences.width,
     preferences.align,
     preferences.paginate,
+    width,
+    height,
   ]);
+
+  useEffect(() => {
+    prevLayoutRef.current = {
+      paginate: preferences.paginate,
+      pageCount: pages.length,
+    };
+  }, [pages.length, preferences.paginate]);
   const speechParagraphs = useMemo(
     () =>
       blocks
@@ -444,17 +743,36 @@ export function ReaderScreen({ bookmarkId }: ReaderScreenProps) {
     lastSavedProgress.current = -1;
     savedProgressRef.current = null;
     blockPositions.current.clear();
+    blockLayoutsRef.current.clear();
+    textLinesRef.current.clear();
     restoredRef.current = false;
     setAnnotations([]);
     setAnnotationsStatus("loading");
     setAnnotationVisible(false);
     setAnnotationKey(null);
+    setActiveAnnotationId(null);
     setAnnotateMode(false);
+    clearTextSelection();
     setViewerImage(null);
     setSearchVisible(false);
     setProgressHydrated(false);
     setReadingProgress(0);
+    setPageIndex(0);
+    pageIndexRef.current = 0;
+    pendingPageRef.current = null;
+    isDraggingRef.current = false;
+    if (tapTimerRef.current) {
+      clearTimeout(tapTimerRef.current);
+      tapTimerRef.current = null;
+    }
+    if (pageTurnRafRef.current !== null) {
+      cancelAnimationFrame(pageTurnRafRef.current);
+      pageTurnRafRef.current = null;
+    }
     setCompleted(false);
+    setChromeVisible(true);
+    chromeVisibleRef.current = true;
+    setMeasuredHeader(null);
     void loadReadingProgress(bookmarkId)
       .then((progress) => {
         if (!active) {
@@ -501,15 +819,29 @@ export function ReaderScreen({ bookmarkId }: ReaderScreenProps) {
     }
 
     if (preferences.paginate && pages.length > 0) {
-      const index = Math.max(
-        0,
-        Math.min(
-          pages.length - 1,
-          Math.floor(saved.progress * pages.length - 0.0001)
-        )
-      );
+      const targetRatio = saved.progress <= 0 ? 0 : Math.min(1, saved.progress);
+      const index =
+        targetRatio === 0
+          ? 0
+          : Math.max(
+              0,
+              Math.min(
+                pages.length - 1,
+                Math.floor(targetRatio * pages.length - 0.0001)
+              )
+            );
       setPageIndex(index);
-      setReadingProgress((index + 1) / pages.length);
+      pageIndexRef.current = index;
+      pendingPageRef.current = { page: index, until: Date.now() + 600 };
+      const nextProgress = (index + 1) / pages.length;
+      setReadingProgress(nextProgress);
+      latestProgress.current = {
+        progress: nextProgress,
+        offset: 0,
+        pageIndex: index,
+        mode: "pages",
+        completed: saved.completed,
+      };
       restoredRef.current = true;
       requestAnimationFrame(() => {
         pagesRef.current?.setPageWithoutAnimation(index);
@@ -541,6 +873,8 @@ export function ReaderScreen({ bookmarkId }: ReaderScreenProps) {
     progressHydrated,
     status,
     viewportHeight,
+    width,
+    height,
   ]);
 
   useEffect(() => {
@@ -594,6 +928,8 @@ export function ReaderScreen({ bookmarkId }: ReaderScreenProps) {
     });
   };
 
+  persistProgressRef.current = persistProgress;
+
   const handleScroll = (event: {
     nativeEvent: { contentOffset: { y: number } };
   }) => {
@@ -616,6 +952,19 @@ export function ReaderScreen({ bookmarkId }: ReaderScreenProps) {
     }
     const offset = event.nativeEvent.contentOffset.y;
     scrollOffsetRef.current = offset;
+    if (textSelectionRef.current !== null) {
+      const active = textSelectionRef.current;
+      const layout = blockLayoutsRef.current.get(active.blockKey);
+      if (layout) {
+        const nextTop = layout.y - offset;
+        const nextBottom = nextTop + layout.height;
+        setTextSelection((current) =>
+          current && current.blockKey === active.blockKey
+            ? { ...current, anchorTop: nextTop, anchorBottom: nextBottom }
+            : current
+        );
+      }
+    }
     latestProgress.current = {
       progress,
       offset,
@@ -628,12 +977,160 @@ export function ReaderScreen({ bookmarkId }: ReaderScreenProps) {
     }, 500);
   };
 
-  const handlePageChange = (index: number) => {
-    setPageIndex(index);
-    const progress = pages.length > 0 ? (index + 1) / pages.length : 0;
+  const handlePageScrollStateChanged = useCallback(
+    (event: { nativeEvent: { pageScrollState: string } }) => {
+      const state = event.nativeEvent.pageScrollState;
+      if (state === "dragging") {
+        isDraggingRef.current = true;
+        pendingPageRef.current = null;
+        if (tapTimerRef.current) {
+          clearTimeout(tapTimerRef.current);
+          tapTimerRef.current = null;
+        }
+        if (pageTurnRafRef.current !== null) {
+          cancelAnimationFrame(pageTurnRafRef.current);
+          pageTurnRafRef.current = null;
+        }
+        if (textSelectionRef.current !== null) {
+          clearTextSelection();
+        }
+      } else if (state === "idle") {
+        if (isDraggingRef.current) {
+          lastDragEndedAtRef.current = Date.now();
+        }
+        isDraggingRef.current = false;
+      }
+    },
+    [clearTextSelection]
+  );
+
+  const handlePageChange = useCallback(
+    (index: number) => {
+      const pending = pendingPageRef.current;
+      if (pending) {
+        if (Date.now() < pending.until && index !== pending.page) {
+          // Ignore stale settled events emitted for the previous page while
+          // an imperative turn is completing.
+          return;
+        }
+        if (index === pending.page || Date.now() >= pending.until) {
+          pendingPageRef.current = null;
+        }
+      }
+      setPageIndex(index);
+      pageIndexRef.current = index;
+      const count = pageCountRef.current;
+      const progress = count > 0 ? (index + 1) / count : 0;
+      setReadingProgress(progress);
+      persistProgressRef.current(progress, 0, index, "pages");
+    },
+    []
+  );
+
+  const turnToPage = useCallback((nextIndex: number) => {
+    const count = pageCountRef.current;
+    if (count === 0) {
+      return;
+    }
+    const clamped = Math.max(0, Math.min(count - 1, nextIndex));
+    const current = pageIndexRef.current;
+    if (clamped === current) {
+      return;
+    }
+    pageIndexRef.current = clamped;
+    pendingPageRef.current = { page: clamped, until: Date.now() + 600 };
+    if (textSelectionRef.current !== null) {
+      clearTextSelection();
+    }
+    setPageIndex(clamped);
+    const progress = (clamped + 1) / count;
     setReadingProgress(progress);
-    persistProgress(progress, 0, index, "pages");
-  };
+    persistProgressRef.current(progress, 0, clamped, "pages");
+    if (pageTurnRafRef.current !== null) {
+      cancelAnimationFrame(pageTurnRafRef.current);
+    }
+    // Instant jump avoids ComposePagerView's animateScrollToPage mid-flight
+    // cancel/snap-back race when pageIndex re-renders; swipe gestures remain
+    // smoothly animated.
+    pageTurnRafRef.current = requestAnimationFrame(() => {
+      pageTurnRafRef.current = null;
+      pagesRef.current?.setPageWithoutAnimation(clamped);
+    });
+  }, [clearTextSelection]);
+
+  const handlePageTap = useCallback(
+    (x: number) => {
+      const tappedAt = Date.now();
+      if (isDraggingRef.current || tappedAt - lastDragEndedAtRef.current < 160) {
+        return;
+      }
+      if (tapTimerRef.current) {
+        clearTimeout(tapTimerRef.current);
+      }
+      tapTimerRef.current = setTimeout(() => {
+        tapTimerRef.current = null;
+        if (
+          isDraggingRef.current ||
+          Math.abs(interactiveTouchAtRef.current - tappedAt) < 180
+        ) {
+          return;
+        }
+        // When a text selection / highlight toolbar is active, a tap outside
+        // dismisses it instead of turning a page or toggling chrome.
+        if (textSelectionRef.current !== null) {
+          clearTextSelection();
+          return;
+        }
+        const zoneWidth =
+          effectiveViewportWidth > 0 ? effectiveViewportWidth : width;
+        const baseIndex =
+          pendingPageRef.current && Date.now() < pendingPageRef.current.until
+            ? pendingPageRef.current.page
+            : pageIndexRef.current;
+        if (x < zoneWidth * 0.25) {
+          turnToPage(baseIndex - 1);
+        } else if (x > zoneWidth * 0.75) {
+          turnToPage(baseIndex + 1);
+        } else {
+          toggleChrome();
+        }
+      }, 40);
+    },
+    [clearTextSelection, effectiveViewportWidth, toggleChrome, turnToPage, width]
+  );
+
+  handlePageTapRef.current = handlePageTap;
+
+  const tapEnabled =
+    preferences.paginate &&
+    hasPaginatedContent &&
+    status === "ready" &&
+    !annotateMode &&
+    !viewerImage &&
+    !settingsVisible &&
+    !actionsVisible &&
+    !searchVisible &&
+    !annotationVisible &&
+    !moveVisible;
+
+  const pageTapConfig = useMemo(
+    () => ({
+      enabled: tapEnabled,
+      disableReanimated: true,
+      maxDuration: 260,
+      maxDistance: 12,
+      shouldCancelWhenOutside: true,
+      cancelsTouchesInView: false,
+      cancelsJSResponder: false,
+      runOnJS: true,
+      onActivate: (event: { x: number }) => {
+        handlePageTapRef.current(event.x);
+      },
+    }),
+    [tapEnabled]
+  );
+
+  const pageTapGesture = useTapGesture(pageTapConfig);
 
   const toggleCompleted = () => {
     const next = !completed;
@@ -739,6 +1236,7 @@ export function ReaderScreen({ bookmarkId }: ReaderScreenProps) {
   }, [searchQuery, searchVisible]);
 
   const showAnnotationsUnavailable = () => {
+    setAnnotationVisible(false);
     Alert.alert(
       "Highlights unavailable",
       "Your saved highlights could not be loaded. Editing is blocked so the existing data is not overwritten.",
@@ -764,7 +1262,7 @@ export function ReaderScreen({ bookmarkId }: ReaderScreenProps) {
     setAnnotateMode(true);
   };
 
-  const openAnnotationFor = (key: string) => {
+  const openAnnotationFor = (key: string, existing?: ReaderAnnotation | null) => {
     if (
       annotationsStatus !== "ready" ||
       annotationWritePending ||
@@ -774,9 +1272,200 @@ export function ReaderScreen({ bookmarkId }: ReaderScreenProps) {
       return;
     }
     setAnnotationKey(key);
+    setActiveAnnotationId(existing?.id ?? null);
     setAnnotationVisible(true);
     setAnnotateMode(false);
     haptics.light();
+  };
+
+  const startWordSelection = (
+    blockKey: string,
+    blockText: string,
+    event: GestureResponderEvent,
+    paginated: boolean,
+    sourceOffset = 0,
+    fullBlockText = blockText
+  ) => {
+    const tokens = tokenizeWords(blockText);
+    if (tokens.length === 0) {
+      return;
+    }
+    const { locationX = 0, locationY = 0 } = event.nativeEvent;
+    const lines = textLinesRef.current.get(blockKey);
+    const { wordIndex, lineTop, lineBottom } = resolveWordIndexFromPoint(
+      blockText,
+      tokens,
+      locationX,
+      locationY,
+      lines,
+      {
+        width: innerTextWidth,
+        fontSize: preferences.fontSize,
+        lineHeight: bodyLineHeight,
+        charWidthFactor,
+      }
+    );
+    const layout = blockLayoutsRef.current.get(blockKey);
+    const blockTopInViewport = paginated
+      ? (layout?.y ?? 0)
+      : (layout?.y ?? 0) - scrollOffsetRef.current;
+
+    if (selectionCopyTimerRef.current) {
+      clearTimeout(selectionCopyTimerRef.current);
+      selectionCopyTimerRef.current = null;
+    }
+    setSelectionCopied(false);
+    setTextSelection({
+      blockKey,
+      blockText,
+      fullBlockText,
+      sourceOffset,
+      tokens,
+      startWord: wordIndex,
+      endWord: wordIndex,
+      color: lastHighlightColor,
+      anchorTop: blockTopInViewport + lineTop,
+      anchorBottom: blockTopInViewport + lineBottom,
+      pageIndex: pageIndexRef.current,
+    });
+    haptics.light();
+  };
+
+  const handleWordTap = (blockKey: string, wordIndex: number) => {
+    interactiveTouchAtRef.current = Date.now();
+    setTextSelection((current) => {
+      if (!current || current.blockKey !== blockKey) {
+        return current;
+      }
+      const nextRange = adjustWordRange(
+        { startWord: current.startWord, endWord: current.endWord },
+        wordIndex,
+        current.tokens.length
+      );
+      if (
+        nextRange.startWord === current.startWord &&
+        nextRange.endWord === current.endWord
+      ) {
+        return current;
+      }
+      haptics.selection();
+      return {
+        ...current,
+        ...nextRange,
+      };
+    });
+  };
+
+  const handleCopySelection = async () => {
+    const active = textSelectionRef.current;
+    if (!active) {
+      return;
+    }
+    interactiveTouchAtRef.current = Date.now();
+    const { selectedText } = buildSelectionPayload(
+      active.blockText,
+      active.tokens,
+      active.startWord,
+      active.endWord
+    );
+    try {
+      await Clipboard.setStringAsync(selectedText);
+      haptics.success();
+      setSelectionCopied(true);
+      if (selectionCopyTimerRef.current) {
+        clearTimeout(selectionCopyTimerRef.current);
+      }
+      selectionCopyTimerRef.current = setTimeout(() => {
+        selectionCopyTimerRef.current = null;
+        setSelectionCopied(false);
+      }, 1100);
+      if (Platform.OS === "android" && Number(Platform.Version) < 33) {
+        appSnackbar.show("Selection copied");
+      }
+    } catch (err) {
+      console.warn("[reader-copy-selection]", err);
+      haptics.error();
+    }
+  };
+
+  const savePartialHighlight = async () => {
+    const active = textSelectionRef.current;
+    if (!active) {
+      return;
+    }
+    interactiveTouchAtRef.current = Date.now();
+    if (
+      annotationsStatus !== "ready" ||
+      annotationWritePending ||
+      annotationWriteRef.current
+    ) {
+      clearTextSelection();
+      showAnnotationsUnavailable();
+      return;
+    }
+    const localPayload = buildSelectionPayload(
+      active.blockText,
+      active.tokens,
+      active.startWord,
+      active.endWord
+    );
+    const startOffset = active.sourceOffset + localPayload.startOffset;
+    const endOffset = active.sourceOffset + localPayload.endOffset;
+    const { selectedText } = localPayload;
+    const isFullParagraph =
+      active.sourceOffset === 0 &&
+      active.blockText.length === active.fullBlockText.length &&
+      active.startWord === 0 &&
+      active.endWord === active.tokens.length - 1;
+
+    annotationWriteRef.current = true;
+    setAnnotationWritePending(true);
+
+    const next = annotations.filter((annotation) => {
+      if (annotation.blockKey !== active.blockKey) {
+        return true;
+      }
+      if (isFullParagraph) {
+        // Full-paragraph selection replaces any legacy full-block highlight
+        // or exact duplicate range.
+        return !(
+          annotation.startOffset === undefined ||
+          (annotation.startOffset === startOffset &&
+            annotation.endOffset === endOffset)
+        );
+      }
+      return !(
+        annotation.startOffset === startOffset &&
+        annotation.endOffset === endOffset
+      );
+    });
+
+    next.push({
+      id: `${Date.now()}-${active.blockKey.slice(0, 16)}-${startOffset}`,
+      blockKey: active.blockKey,
+      color: active.color,
+      note: "",
+      createdAt: Date.now(),
+      ...(isFullParagraph ? {} : { startOffset, endOffset, selectedText }),
+    });
+
+    try {
+      await saveAnnotations(bookmarkId, next);
+      setAnnotations(next);
+      clearTextSelection();
+      haptics.success();
+      appSnackbar.show(isFullParagraph ? "Paragraph highlighted" : "Highlighted");
+    } catch (error) {
+      console.warn("[annotation-save-partial]", error);
+      clearTextSelection();
+      Alert.alert(
+        "Highlight not saved",
+        "The highlight could not be saved. Your previous highlights are unchanged."
+      );
+    } finally {
+      annotationWriteRef.current = false;
+      setAnnotationWritePending(false);
+    }
   };
 
   const saveAnnotation = async (color: HighlightColor, note: string) => {
@@ -793,22 +1482,40 @@ export function ReaderScreen({ bookmarkId }: ReaderScreenProps) {
     }
     annotationWriteRef.current = true;
     setAnnotationWritePending(true);
-    const next = annotations.filter(
-      (annotation) => annotation.blockKey !== annotationKey
-    );
+    const existing = activeAnnotationId
+      ? annotations.find((annotation) => annotation.id === activeAnnotationId)
+      : annotations.find(
+          (annotation) =>
+            annotation.blockKey === annotationKey &&
+            annotation.startOffset === undefined
+        );
+    const next = existing
+      ? annotations.filter((annotation) => annotation.id !== existing.id)
+      : [...annotations];
     next.push({
-      id: `${Date.now()}-${annotationKey.slice(0, 20)}`,
+      id: existing?.id ?? `${Date.now()}-${annotationKey.slice(0, 20)}`,
       blockKey: annotationKey,
       color,
       note,
-      createdAt: Date.now(),
+      createdAt: existing?.createdAt ?? Date.now(),
+      ...(existing?.startOffset !== undefined && existing?.endOffset !== undefined
+        ? {
+            startOffset: existing.startOffset,
+            endOffset: existing.endOffset,
+            selectedText: existing.selectedText,
+          }
+        : {}),
     });
     try {
       await saveAnnotations(bookmarkId, next);
       setAnnotations(next);
+      setLastHighlightColor(color);
       setAnnotationVisible(false);
       setAnnotationKey(null);
-    } catch {
+      setActiveAnnotationId(null);
+    } catch (error) {
+      console.warn("[annotation-save]", error);
+      setAnnotationVisible(false);
       Alert.alert(
         "Highlight not saved",
         "The highlight could not be saved. Your previous highlights are unchanged."
@@ -833,15 +1540,18 @@ export function ReaderScreen({ bookmarkId }: ReaderScreenProps) {
     }
     annotationWriteRef.current = true;
     setAnnotationWritePending(true);
-    const next = annotations.filter(
-      (annotation) => annotation.blockKey !== annotationKey
-    );
+    const next = activeAnnotationId
+      ? annotations.filter((annotation) => annotation.id !== activeAnnotationId)
+      : annotations.filter((annotation) => annotation.blockKey !== annotationKey);
     try {
       await saveAnnotations(bookmarkId, next);
       setAnnotations(next);
       setAnnotationVisible(false);
       setAnnotationKey(null);
-    } catch {
+      setActiveAnnotationId(null);
+    } catch (error) {
+      console.warn("[annotation-remove]", error);
+      setAnnotationVisible(false);
       Alert.alert(
         "Highlight not removed",
         "The highlight could not be removed. Your saved highlights are unchanged."
@@ -875,7 +1585,9 @@ export function ReaderScreen({ bookmarkId }: ReaderScreenProps) {
       setViewerImage(null);
       setAnnotationVisible(false);
       setAnnotationKey(null);
+      setActiveAnnotationId(null);
       setAnnotateMode(false);
+      clearTextSelection();
       clearAudio();
       if (bookmarkIsPrivate) {
         navigateBack(router);
@@ -903,7 +1615,9 @@ export function ReaderScreen({ bookmarkId }: ReaderScreenProps) {
     try {
       await moveBookmark(bookmark.id, folderId);
       setMoveVisible(false);
-    } catch {
+    } catch (error) {
+      console.warn("[reader-move]", error);
+      setMoveVisible(false);
       Alert.alert("Move to folder", "Could not move this link.");
     }
   };
@@ -952,7 +1666,29 @@ export function ReaderScreen({ bookmarkId }: ReaderScreenProps) {
   ) => (
     <>
       {showTitle ? (
-        <>
+        <View
+          style={styles.articleHeader}
+          onLayout={
+            paginated
+              ? (event) => {
+                  const nextHeight = Math.ceil(event.nativeEvent.layout.height);
+                  if (nextHeight <= 0) {
+                    return;
+                  }
+                  setMeasuredHeader((current) => {
+                    if (
+                      current &&
+                      current.key === headerMeasureKey &&
+                      Math.abs(current.height - nextHeight) <= 2
+                    ) {
+                      return current;
+                    }
+                    return { key: headerMeasureKey, height: nextHeight };
+                  });
+                }
+              : undefined
+          }
+        >
           <Text
             key={`title-${fontFamily}-${preferences.fontSize}`}
             style={[
@@ -962,21 +1698,28 @@ export function ReaderScreen({ bookmarkId }: ReaderScreenProps) {
                 color: palette.text,
                 fontSize: preferences.fontSize + 12,
                 lineHeight: Math.round((preferences.fontSize + 12) * 1.2),
+                includeFontPadding: !paginated,
               },
             ]}
           >
             {bookmark?.title}
           </Text>
           <Text
-            style={[styles.meta, { color: palette.muted, fontFamily }]}
+            style={[
+              styles.meta,
+              {
+                color: palette.muted,
+                fontFamily,
+                includeFontPadding: !paginated,
+              },
+            ]}
           >
             {bookmark?.domain}
             {wordCount > 0
               ? ` · ${Math.max(1, Math.round(wordCount / 220))} min read`
               : ""}
-            {` · ${Math.round(displayProgress * 100)}%${completed ? " · Finished" : ""}`}
           </Text>
-        </>
+        </View>
       ) : null}
 
       {pageBlocks.map((block, blockIndex) => {
@@ -988,39 +1731,117 @@ export function ReaderScreen({ bookmarkId }: ReaderScreenProps) {
               paginated={paginated}
               captionColor={palette.muted}
               fontFamily={fontFamily}
-              onOpen={(image) => setViewerImage(image)}
+              onOpen={(image) => {
+                interactiveTouchAtRef.current = Date.now();
+                setViewerImage(image);
+              }}
             />
           );
         }
 
         const contentKey = contentAnnotationKey(block);
         const blockKey = block.sourceKey ?? contentKey;
-        const annotation =
-          annotationMap.get(blockKey) ?? annotationMap.get(contentKey);
-        const annotationTarget = annotationMap.has(blockKey)
-          ? blockKey
-          : annotationMap.has(contentKey)
-            ? contentKey
-            : blockKey;
-        const tint = annotation ? tints[annotation.color] : null;
+        const primaryMatches = annotationsByBlock.get(blockKey) ?? [];
+        const legacyMatches =
+          contentKey !== blockKey
+            ? (annotationsByBlock.get(contentKey) ?? [])
+            : [];
+        const blockAnnotations =
+          legacyMatches.length > 0
+            ? [...primaryMatches, ...legacyMatches]
+            : primaryMatches;
+        const annotationTarget =
+          primaryMatches.length > 0
+            ? blockKey
+            : legacyMatches.length > 0
+              ? contentKey
+              : blockKey;
+        const fragmentOffset = block.sourceOffset ?? 0;
+        const fragmentEnd = fragmentOffset + block.text.length;
+        const fullBlockText = fullBlockTextByKey.get(blockKey) ?? block.text;
+        const isSelectingBlock =
+          textSelection?.blockKey === annotationTarget &&
+          textSelection.sourceOffset === fragmentOffset &&
+          textSelection.blockText === block.text;
+        const selectionTint = isSelectingBlock
+          ? tints[textSelection.color]
+          : null;
+        const notesToShow = blockAnnotations.filter((item) => Boolean(item.note));
+        const fragmentAnnotations =
+          fragmentOffset === 0 && block.text.length === fullBlockText.length
+            ? blockAnnotations
+            : blockAnnotations.flatMap((annotation) => {
+                if (
+                  annotation.startOffset === undefined ||
+                  annotation.endOffset === undefined
+                ) {
+                  return [annotation];
+                }
+                const overlapStart = Math.max(
+                  annotation.startOffset,
+                  fragmentOffset
+                );
+                const overlapEnd = Math.min(annotation.endOffset, fragmentEnd);
+                if (overlapEnd <= overlapStart) {
+                  return [];
+                }
+                return [
+                  {
+                    ...annotation,
+                    startOffset: overlapStart - fragmentOffset,
+                    endOffset: overlapEnd - fragmentOffset,
+                    selectedText: undefined,
+                  },
+                ];
+              });
+        const highlightSegments = !isSelectingBlock
+          ? resolveBlockHighlightRanges(block.text, fragmentAnnotations)
+          : [];
 
         return (
           <View
             key={`${block.type}-${blockIndex}-${fontFamily}-${preferences.fontSize}`}
             onLayout={(event) => {
-              blockPositions.current.set(
-                blockKey,
-                event.nativeEvent.layout.y
-              );
+              const { y, height: blockHeight } = event.nativeEvent.layout;
+              blockPositions.current.set(blockKey, y);
+              blockLayoutsRef.current.set(annotationTarget, {
+                y,
+                height: blockHeight,
+              });
             }}
           >
             <Text
-              selectable={!annotateMode}
+              selectable={false}
+              suppressHighlighting
               textBreakStrategy="simple"
               accessibilityRole={block.type === "heading" ? "header" : undefined}
+              onTextLayout={(event) => {
+                textLinesRef.current.set(
+                  annotationTarget,
+                  event.nativeEvent.lines
+                );
+              }}
               onPress={
                 annotateMode
-                  ? () => openAnnotationFor(annotationTarget)
+                  ? () => {
+                      interactiveTouchAtRef.current = Date.now();
+                      openAnnotationFor(annotationTarget, blockAnnotations[0] ?? null);
+                    }
+                  : undefined
+              }
+              onLongPress={
+                !annotateMode
+                  ? (event) => {
+                      interactiveTouchAtRef.current = Date.now();
+                      startWordSelection(
+                        annotationTarget,
+                        block.text,
+                        event,
+                        paginated,
+                        fragmentOffset,
+                        fullBlockText
+                      );
+                    }
                   : undefined
               }
               style={[
@@ -1033,44 +1854,158 @@ export function ReaderScreen({ bookmarkId }: ReaderScreenProps) {
                         { borderLeftColor: palette.muted },
                       ]
                     : bodyStyle,
-                tint
-                  ? {
-                      backgroundColor: tint.background,
-                      borderBottomColor: tint.border,
-                      borderBottomWidth: 1,
-                    }
-                  : null,
+                paginated ? { includeFontPadding: false } : null,
               ]}
             >
-              {renderInlineText(
-                block.text,
-                searchQuery,
-                annotateMode
-                  ? null
-                  : (url) => {
-                      void openExternalUrl(url);
-                    },
-                palette.text
-              )}
+              {isSelectingBlock && textSelection && selectionTint
+                ? renderSelectableWords(
+                    textSelection.blockText,
+                    textSelection.tokens,
+                    textSelection.startWord,
+                    textSelection.endWord,
+                    selectionTint,
+                    darkReader ? "#FFFFFF" : "#1A1815",
+                    (wordIndex) => handleWordTap(annotationTarget, wordIndex)
+                  )
+                : renderParagraphSegments(
+                    block.text,
+                    highlightSegments,
+                    tints,
+                    darkReader ? "#F6F3EC" : "#1B1916",
+                    searchQuery,
+                    annotateMode
+                      ? null
+                      : (url) => {
+                          interactiveTouchAtRef.current = Date.now();
+                          void openExternalUrl(url);
+                        },
+                    palette.text,
+                    (annotation) => {
+                      interactiveTouchAtRef.current = Date.now();
+                      if (textSelectionRef.current !== null) {
+                        clearTextSelection();
+                      }
+                      openAnnotationFor(annotation.blockKey, annotation);
+                    }
+                  )}
             </Text>
-            {annotation?.note ? (
+            {notesToShow.map((annotation) => (
               <Text
+                key={`note-${annotation.id}`}
                 style={[
                   styles.annotationNote,
                   {
                     color: palette.muted,
-                    borderLeftColor: tint?.border ?? palette.muted,
+                    borderLeftColor:
+                      tints[annotation.color]?.border ?? palette.muted,
                   },
                 ]}
               >
                 {annotation.note}
               </Text>
-            ) : null}
+            ))}
           </View>
         );
       })}
     </>
   );
+
+  const renderedPaginatedPages = useMemo(
+    () =>
+      preferences.paginate
+        ? pages.map((item, index) => (
+            <View
+              key={item.key}
+              style={[styles.page, { height: pageHeight }]}
+            >
+              <View style={paginatedContentStyle}>
+                {renderContent(item.blocks, index === 0, true)}
+              </View>
+            </View>
+          ))
+        : null,
+    // Rebuild page elements only when layout/content/appearance changes, never
+    // on pageIndex updates, so ComposePagerView does not re-clone pages mid-turn.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [
+      pages,
+      pageHeight,
+      preferences.paginate,
+      preferences.paragraphSpacing,
+      preferences.width,
+      preferences.fontSize,
+      preferences.lineHeight,
+      preferences.align,
+      preferences.background,
+      fontFamily,
+      bookmark?.title,
+      bookmark?.domain,
+      wordCount,
+      searchQuery,
+      annotateMode,
+      textSelection,
+      annotationsByBlock,
+      headerMeasureKey,
+      contentWidth,
+    ]
+  );
+
+  const toolbarTop = textSelection
+    ? computeHighlightToolbarTop(
+        textSelection.anchorTop,
+        textSelection.anchorBottom,
+        preferences.paginate ? pageHeight : Math.max(240, viewportHeight)
+      )
+    : 0;
+  const selectionToolbarNode =
+    textSelection && !annotateMode ? (
+      <ReaderHighlightToolbar
+        background={preferences.background}
+        top={toolbarTop}
+        activeColor={textSelection.color}
+        isFullParagraph={
+          textSelection.startWord === 0 &&
+          textSelection.endWord === textSelection.tokens.length - 1
+        }
+        wordCount={Math.max(
+          1,
+          textSelection.endWord - textSelection.startWord + 1
+        )}
+        copied={selectionCopied}
+        reduceMotion={reduceMotion}
+        onSelectColor={(color) => {
+          interactiveTouchAtRef.current = Date.now();
+          setLastHighlightColor(color);
+          setTextSelection((current) =>
+            current ? { ...current, color } : current
+          );
+          haptics.selection();
+        }}
+        onHighlight={() => {
+          void savePartialHighlight();
+        }}
+        onCopy={() => {
+          void handleCopySelection();
+        }}
+        onSelectParagraph={() => {
+          interactiveTouchAtRef.current = Date.now();
+          haptics.selection();
+          setTextSelection((current) =>
+            current
+              ? {
+                  ...current,
+                  startWord: 0,
+                  endWord: Math.max(0, current.tokens.length - 1),
+                }
+              : current
+          );
+        }}
+        onDismiss={() => {
+          interactiveTouchAtRef.current = Date.now();
+          clearTextSelection();
+        }}
+      />
+    ) : null;
 
   return (
     <Screen style={{ backgroundColor: palette.background }}>
@@ -1081,10 +2016,59 @@ export function ReaderScreen({ bookmarkId }: ReaderScreenProps) {
             : "dark"
         }
       />
-      {!fullscreen ? (
+      {preferences.paginate ? (
+        <View style={styles.headerSlot}>
+          <Animated.View
+            style={topBarAnimatedStyle}
+            pointerEvents={topBarShown ? "auto" : "none"}
+          >
+            <TopAppBar
+              title=""
+              foregroundColor={palette.text}
+              onBack={() => navigateBack(router)}
+              actions={
+                bookmark && (status === "ready" || status === "error") ? (
+                  <View style={styles.headerActions}>
+                    <IconButton
+                      icon="fullscreen"
+                      label="Enter full-screen reading"
+                      onPress={toggleFullscreen}
+                      color={palette.text}
+                    />
+                    <IconButton
+                      icon="format-size"
+                      label="Reading settings"
+                      onPress={() => setSettingsVisible(true)}
+                      color={palette.text}
+                    />
+                    <View ref={menuTriggerRef} collapsable={false}>
+                      <IconButton
+                        icon="dots-vertical"
+                        label="Reading options"
+                        color={palette.text}
+                        onPress={() => {
+                          setActionsAnchor({ x: width - 12, y: 80 });
+                          setActionsVisible(true);
+                          menuTriggerRef.current?.measureInWindow(
+                            (x, y, triggerWidth, triggerHeight) => {
+                              setActionsAnchor({
+                                x: x + triggerWidth,
+                                y: y + triggerHeight,
+                              });
+                            }
+                          );
+                        }}
+                      />
+                    </View>
+                  </View>
+                ) : undefined
+              }
+            />
+          </Animated.View>
+        </View>
+      ) : !fullscreen ? (
         <TopAppBar
-          title="Read"
-          icon="book-open-page-variant-outline"
+          title=""
           foregroundColor={palette.text}
           onBack={() => navigateBack(router)}
           actions={
@@ -1125,7 +2109,9 @@ export function ReaderScreen({ bookmarkId }: ReaderScreenProps) {
             ) : undefined
           }
         />
-      ) : (
+      ) : null}
+
+      {fullscreen ? (
         <View
           style={[
             styles.floatingTop,
@@ -1150,9 +2136,9 @@ export function ReaderScreen({ bookmarkId }: ReaderScreenProps) {
             inkColor={palette.background}
           />
         </View>
-      )}
+      ) : null}
 
-      {status === "ready" ? (
+      {status === "ready" && !preferences.paginate ? (
         <View
           accessible
           accessibilityRole="progressbar"
@@ -1283,71 +2269,113 @@ export function ReaderScreen({ bookmarkId }: ReaderScreenProps) {
       ) : (
         <>
           {preferences.paginate && hasPaginatedContent ? (
-            <PagerView
-              key="reader-pages"
-              ref={pagesRef}
-              style={styles.pageList}
-              initialPage={0}
-              offscreenPageLimit={1}
-              overScrollMode="never"
-              overdrag={false}
-              onPageSelected={(event) => {
-                handlePageChange(event.nativeEvent.position);
-              }}
-            >
-              {pages.map((item, index) => (
-                <View key={item.key} style={[styles.page, { height: pageHeight }]}>
-                  <View style={[sharedContentStyle, { height: pageHeight }]}>
-                    {renderContent(item.blocks, index === 0, true)}
-                  </View>
+            <>
+              <GestureDetector gesture={pageTapGesture}>
+                <View
+                  collapsable={false}
+                  style={styles.pageViewport}
+                  onLayout={(event) => {
+                    const nextW = Math.floor(event.nativeEvent.layout.width);
+                    const nextH = Math.floor(event.nativeEvent.layout.height);
+                    if (nextW <= 0 || nextH <= 0) {
+                      return;
+                    }
+                    setMeasuredViewport((current) => {
+                      if (
+                        Math.abs(current.width - nextW) <= 1 &&
+                        Math.abs(current.height - nextH) <= 1
+                      ) {
+                        return current;
+                      }
+                      return { width: nextW, height: nextH };
+                    });
+                  }}
+                >
+                  <PagerView
+                    key="reader-pages"
+                    ref={pagesRef}
+                    style={styles.pageList}
+                    initialPage={0}
+                    offscreenPageLimit={1}
+                    overScrollMode="never"
+                    overdrag={false}
+                    onPageScrollStateChanged={handlePageScrollStateChanged}
+                    onPageSelected={(event) => {
+                      handlePageChange(event.nativeEvent.position);
+                    }}
+                  >
+                    {renderedPaginatedPages}
+                  </PagerView>
+                  {selectionToolbarNode}
                 </View>
-              ))}
-            </PagerView>
-          ) : (
-            <ScrollView
-              key="reader-scroll"
-              ref={scrollRef}
-              contentContainerStyle={sharedContentStyle}
-              showsVerticalScrollIndicator={false}
-              scrollEventThrottle={32}
-              onScroll={handleScroll}
-              onContentSizeChange={(_, nextHeight) => {
-                setContentHeight(nextHeight);
-              }}
-              onLayout={(event) => {
-                setViewportHeight(event.nativeEvent.layout.height);
-              }}
-            >
-              {renderContent(keyedBlocks, true)}
-            </ScrollView>
-          )}
+              </GestureDetector>
 
-          {preferences.paginate && hasPaginatedContent ? (
-            <View
-              pointerEvents="none"
-              style={[styles.fixedPageFooter, { bottom: insets.bottom + 84 }]}
-            >
               <View
+                pointerEvents="none"
                 style={[
-                  styles.pageNumberPill,
-                  {
-                    backgroundColor: palette.background,
-                    borderColor: palette.muted,
-                  },
+                  styles.bookFooter,
+                  { paddingBottom: insets.bottom },
                 ]}
               >
-                <Text
-                  style={[
-                    styles.pageIndicator,
-                    { color: palette.muted, fontFamily },
-                  ]}
-                >
-                  {Math.min(pageIndex + 1, pages.length)} / {pages.length} ·{" "}
-                  {Math.round(displayProgress * 100)}%
-                </Text>
+                <View style={[styles.bookFooterInner, contentWidthStyle]}>
+                  <View
+                    accessible
+                    accessibilityRole="progressbar"
+                    accessibilityLabel="Reading progress"
+                    accessibilityValue={{
+                      min: 0,
+                      max: 100,
+                      now: Math.round(displayProgress * 100),
+                    }}
+                    style={styles.footerProgressTrack}
+                  >
+                    <View
+                      style={[
+                        styles.footerProgressTrackBg,
+                        { backgroundColor: palette.muted },
+                      ]}
+                    />
+                    <Animated.View
+                      style={[
+                        styles.footerProgressFill,
+                        { backgroundColor: palette.text },
+                        footerFillAnimatedStyle,
+                      ]}
+                    />
+                  </View>
+                  <Text
+                    style={[
+                      styles.pageIndicator,
+                      { color: palette.muted, fontFamily },
+                    ]}
+                  >
+                    {Math.min(pageIndex + 1, pages.length)} of {pages.length} ·{" "}
+                    {Math.round(displayProgress * 100)}%
+                  </Text>
+                </View>
               </View>
+            </>
+          ) : (
+            <View style={styles.pageViewport}>
+              <ScrollView
+                key="reader-scroll"
+                ref={scrollRef}
+                contentContainerStyle={sharedContentStyle}
+                showsVerticalScrollIndicator={false}
+                scrollEventThrottle={32}
+                onScroll={handleScroll}
+                onContentSizeChange={(_, nextHeight) => {
+                  setContentHeight(nextHeight);
+                }}
+                onLayout={(event) => {
+                  setViewportHeight(event.nativeEvent.layout.height);
+                }}
+              >
+                {renderContent(keyedBlocks, true)}
+              </ScrollView>
+              {selectionToolbarNode}
             </View>
-          ) : null}
+          )}
         </>
       )}
 
@@ -1399,19 +2427,15 @@ export function ReaderScreen({ bookmarkId }: ReaderScreenProps) {
 
       <ReaderAnnotationSheet
         visible={annotationVisible}
-        initialColor={
-          (annotationKey
-            ? annotationMap.get(annotationKey)?.color
-            : undefined) ?? "yellow"
-        }
-        initialNote={
-          (annotationKey ? annotationMap.get(annotationKey)?.note : "") ?? ""
-        }
-        canDelete={Boolean(annotationKey && annotationMap.has(annotationKey))}
+        initialColor={activeAnnotation?.color ?? lastHighlightColor}
+        initialNote={activeAnnotation?.note ?? ""}
+        selectedText={activeAnnotation?.selectedText}
+        canDelete={Boolean(activeAnnotation)}
         onDelete={removeAnnotation}
         onClose={() => {
           setAnnotationVisible(false);
           setAnnotationKey(null);
+          setActiveAnnotationId(null);
         }}
         onSave={saveAnnotation}
       />
@@ -1446,6 +2470,146 @@ export function ReaderScreen({ bookmarkId }: ReaderScreenProps) {
       </AppDialog>
     </Screen>
   );
+}
+
+/**
+ * Renders interactive word-by-word selection spans so the user can tap any
+ * word to expand or trim the exact start/end phrase inside a paragraph.
+ */
+function renderSelectableWords(
+  text: string,
+  tokens: WordToken[],
+  startWord: number,
+  endWord: number,
+  tint: { background: string; border: string },
+  selectedTextColor: string,
+  onWordPress: (wordIndex: number) => void
+) {
+  const nodes: ReactNode[] = [];
+  let cursor = 0;
+
+  for (let i = 0; i < tokens.length; i += 1) {
+    const token = tokens[i];
+    if (token.start > cursor) {
+      const gap = text.slice(cursor, token.start);
+      const insideSelection = i > startWord && i <= endWord;
+      nodes.push(
+        insideSelection ? (
+          <Text
+            key={`gap-${i}`}
+            style={{
+              backgroundColor: tint.background,
+              color: selectedTextColor,
+              textDecorationLine: "underline",
+              textDecorationColor: tint.border,
+            }}
+          >
+            {gap}
+          </Text>
+        ) : (
+          gap
+        )
+      );
+    }
+
+    const isSelected = i >= startWord && i <= endWord;
+    nodes.push(
+      <Text
+        key={`word-${i}`}
+        suppressHighlighting
+        onPress={() => onWordPress(i)}
+        style={
+          isSelected
+            ? {
+                backgroundColor: tint.background,
+                color: selectedTextColor,
+                textDecorationLine: "underline",
+                textDecorationColor: tint.border,
+              }
+            : undefined
+        }
+      >
+        {token.text}
+      </Text>
+    );
+    cursor = token.end;
+  }
+
+  if (cursor < text.length) {
+    nodes.push(text.slice(cursor));
+  }
+  return nodes;
+}
+
+/**
+ * Renders paragraph text with inline partial-range (or legacy full-paragraph)
+ * highlights, preserving links and search matches cleanly.
+ */
+function renderParagraphSegments(
+  text: string,
+  segments: { start: number; end: number; annotation: ReaderAnnotation }[],
+  tints: Record<HighlightColor, { background: string; border: string }>,
+  highlightTextColor: string,
+  query: string,
+  onLink: ((url: string) => void) | null,
+  linkColor: string,
+  onHighlightPress: (annotation: ReaderAnnotation) => void
+) {
+  if (segments.length === 0) {
+    return renderInlineText(text, query, onLink, linkColor);
+  }
+
+  const nodes: ReactNode[] = [];
+  let cursor = 0;
+
+  for (let i = 0; i < segments.length; i += 1) {
+    const segment = segments[i];
+    if (segment.start > cursor) {
+      nodes.push(
+        <Text key={`plain-${i}`}>
+          {renderInlineText(
+            text.slice(cursor, segment.start),
+            query,
+            onLink,
+            linkColor
+          )}
+        </Text>
+      );
+    }
+
+    const tint = tints[segment.annotation.color];
+    nodes.push(
+      <Text
+        key={`hl-${segment.annotation.id}-${i}`}
+        suppressHighlighting
+        onPress={() => onHighlightPress(segment.annotation)}
+        style={{
+          backgroundColor: tint.background,
+          color: highlightTextColor,
+          textDecorationLine: "underline",
+          textDecorationColor: tint.border,
+        }}
+      >
+        {renderInlineText(
+          text.slice(segment.start, segment.end),
+          query,
+          null,
+          highlightTextColor
+        )}
+      </Text>
+    );
+    cursor = segment.end;
+  }
+
+  if (cursor < text.length) {
+    nodes.push(
+      <Text key="plain-tail">
+        {renderInlineText(text.slice(cursor), query, onLink, linkColor)}
+      </Text>
+    );
+  }
+
+  return nodes;
 }
 
 /**

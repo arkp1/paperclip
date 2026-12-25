@@ -75,9 +75,18 @@ export const styles = StyleSheet.create({
     paddingHorizontal: spacing[1],
   },
   actions: {
-    gap: spacing[2],
+    gap: 10,
     paddingTop: spacing[4],
     paddingHorizontal: spacing[1],
+  },
+  actionsRow: {
+    flexDirection: "row",
+    gap: 10,
+    paddingTop: spacing[4],
+    paddingHorizontal: spacing[1],
+  },
+  actionCell: {
+    flex: 1,
   },
   moveContainer: {
     flexShrink: 1,
@@ -85,22 +94,31 @@ export const styles = StyleSheet.create({
     paddingBottom: spacing[1],
   },
   deleteHeader: {
-    flexDirection: "row",
     alignItems: "center",
-    gap: spacing[3],
-    paddingHorizontal: spacing[1],
-    paddingTop: spacing[1],
-    paddingBottom: spacing[2],
+    gap: spacing[2],
+    paddingHorizontal: spacing[2],
+    paddingTop: spacing[2],
+    paddingBottom: spacing[1],
   },
   deleteBadge: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+    width: 48,
+    height: 48,
+    borderRadius: 16,
     alignItems: "center",
     justifyContent: "center",
+    marginBottom: spacing[1],
   },
   deleteCopy: {
-    flex: 1,
-    gap: 2,
+    alignItems: "center",
+    gap: spacing[1],
+    maxWidth: 300,
+  },
+  deleteTitle: {
+    fontWeight: "700",
+    textAlign: "center",
+  },
+  deleteDescription: {
+    lineHeight: 21,
+    textAlign: "center",
   },
 });

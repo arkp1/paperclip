@@ -19,6 +19,7 @@ import Animated, {
   type SharedValue,
 } from "react-native-reanimated";
 
+import { SPRING_SNAPPY } from "@/shared/motion/presets";
 import { styles } from "@/styles/shared/ui/TabSwipeArea.styles";
 
 const TAB_ROUTES = ["/", "/folders", "/settings"] as const;
@@ -29,16 +30,8 @@ const HORIZONTAL_ACTIVATION = 24;
 const DRAG_RESISTANCE = 0.16;
 const EDGE_RESISTANCE = 0.08;
 
-const SETTLE_SPRING = {
-  damping: 30,
-  stiffness: 300,
-  mass: 1,
-};
-const EDGE_SPRING = {
-  damping: 24,
-  stiffness: 240,
-  mass: 1,
-};
+const SETTLE_SPRING = SPRING_SNAPPY;
+const EDGE_SPRING = SPRING_SNAPPY;
 
 type TabSwipeGuard = ReturnType<typeof Gesture.Native>;
 type TabSwipeParent = ReturnType<typeof Gesture.Pan>;

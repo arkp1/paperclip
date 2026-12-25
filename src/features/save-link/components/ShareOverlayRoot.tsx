@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from "react";
 import {
   ActivityIndicator,
   Animated,
@@ -38,6 +38,7 @@ import type { Folder } from "@/features/folders/types";
 import { quickSaveLink } from "@/features/save-link/services/quickSaveService";
 import { extractSharedUrl } from "@/features/save-link/utils/sharePayload";
 import { haptics } from "@/shared/utils/haptics";
+import { dismissKeyboard } from "@/shared/utils/dismissKeyboard";
 import { validateHttpUrl } from "@/shared/utils/url";
 import { ThemeProvider, useTheme } from "@/theme";
 import { folderTone } from "@/theme/folderTones";
@@ -139,6 +140,8 @@ function ShareOverlayContent({
   const dismissedRef = useRef(false);
   const interactedRef = useRef(false);
   const autoDismissTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const noteInputRef = useRef<ComponentRef<typeof TextInput>>(null);
+  const noteFocusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const maxContainerHeightRef = useRef(0);
   const currentContainerHeightRef = useRef(0);
   const activeBookmarkIdRef = useRef<string | null>(null);
@@ -171,7 +174,11 @@ function ShareOverlayContent({
     }
     dismissedRef.current = true;
     clearAutoDismiss();
-    Keyboard.dismiss();
+    if (noteFocusTimerRef.current) {
+      clearTimeout(noteFocusTimerRef.current);
+      noteFocusTimerRef.current = null;
+    }
+    dismissKeyboard(noteInputRef.current);
 
     refreshWidgetsSoon();
 
@@ -361,6 +368,29 @@ function ShareOverlayContent({
     });
   }, []);
 
+  useEffect(() => {
+    if (expanded !== "note" || dismissedRef.current) {
+      if (noteFocusTimerRef.current) {
+        clearTimeout(noteFocusTimerRef.current);
+        noteFocusTimerRef.current = null;
+      }
+      dismissKeyboard(noteInputRef.current);
+      return;
+    }
+    noteFocusTimerRef.current = setTimeout(() => {
+      noteFocusTimerRef.current = null;
+      if (!dismissedRef.current) {
+        noteInputRef.current?.focus();
+      }
+    }, 80);
+    return () => {
+      if (noteFocusTimerRef.current) {
+        clearTimeout(noteFocusTimerRef.current);
+        noteFocusTimerRef.current = null;
+      }
+    };
+  }, [expanded]);
+
   const handleOpenFolders = useCallback(() => {
     cancelAutoDismiss();
     setActionError(null);
@@ -368,7 +398,7 @@ function ShareOverlayContent({
       setExpanded("none");
       return;
     }
-    Keyboard.dismiss();
+    dismissKeyboard(noteInputRef.current);
     setExpanded("folder");
     if (folders === null) {
       setFoldersError(false);
@@ -382,7 +412,7 @@ function ShareOverlayContent({
     cancelAutoDismiss();
     setActionError(null);
     if (expanded === "note") {
-      Keyboard.dismiss();
+      dismissKeyboard(noteInputRef.current);
       setExpanded("none");
       return;
     }
@@ -782,12 +812,14 @@ function ShareOverlayContent({
               ]}
             >
               <TextInput
+                ref={noteInputRef}
                 value={noteText}
                 onChangeText={(value) => {
                   cancelAutoDismiss();
                   setNoteText(value);
                 }}
-                autoFocus
+                editable={expanded === "note"}
+                showSoftInputOnFocus={expanded === "note"}
                 multiline
                 placeholder="Write a quick note…"
                 placeholderTextColor={theme.colors.onSurfaceVariant}

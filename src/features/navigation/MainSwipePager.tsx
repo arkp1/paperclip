@@ -8,6 +8,7 @@ import Animated, {
   runOnJS,
   useAnimatedStyle,
   useSharedValue,
+  withSpring,
   withTiming,
 } from "react-native-reanimated";
 
@@ -19,7 +20,7 @@ import { useReducedMotion } from "@/shared/hooks/useReducedMotion";
 import { MainTabBar, type MainTabKey } from "@/shared/ui/MainTabBar";
 import { TabSwipeControlContext } from "@/shared/ui/TabSwipeArea";
 import { styles } from "@/styles/shared/ui/MainSwipePager.styles";
-import { useTheme } from "@/theme";
+import { springs, useTheme } from "@/theme";
 
 const ROUTES: { key: MainTabKey; path: Href }[] = [
   { key: "index", path: "/" },
@@ -123,6 +124,25 @@ export function MainSwipePager({
     progress.value = activeRef.current;
   }, [progress, width]);
 
+  const navigateIfNeeded = useCallback(
+    (next: number) => {
+      const route = ROUTES[next];
+      if (route && pathnameRef.current !== route.path) {
+        router.navigate(route.path);
+      }
+    },
+    [router]
+  );
+
+  const syncRouteIfActive = useCallback(
+    (next: number) => {
+      if (activeRef.current === next) {
+        navigateIfNeeded(next);
+      }
+    },
+    [navigateIfNeeded]
+  );
+
   const settleTo = useCallback(
     (target: number) => {
       const next = clampIndex(Math.round(target));
@@ -131,20 +151,15 @@ export function MainSwipePager({
         setIndex(next);
         return;
       }
-      progress.value = withTiming(
-        next,
-        {
-          duration: SETTLE_DURATION,
-          easing: Easing.out(Easing.cubic),
-        },
-        (finished) => {
-          if (finished) {
-            runOnJS(setIndex)(next);
-          }
-        }
-      );
+      // Update active index immediately so the FAB & tab bar react crisply
+      // while the pager + capsule glide together on the same spring.
+      activeRef.current = next;
+      onIndexChange(next);
+      progress.value = withSpring(next, springs.tabPill, () => {
+        runOnJS(syncRouteIfActive)(next);
+      });
     },
-    [progress, reduceMotion, setIndex]
+    [onIndexChange, progress, reduceMotion, setIndex, syncRouteIfActive]
   );
 
   const swipe = Gesture.Pan()

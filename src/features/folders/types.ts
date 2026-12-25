@@ -12,6 +12,8 @@ export type Folder = {
   updatedAt: number;
   /** Null while a private folder's count is deliberately hidden. */
   bookmarkCount: number | null;
+  /** Up to 3 recent bookmark preview image paths (populated in one batch query). */
+  previewThumbnails?: string[];
 };
 
 export type CreateFolderInput = {

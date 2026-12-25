@@ -1,5 +1,6 @@
 import { ScrollView, View } from "react-native";
 
+import { PaperFolderIcon } from "@/features/folders/components/PaperFolderIcon";
 import type { Folder } from "@/features/folders/types";
 import { AppDialog } from "@/shared/ui/AppDialog";
 import { AppText } from "@/shared/ui/AppText";
@@ -8,9 +9,10 @@ import { ScalePressable } from "@/shared/ui/ScalePressable";
 import { MaterialCommunityIcons } from "@/shared/ui/icons";
 import { styles } from "@/styles/features/folders/FolderPickerDialog.styles";
 import {
-  folderColors,
+  folderTone,
   pickFolderColorKey,
   useTheme,
+  type FolderColorKey,
 } from "@/theme";
 
 type FolderPickerDialogProps = {
@@ -64,13 +66,13 @@ export function FolderPickerContent({
       <FolderRow
         title="Uncategorized"
         subtitle="No folder"
-        tint={folderColors.butter}
+        colorKey="butter"
         selected={selectedFolderId === null}
         onPress={() => onSelect(null)}
       />
 
       {folders.map((folder) => {
-        const tint = folderColors[folder.colorKey ?? pickFolderColorKey(folder.id)];
+        const colorKey = folder.colorKey ?? pickFolderColorKey(folder.id);
         const isLocked = folder.isPrivate;
 
         return (
@@ -82,7 +84,8 @@ export function FolderPickerContent({
                 ? "Locked private folder"
                 : `${folder.bookmarkCount ?? 0} saved`
             }
-            tint={tint}
+            colorKey={colorKey}
+            iconKey={folder.iconKey}
             selected={selectedFolderId === folder.id}
             disabled={isLocked}
             onPress={() => {
@@ -100,7 +103,8 @@ export function FolderPickerContent({
 type FolderRowProps = {
   title: string;
   subtitle: string;
-  tint: { background: string; foreground: string };
+  colorKey: FolderColorKey;
+  iconKey?: string | null;
   selected: boolean;
   disabled?: boolean;
   onPress: () => void;
@@ -109,12 +113,14 @@ type FolderRowProps = {
 function FolderRow({
   title,
   subtitle,
-  tint,
+  colorKey,
+  iconKey,
   selected,
   disabled = false,
   onPress,
 }: FolderRowProps) {
   const { theme } = useTheme();
+  const tone = folderTone(colorKey, theme.scheme, theme.colors.background);
 
   return (
     <ScalePressable
@@ -123,11 +129,11 @@ function FolderRow({
       accessibilityState={{ checked: selected, disabled }}
       disabled={disabled}
       onPress={onPress}
-      scaleTo={0.99}
+      scaleTo={0.975}
       style={[
         styles.row,
         {
-          borderColor: selected ? theme.colors.primary : theme.colors.outlineVariant,
+          borderColor: selected ? theme.colors.primary : tone.border,
           backgroundColor: selected
             ? theme.colors.primaryContainer
             : theme.colors.surfaceContainerLowest,
@@ -135,12 +141,12 @@ function FolderRow({
         disabled ? styles.disabled : null,
       ]}
     >
-      <View style={[styles.iconTile, { backgroundColor: tint.background }]}>
-        <MaterialCommunityIcons name="folder" size={20} color={tint.foreground} />
-      </View>
+      <PaperFolderIcon colorKey={colorKey} iconKey={iconKey} size={36} />
 
       <View style={styles.copy}>
-        <AppText variant="titleSmall">{title}</AppText>
+        <AppText variant="titleSmall" style={{ fontWeight: "600" }}>
+          {title}
+        </AppText>
         <AppText variant="bodySmall" color={theme.colors.onSurfaceVariant}>
           {subtitle}
         </AppText>

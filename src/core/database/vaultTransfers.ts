@@ -942,6 +942,12 @@ export async function resetLegacyPrivateDataInPublicDatabase(): Promise<void> {
             WHERE t.entity_type = 'bookmark'
               AND t.entity_id = b.id
               AND t.target = 'private'
+          )
+          OR EXISTS (
+            SELECT 1 FROM vault_transfers ft
+            WHERE ft.entity_type = 'folder'
+              AND ft.entity_id = b.folder_id
+              AND ft.target = 'private'
           )`
     );
 
@@ -952,13 +958,33 @@ export async function resetLegacyPrivateDataInPublicDatabase(): Promise<void> {
 
     await main.execAsync("PRAGMA secure_delete = ON;");
     await main.withTransactionAsync(async () => {
+      // Explicit dependency order so private dependent rows are always wiped
+      // cleanly even if foreign_keys is disabled in a recovery context.
       for (const bookmark of privateBookmarks) {
         await main.runAsync(
           "DELETE FROM app_settings WHERE key IN (?, ?)",
           keyFor(bookmark.id, "reader_progress"),
           keyFor(bookmark.id, "reader_annotations")
         );
+        await main.runAsync(
+          "DELETE FROM article_contents WHERE bookmark_id = ?",
+          bookmark.id
+        );
       }
+      await main.runAsync(
+        `DELETE FROM article_contents WHERE bookmark_id IN (
+           SELECT id FROM bookmarks
+           WHERE folder_id IN (SELECT id FROM folders WHERE is_private = 1)
+              OR id IN (
+                SELECT entity_id FROM vault_transfers
+                WHERE entity_type = 'bookmark' AND target = 'private'
+              )
+              OR folder_id IN (
+                SELECT entity_id FROM vault_transfers
+                WHERE entity_type = 'folder' AND target = 'private'
+              )
+         )`
+      );
       await main.runAsync(
         "DELETE FROM bookmarks WHERE folder_id IN (SELECT id FROM folders WHERE is_private = 1)"
       );
@@ -966,6 +992,12 @@ export async function resetLegacyPrivateDataInPublicDatabase(): Promise<void> {
         `DELETE FROM bookmarks WHERE id IN (
            SELECT entity_id FROM vault_transfers
            WHERE entity_type = 'bookmark' AND target = 'private'
+         )`
+      );
+      await main.runAsync(
+        `DELETE FROM bookmarks WHERE folder_id IN (
+           SELECT entity_id FROM vault_transfers
+           WHERE entity_type = 'folder' AND target = 'private'
          )`
       );
       await main.runAsync("DELETE FROM folders WHERE is_private = 1");
@@ -994,10 +1026,20 @@ export async function resetLegacyPrivateDataInPublicDatabase(): Promise<void> {
       main,
       previewPaths.filter((path) => !undeletedPreviewPaths.includes(path))
     );
-    await Image.clearDiskCache().catch(() => undefined);
-    await Image.clearMemoryCache().catch(() => undefined);
-    await main.execAsync("PRAGMA wal_checkpoint(TRUNCATE);");
-    await main.execAsync("VACUUM;");
+    await Image.clearDiskCache().catch((error: unknown) => {
+      console.warn("[vault-reset] clearDiskCache", error);
+    });
+    await Image.clearMemoryCache().catch((error: unknown) => {
+      console.warn("[vault-reset] clearMemoryCache", error);
+    });
+    await main.execAsync("PRAGMA wal_checkpoint(TRUNCATE);").catch(
+      (error: unknown) => {
+        console.warn("[vault-reset] wal_checkpoint", error);
+      }
+    );
+    await main.execAsync("VACUUM;").catch((error: unknown) => {
+      console.warn("[vault-reset] vacuum", error);
+    });
   });
 }
 

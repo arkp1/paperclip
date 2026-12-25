@@ -7,6 +7,7 @@ const VAULT_DATABASE = "paperclip-private.db";
 const VAULT_KEY_NAME = "paperclip.private.vault.key.v1";
 
 let vaultPromise: Promise<SQLite.SQLiteDatabase> | null = null;
+let closingPromise: Promise<void> | null = null;
 let keyPromise: Promise<{ key: string; created: boolean }> | null = null;
 let sessionAuthorized = false;
 let sessionVisible = false;
@@ -254,16 +255,30 @@ export function hasPrivateVaultDatabase(): boolean {
 
 export async function closePrivateVault(): Promise<void> {
   revokePrivateVaultSession();
-  if (!vaultPromise) {
+  const captured = vaultPromise;
+  if (closingPromise) {
+    await closingPromise;
+  }
+  if (!captured || vaultPromise !== captured) {
     return;
   }
-  const pending = vaultPromise;
   vaultPromise = null;
+  const currentClose = (async () => {
+    try {
+      const database = await captured;
+      await database.closeAsync();
+    } catch (error) {
+      // The connection may already be closed after a failed open.
+      console.warn("[vault-reset] closePrivateVault", error);
+    }
+  })();
+  closingPromise = currentClose;
   try {
-    const database = await pending;
-    await database.closeAsync();
-  } catch {
-    // The connection may already be closed after a failed open.
+    await currentClose;
+  } finally {
+    if (closingPromise === currentClose) {
+      closingPromise = null;
+    }
   }
 }
 
@@ -272,10 +287,36 @@ export async function closePrivateVault(): Promise<void> {
  * encrypted database permanently removes the private library.
  */
 export async function resetPrivateVault(): Promise<void> {
+  // If the vault connection is currently open, clear dependent private rows in
+  // safe dependency order before closing and removing the encrypted DB files.
+  const activeVaultPromise = vaultPromise;
+  if (activeVaultPromise) {
+    try {
+      const database = await activeVaultPromise;
+      await database.execAsync("PRAGMA secure_delete = ON;");
+      await database.withTransactionAsync(async () => {
+        await database.runAsync("DELETE FROM article_contents");
+        await database.runAsync(
+          "DELETE FROM app_settings WHERE key LIKE 'reader_annotations:%' OR key LIKE 'reader_progress:%'"
+        );
+        await database.runAsync("DELETE FROM bookmarks");
+        await database.runAsync("DELETE FROM folders");
+        await database.runAsync("DELETE FROM app_settings");
+      });
+    } catch (error) {
+      console.warn("[vault-reset] clear open vault tables", error);
+    }
+  }
+
   await closePrivateVault();
   deleteVaultFiles();
   keyPromise = null;
-  await SecureStore.deleteItemAsync(VAULT_KEY_NAME).catch(() => undefined);
+  try {
+    await SecureStore.deleteItemAsync(VAULT_KEY_NAME);
+  } catch (error) {
+    console.warn("[vault-reset] delete SecureStore key", error);
+    throw error;
+  }
 }
 
 export async function getVaultSetting(key: string): Promise<string | null> {

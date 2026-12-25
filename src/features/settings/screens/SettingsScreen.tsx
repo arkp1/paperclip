@@ -6,9 +6,10 @@ import { useEffect, useState } from "react";
 import { ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { appAlert as Alert } from "@/shared/ui/appAlert";
-
+import { AppDialog } from "@/shared/ui/AppDialog";
 import { AppText } from "@/shared/ui/AppText";
+import { Button } from "@/shared/ui/Button";
+import { styles as dialogStyles } from "@/styles/shared/ui/AppDialog.styles";
 import {
   ColorSwatchGrid,
   type ColorSwatchOption,
@@ -28,6 +29,7 @@ import {
   type AccentKey,
 } from "@/theme";
 import type { ThemeMode } from "@/theme/ThemeProvider";
+import { withPrivacyWriteLock } from "@/core/database/privacyWriteLock";
 import { resetPrivateVault } from "@/core/database/privateVault";
 import { resetLegacyPrivateDataInPublicDatabase } from "@/core/database/vaultTransfers";
 import { lockPrivateSpace } from "@/core/security/privateSpaceSession";
@@ -77,6 +79,76 @@ export function SettingsScreen() {
   const contentBottomPadding = Math.max(bottomInset + 24, insets.bottom + 120);
   const version = Constants.expoConfig?.version ?? "1.0.0";
   const [openLinks, setOpenLinks] = useState<"reader" | "browser">("reader");
+  const [resetDialogPhase, setResetDialogPhase] = useState<
+    "closed" | "confirm" | "done" | "error"
+  >("closed");
+  const [displayedResetPhase, setDisplayedResetPhase] = useState<
+    "confirm" | "done" | "error"
+  >("confirm");
+  const [resetting, setResetting] = useState(false);
+  const [resetErrorMessage, setResetErrorMessage] = useState<string | null>(
+    null
+  );
+
+  useEffect(() => {
+    if (resetDialogPhase !== "closed") {
+      setDisplayedResetPhase(resetDialogPhase);
+    }
+  }, [resetDialogPhase]);
+
+  const handleCloseResetDialog = () => {
+    if (resetting) {
+      return;
+    }
+    setResetDialogPhase("closed");
+  };
+
+  const handleResetDialogDismiss = () => {
+    setResetErrorMessage(null);
+    setDisplayedResetPhase("confirm");
+  };
+
+  const handleConfirmVaultReset = async () => {
+    if (resetting) {
+      return;
+    }
+    setResetting(true);
+    setResetErrorMessage(null);
+    let resetError: unknown = null;
+
+    try {
+      await withPrivacyWriteLock(async () => {
+        await resetPrivateVault();
+      });
+    } catch (error: unknown) {
+      resetError = error;
+      console.warn("[vault-reset] vault", error);
+    } finally {
+      lockPrivateSpace();
+    }
+
+    try {
+      await resetLegacyPrivateDataInPublicDatabase();
+    } catch (error: unknown) {
+      if (!resetError) {
+        resetError = error;
+      }
+      console.warn("[vault-reset] legacy", error);
+    }
+
+    setResetting(false);
+    if (resetError) {
+      setResetErrorMessage(
+        __DEV__ && resetError instanceof Error
+          ? `Some private data may remain. Retry the reset. ${resetError.message}`
+          : "Some private data may remain. Retry the reset."
+      );
+      setResetDialogPhase("error");
+      return;
+    }
+
+    setResetDialogPhase("done");
+  };
 
   useEffect(() => {
     void getSetting("reader_open_links")
@@ -93,11 +165,13 @@ export function SettingsScreen() {
   const dividerColor = isAmoled
     ? "rgba(255, 255, 255, 0.11)"
     : theme.colors.outlineVariant;
-  const destructiveTextColor = isDark ? "#F87171" : "#DC2626";
+  const destructiveTextColor = isDark ? "#EC9C93" : "#B8423A";
   const destructiveBgColor = isDark
-    ? "rgba(220, 38, 38, 0.14)"
-    : "rgba(220, 38, 38, 0.10)";
-  const destructiveBorderColor = "rgba(220, 38, 38, 0.35)";
+    ? "rgba(184, 66, 58, 0.16)"
+    : "rgba(184, 66, 58, 0.09)";
+  const destructiveBorderColor = isDark
+    ? "rgba(236, 156, 147, 0.28)"
+    : "rgba(184, 66, 58, 0.28)";
 
   return (
     <Screen>
@@ -278,36 +352,8 @@ export function SettingsScreen() {
             accessibilityLabel="Reset private vault"
             scaleTo={0.985}
             onPress={() => {
-              Alert.alert(
-                "Reset private vault?",
-                "This permanently deletes every private folder, saved link, article, annotation, and preview. Public data is not affected.",
-                [
-                  {
-                    text: "Reset vault",
-                    style: "destructive",
-                    onPress: () => {
-                      lockPrivateSpace();
-                      void resetLegacyPrivateDataInPublicDatabase()
-                        .then(() => resetPrivateVault())
-                        .then(() =>
-                          Alert.alert(
-                            "Private vault reset",
-                            "The encrypted private vault and legacy private data were removed."
-                          )
-                        )
-                        .catch((error: unknown) =>
-                          Alert.alert(
-                            "Reset incomplete",
-                            __DEV__ && error instanceof Error
-                              ? `Some private data may remain. Retry the reset. ${error.message}`
-                              : "Some private data may remain. Retry the reset."
-                          )
-                        );
-                    },
-                  },
-                  { text: "Cancel", style: "cancel" },
-                ]
-              );
+              setResetErrorMessage(null);
+              setResetDialogPhase("confirm");
             }}
             style={[
               styles.destructiveButton,
@@ -369,6 +415,64 @@ export function SettingsScreen() {
           </View>
         </View>
       </ScrollView>
+
+      <AppDialog
+        visible={resetDialogPhase !== "closed"}
+        onDismiss={handleResetDialogDismiss}
+        onRequestClose={handleCloseResetDialog}
+        icon={
+          displayedResetPhase === "done"
+            ? "shield-check-outline"
+            : "shield-alert-outline"
+        }
+        tone={displayedResetPhase === "done" ? "accent" : "destructive"}
+        title={
+          displayedResetPhase === "done"
+            ? "Private vault reset"
+            : displayedResetPhase === "error"
+              ? "Reset incomplete"
+              : "Reset private vault?"
+        }
+        description={
+          displayedResetPhase === "done"
+            ? "The encrypted private vault and legacy private data were removed."
+            : displayedResetPhase === "error"
+              ? (resetErrorMessage ??
+                "Some private data may remain. Retry the reset.")
+              : "This permanently deletes every private folder, saved link, article, annotation, and preview. Public data is not affected."
+        }
+        actions={
+          displayedResetPhase === "confirm" || displayedResetPhase === "error" ? (
+            <View style={dialogStyles.actionsRow}>
+              <View style={dialogStyles.actionCell}>
+                <Button
+                  label="Cancel"
+                  variant="subtle"
+                  disabled={resetting}
+                  onPress={handleCloseResetDialog}
+                />
+              </View>
+              <View style={dialogStyles.actionCell}>
+                <Button
+                  label={displayedResetPhase === "error" ? "Retry" : "Reset vault"}
+                  variant="destructive"
+                  loading={resetting}
+                  disabled={resetting}
+                  onPress={() => {
+                    void handleConfirmVaultReset();
+                  }}
+                />
+              </View>
+            </View>
+          ) : (
+            <Button
+              label="Done"
+              variant="filled"
+              onPress={handleCloseResetDialog}
+            />
+          )
+        }
+      />
     </Screen>
   );
 }

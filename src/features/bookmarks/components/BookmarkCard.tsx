@@ -101,7 +101,7 @@ function BookmarkCardComponent({
       onPress={handlePress}
       onLongPress={handleLongPress}
       delayLongPress={350}
-      scaleTo={0.985}
+      scaleTo={0.975}
       style={[
         isList
           ? styles.listCard
@@ -188,7 +188,7 @@ function BookmarkCardComponent({
           accessibilityLabel={`More actions for ${displayTitle}`}
           onPress={openActions}
           hitSlop={isList ? 10 : 8}
-          scaleTo={0.9}
+          scaleTo={0.93}
           style={[
             isList ? styles.listMoreButton : styles.moreButton,
             {

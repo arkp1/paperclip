@@ -228,11 +228,11 @@ export function ReaderPlayer({ title, paragraphs, bottomOffset = 12, onClose }: 
       miniLift.setValue(Math.max(0, bottomOffset - 12));
       return;
     }
-    Animated.spring(miniVisibility, {
+    Animated.timing(miniVisibility, {
       toValue: 1,
+      duration: 150,
+      easing: Easing.out(Easing.cubic),
       useNativeDriver: true,
-      speed: 24,
-      bounciness: 2,
     }).start();
   }, [miniVisibility, reduceMotion]);
 
@@ -262,7 +262,8 @@ export function ReaderPlayer({ title, paragraphs, bottomOffset = 12, onClose }: 
     }
     Animated.timing(miniVisibility, {
       toValue: 0,
-      duration: 180,
+      duration: 125,
+      easing: Easing.out(Easing.cubic),
       useNativeDriver: true,
     }).start(({ finished }) => {
       if (finished) {
@@ -279,11 +280,11 @@ export function ReaderPlayer({ title, paragraphs, bottomOffset = 12, onClose }: 
     if (expanded) {
       setRendered(true);
       expansion.setValue(0);
-      Animated.spring(expansion, {
+      Animated.timing(expansion, {
         toValue: 1,
+        duration: 160,
+        easing: Easing.out(Easing.cubic),
         useNativeDriver: true,
-        speed: 22,
-        bounciness: 2,
       }).start();
       return;
     }
@@ -294,7 +295,8 @@ export function ReaderPlayer({ title, paragraphs, bottomOffset = 12, onClose }: 
 
     Animated.timing(expansion, {
       toValue: 0,
-      duration: 180,
+      duration: 125,
+      easing: Easing.out(Easing.cubic),
       useNativeDriver: true,
     }).start(({ finished }) => {
       if (finished) {

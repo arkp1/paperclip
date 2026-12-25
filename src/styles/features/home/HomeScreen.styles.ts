@@ -18,7 +18,22 @@ export const styles = StyleSheet.create({
   wordmarkRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: spacing[2],
+    gap: 6,
+  },
+  wordmarkLogoWrap: {
+    width: 20,
+    height: 20,
+    overflow: "hidden",
+    alignItems: "center",
+    justifyContent: "center",
+    transform: [{ translateY: 1 }],
+  },
+  wordmarkLogo: {
+    width: 40,
+    height: 40,
+  },
+  sectionTitle: {
+    fontWeight: "600",
   },
   sectionHeader: {
     flexDirection: "row",
@@ -50,6 +65,27 @@ export const styles = StyleSheet.create({
   gridItem: {
     width: "48%",
   },
+  recentFoldersStrip: {
+    paddingHorizontal: spacing[3],
+    gap: 12,
+    paddingBottom: 2,
+  },
+  recentFolderCard: {
+    width: 156,
+    minHeight: 112,
+    borderRadius: 18,
+    borderWidth: 1,
+    paddingHorizontal: spacing[3],
+    paddingVertical: spacing[3],
+    justifyContent: "space-between",
+    gap: spacing[3],
+  },
+  recentFolderCopy: {
+    gap: 1,
+  },
+  recentFolderTitle: {
+    fontWeight: "600",
+  },
   list: {
     gap: spacing[3],
   },
@@ -64,7 +100,6 @@ export const styles = StyleSheet.create({
   },
   overviewSection: {
     gap: spacing[3],
-    marginTop: -spacing[2],
   },
   overviewCard: {
     width: "100%",

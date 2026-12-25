@@ -3,8 +3,14 @@ import type { ThemeScheme } from "./themes";
 
 export type FolderTone = {
   card: string;
+  border: string;
+  shadow: string;
   iconContainer: string;
   icon: string;
+  backFlap: string;
+  frontPocket: string;
+  paper: string;
+  emblem: string;
 };
 
 type Rgb = { r: number; g: number; b: number };
@@ -76,14 +82,21 @@ function hslToHex({ h, s, l }: Hsl): string {
   )}`;
 }
 
+function hexToRgba(hex: string, alpha: number): string {
+  const { r, g, b } = parseHex(hex);
+  return `rgba(${Math.round(r * 255)}, ${Math.round(g * 255)}, ${Math.round(
+    b * 255
+  )}, ${alpha})`;
+}
+
 function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
 }
 
 /**
  * Generates a coordinated folder tone from the folder's persisted accent.
- * The card is the quietest layer, the icon tile is more saturated, and the
- * folder glyph carries the strongest contrast.
+ * Derives card, border, shadow, and multi-layer peeking-paper icon colors
+ * across Light, Dark, and AMOLED modes.
  */
 export function folderTone(
   key: FolderColorKey,
@@ -91,18 +104,36 @@ export function folderTone(
   appBackground: string
 ): FolderTone {
   const seed = rgbToHsl(parseHex(folderColors[key].foreground));
-  const isAmoled = parseHex(appBackground).r < 0.04 &&
+  const isAmoled =
+    parseHex(appBackground).r < 0.04 &&
     parseHex(appBackground).g < 0.04 &&
     parseHex(appBackground).b < 0.04;
 
   if (scheme === "dark") {
-    const cardLightness = isAmoled ? 0.09 : 0.14;
+    const cardLightness = isAmoled ? 0.08 : 0.145;
+    const borderSource = hslToHex({
+      h: seed.h,
+      s: clamp(seed.s * 0.72, 0.24, 0.56),
+      l: 0.62,
+    });
+    const backFlap = hslToHex({
+      h: seed.h,
+      s: clamp(seed.s * 0.72, 0.24, 0.54),
+      l: isAmoled ? 0.34 : 0.38,
+    });
+    const frontPocket = hslToHex({
+      h: seed.h,
+      s: clamp(seed.s * 0.78, 0.28, 0.6),
+      l: isAmoled ? 0.52 : 0.56,
+    });
     return {
       card: hslToHex({
         h: seed.h,
-        s: clamp(seed.s * 0.58, 0.14, 0.42),
+        s: clamp(seed.s * 0.56, 0.14, 0.4),
         l: cardLightness,
       }),
+      border: hexToRgba(borderSource, isAmoled ? 0.24 : 0.2),
+      shadow: "rgba(0, 0, 0, 0.35)",
       iconContainer: hslToHex({
         h: seed.h,
         s: clamp(seed.s * 0.82, 0.24, 0.58),
@@ -113,15 +144,40 @@ export function folderTone(
         s: clamp(seed.s * 0.78, 0.22, 0.62),
         l: 0.8,
       }),
+      backFlap,
+      frontPocket,
+      paper: "rgba(245, 242, 234, 0.88)",
+      emblem: hslToHex({
+        h: seed.h,
+        s: clamp(seed.s * 0.65, 0.18, 0.45),
+        l: 0.17,
+      }),
     };
   }
 
+  const borderSource = hslToHex({
+    h: seed.h,
+    s: clamp(seed.s * 0.88, 0.28, 0.65),
+    l: 0.46,
+  });
+  const backFlap = hslToHex({
+    h: seed.h,
+    s: clamp(seed.s * 0.86, 0.28, 0.62),
+    l: 0.56,
+  });
+  const frontPocket = hslToHex({
+    h: seed.h,
+    s: clamp(seed.s * 0.9, 0.32, 0.66),
+    l: 0.7,
+  });
   return {
     card: hslToHex({
       h: seed.h,
-      s: clamp(seed.s * 0.58, 0.2, 0.48),
-      l: 0.94,
+      s: clamp(seed.s * 0.56, 0.2, 0.46),
+      l: 0.95,
     }),
+    border: hexToRgba(borderSource, 0.17),
+    shadow: borderSource,
     iconContainer: hslToHex({
       h: seed.h,
       s: clamp(seed.s * 0.88, 0.3, 0.62),
@@ -131,6 +187,14 @@ export function folderTone(
       h: seed.h,
       s: clamp(seed.s, 0.3, 0.72),
       l: 0.29,
+    }),
+    backFlap,
+    frontPocket,
+    paper: "#F5F2EA",
+    emblem: hslToHex({
+      h: seed.h,
+      s: clamp(seed.s * 0.92, 0.32, 0.68),
+      l: 0.28,
     }),
   };
 }

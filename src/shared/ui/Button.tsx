@@ -1,3 +1,4 @@
+import { StyleSheet, View } from "react-native";
 import {
   Button as FilledButton,
   FilledTonalButton,
@@ -13,7 +14,13 @@ import { styles } from "@/styles/shared/ui/Button.styles";
 import { useTheme } from "@/theme";
 import type { ColorScheme } from "@/theme/colors";
 
-export type ButtonVariant = "filled" | "tonal" | "outlined" | "text" | "destructive";
+export type ButtonVariant =
+  | "filled"
+  | "tonal"
+  | "subtle"
+  | "outlined"
+  | "text"
+  | "destructive";
 
 type ButtonProps = {
   label: string;
@@ -26,6 +33,7 @@ type ButtonProps = {
 const buttonByVariant = {
   filled: FilledButton,
   tonal: FilledTonalButton,
+  subtle: FilledTonalButton,
   outlined: OutlinedButton,
   text: TextButton,
   destructive: FilledButton,
@@ -33,7 +41,9 @@ const buttonByVariant = {
 
 function getButtonColors(
   variant: ButtonVariant,
-  colors: ColorScheme
+  colors: ColorScheme,
+  isDark: boolean,
+  amoled: boolean
 ) {
   switch (variant) {
     case "filled":
@@ -50,6 +60,19 @@ function getButtonColors(
         disabledContainerColor: colors.primaryContainer,
         disabledContentColor: colors.onPrimaryContainer,
       };
+    case "subtle": {
+      const containerColor = isDark
+        ? amoled
+          ? "#2A2A2E"
+          : "#474157"
+        : colors.surfaceContainer;
+      return {
+        containerColor,
+        contentColor: colors.onSurface,
+        disabledContainerColor: containerColor,
+        disabledContentColor: colors.onSurfaceVariant,
+      };
+    }
     case "outlined":
       return {
         containerColor: "transparent",
@@ -64,13 +87,16 @@ function getButtonColors(
         disabledContainerColor: "transparent",
         disabledContentColor: colors.onSurfaceVariant,
       };
-    case "destructive":
+    case "destructive": {
+      // Warm terracotta-crimson with crisp WCAG AA white text across all modes.
+      const containerColor = isDark ? "#B8423A" : colors.error;
       return {
-        containerColor: colors.error,
-        contentColor: colors.onError,
-        disabledContainerColor: colors.error,
-        disabledContentColor: colors.onError,
+        containerColor,
+        contentColor: "#FFFFFF",
+        disabledContainerColor: containerColor,
+        disabledContentColor: "#FFFFFF",
       };
+    }
   }
 }
 
@@ -85,26 +111,81 @@ export function Button({
   disabled = false,
   loading = false,
 }: ButtonProps) {
-  const { theme } = useTheme();
+  const { theme, isDark, amoled } = useTheme();
   const Component = buttonByVariant[variant];
   const isInactive = disabled || loading;
-  const colors = getButtonColors(variant, theme.colors);
+  const colors = getButtonColors(variant, theme.colors, isDark, amoled);
+
+  const isFilledGlow = variant === "filled" || variant === "destructive";
+  const isTonalBordered = variant === "subtle" || variant === "tonal";
+  const glowColor =
+    variant === "destructive"
+      ? isDark
+        ? "#B8423A"
+        : theme.colors.error
+      : theme.colors.primary;
+  const subtleBorderColor = isDark
+    ? "rgba(255, 255, 255, 0.1)"
+    : "rgba(0, 0, 0, 0.08)";
 
   return (
-    <MaterialHost style={styles.host}>
-      <Component
-        onClick={isInactive ? undefined : onPress}
-        enabled={!isInactive}
-        colors={colors}
-        shape={Shape.Pill({})}
-        modifiers={isInactive ? [fillMaxSize(), alpha(0.42)] : [fillMaxSize()]}
-      >
-        <Text style={{ fontFamily: "GoogleSansFlex-Regular" }}>
-          {loading ? `${label}…` : label}
-        </Text>
-      </Component>
-    </MaterialHost>
+    <View
+      style={[
+        styles.host,
+        localStyles.wrapper,
+        isFilledGlow && !isDark && !isInactive
+          ? {
+              shadowColor: glowColor,
+              shadowOpacity: 0.28,
+              shadowRadius: 10,
+              shadowOffset: { width: 0, height: 4 },
+              elevation: 3,
+            }
+          : null,
+        isTonalBordered
+          ? {
+              borderWidth: 1,
+              borderColor: subtleBorderColor,
+            }
+          : null,
+      ]}
+    >
+      <MaterialHost style={localStyles.hostFill}>
+        <Component
+          onClick={isInactive ? undefined : onPress}
+          enabled={!isInactive}
+          colors={colors}
+          shape={Shape.Pill({})}
+          modifiers={isInactive ? [fillMaxSize(), alpha(0.42)] : [fillMaxSize()]}
+        >
+          <Text
+            style={{
+              fontFamily: "GoogleSansFlex-Regular",
+              fontWeight: "600",
+              letterSpacing: -0.2,
+            }}
+          >
+            {loading ? `${label}…` : label}
+          </Text>
+        </Component>
+      </MaterialHost>
+    </View>
   );
 }
+
+const localStyles = StyleSheet.create({
+  wrapper: {
+    borderRadius: 999,
+    overflow: "visible",
+    position: "relative",
+  },
+  hostFill: {
+    flex: 1,
+    width: "100%",
+    height: "100%",
+    borderRadius: 999,
+    overflow: "hidden",
+  },
+});
 
 
