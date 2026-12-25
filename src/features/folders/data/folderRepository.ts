@@ -365,12 +365,16 @@ export async function deleteFolder(
 
     if (strategy === "deleteBookmarks") {
       for (const path of previewPaths) {
-        const refRow = await database.getFirstAsync<{ count: number }>(
-          "SELECT COUNT(*) AS count FROM bookmarks WHERE preview_image_path = ?",
-          path
-        );
-        if ((refRow?.count ?? 0) === 0) {
-          deletePreviewImage(path);
+        try {
+          const refRow = await database.getFirstAsync<{ count: number }>(
+            "SELECT COUNT(*) AS count FROM bookmarks WHERE preview_image_path = ?",
+            path
+          );
+          if ((refRow?.count ?? 0) === 0) {
+            deletePreviewImage(path);
+          }
+        } catch (error) {
+          console.warn("Could not verify preview image references after folder delete.", error);
         }
       }
       await cleanupUnreferencedArticleImages(database);

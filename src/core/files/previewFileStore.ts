@@ -1,5 +1,10 @@
 import { Directory, File, Paths } from "expo-file-system";
 
+import {
+  getPrivateVault,
+  hasPrivateVaultDatabase,
+  isPrivateVaultOpen,
+} from "@/core/database/privateVault";
 import { isSafeRemoteHttpUrl } from "@/shared/utils/safeRemoteUrl";
 import { fetchSafeRemote } from "@/shared/utils/safeFetch";
 import { readBoundedArrayBuffer } from "@/shared/utils/boundedResponse";
@@ -292,6 +297,27 @@ export function deletePreviewImage(relativePath: string | null): void {
 const ARTICLE_IMAGE_FILENAME_PATTERN = /^article-[a-z0-9]+\.[a-z0-9]+$/i;
 const ARTICLE_IMAGE_REF_PATTERN = /article-[a-z0-9]+\.[a-z0-9]+/gi;
 
+let activeArticleImagePublications = 0;
+
+/**
+ * Protects downloaded article image files from garbage collection until their
+ * `localSrc` references have been committed to SQLite or abandoned.
+ */
+export function beginArticleImagePublication(): () => void {
+  activeArticleImagePublications += 1;
+  let released = false;
+  return () => {
+    if (released) {
+      return;
+    }
+    released = true;
+    activeArticleImagePublications = Math.max(
+      0,
+      activeArticleImagePublications - 1
+    );
+  };
+}
+
 type ArticleImageRefReader = {
   getAllAsync<T>(sql: string): Promise<T[]>;
 };
@@ -350,7 +376,7 @@ export function collectArticleImageReferences(
 export function pruneUnreferencedArticleImages(
   referencedPaths: Iterable<string>
 ): number {
-  if (articleImagePromises.size > 0) {
+  if (articleImagePromises.size > 0 || activeArticleImagePublications > 0) {
     return 0;
   }
 
@@ -399,11 +425,18 @@ export function pruneUnreferencedArticleImages(
 export async function cleanupUnreferencedArticleImages(
   database: ArticleImageRefReader
 ): Promise<number> {
-  if (articleImagePromises.size > 0) {
+  if (articleImagePromises.size > 0 || activeArticleImagePublications > 0) {
     return 0;
   }
 
   try {
+    const vaultOpen = isPrivateVaultOpen();
+    if (!vaultOpen && hasPrivateVaultDatabase()) {
+      // Legacy vault rows may still reference public `article-*.<ext>` files.
+      // Skip pruning while the vault exists but cannot be read.
+      return 0;
+    }
+
     const [articleRows, previewRows] = await Promise.all([
       database.getAllAsync<{ blocks: string | null }>(
         "SELECT blocks FROM article_contents WHERE blocks IS NOT NULL"
@@ -422,6 +455,18 @@ export async function cleanupUnreferencedArticleImages(
     for (const row of previewRows) {
       if (row.previewImagePath) {
         collectArticleImageRefsFromString(row.previewImagePath, referenced);
+      }
+    }
+
+    if (vaultOpen) {
+      const vault = await getPrivateVault();
+      const vaultArticleRows = await vault.getAllAsync<{ blocks: string | null }>(
+        "SELECT blocks FROM article_contents WHERE blocks IS NOT NULL"
+      );
+      for (const row of vaultArticleRows) {
+        if (row.blocks) {
+          collectArticleImageReferences(row.blocks, referenced);
+        }
       }
     }
 

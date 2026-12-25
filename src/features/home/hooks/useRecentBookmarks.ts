@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useFocusEffect } from "expo-router";
 
 import { listPublicBookmarks } from "@/features/bookmarks/data/bookmarkRepository";
 import type { BookmarkView } from "@/features/bookmarks/types";
 import { RECENT_BOOKMARKS_LIMIT } from "@/features/home/constants";
+import { usePagerTabActive } from "@/features/navigation/pagerFocusContext";
 import { subscribeReadingProgress } from "@/features/reader/services/readingProgressEvents";
 import { subscribeBookmarkChanges } from "@/features/bookmarks/services/bookmarkEvents";
 
@@ -40,6 +41,15 @@ export function useRecentBookmarks() {
       void load();
     }, [load])
   );
+
+  const tabActive = usePagerTabActive();
+  const wasTabActiveRef = useRef(tabActive);
+  useEffect(() => {
+    if (tabActive && !wasTabActiveRef.current) {
+      void load();
+    }
+    wasTabActiveRef.current = tabActive;
+  }, [load, tabActive]);
 
   useEffect(
     () =>

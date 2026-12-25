@@ -65,6 +65,7 @@ export function FoldersScreen() {
   const [renameFolder, setRenameFolder] = useState<Folder | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Folder | null>(null);
   const createRefreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingPrivateCountRefresh = useRef(false);
   const renameRefreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(
@@ -100,13 +101,17 @@ export function FoldersScreen() {
         await createFolder({ name, colorKey });
       }
       // Refresh the list and confirm only after the sheet and IME close.
+      pendingPrivateCountRefresh.current =
+        pendingPrivateCountRefresh.current || isPrivate;
       if (createRefreshTimer.current) {
         clearTimeout(createRefreshTimer.current);
       }
       createRefreshTimer.current = setTimeout(() => {
         createRefreshTimer.current = null;
+        const shouldReloadCounts = pendingPrivateCountRefresh.current;
+        pendingPrivateCountRefresh.current = false;
         void reload();
-        if (isPrivate) {
+        if (shouldReloadCounts) {
           void reloadCounts();
         }
         haptics.success();

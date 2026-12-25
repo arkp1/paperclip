@@ -13,6 +13,7 @@ import Animated, {
 
 import { FoldersScreen } from "@/features/folders/screens/FoldersScreen";
 import { HomeScreen } from "@/features/home/screens/HomeScreen";
+import { PagerTabActiveContext } from "@/features/navigation/pagerFocusContext";
 import { SettingsScreen } from "@/features/settings/screens/SettingsScreen";
 import { useReducedMotion } from "@/shared/hooks/useReducedMotion";
 import { MainTabBar, type MainTabKey } from "@/shared/ui/MainTabBar";
@@ -76,6 +77,8 @@ export function MainSwipePager({
   const [carouselActive, setCarouselActive] = useState(false);
   const progress = useSharedValue(activeIndex);
   const startProgress = useSharedValue(activeIndex);
+  const panActivated = useSharedValue(false);
+  const panEnded = useSharedValue(false);
   const activeRef = useRef(activeIndex);
   const pathnameRef = useRef(pathname);
 
@@ -123,20 +126,23 @@ export function MainSwipePager({
   const settleTo = useCallback(
     (target: number) => {
       const next = clampIndex(Math.round(target));
-      progress.value = reduceMotion
-        ? next
-        : withTiming(
-            next,
-            {
-              duration: SETTLE_DURATION,
-              easing: Easing.out(Easing.cubic),
-            },
-            (finished) => {
-              if (finished) {
-                runOnJS(setIndex)(next);
-              }
-            }
-          );
+      if (reduceMotion) {
+        progress.value = next;
+        setIndex(next);
+        return;
+      }
+      progress.value = withTiming(
+        next,
+        {
+          duration: SETTLE_DURATION,
+          easing: Easing.out(Easing.cubic),
+        },
+        (finished) => {
+          if (finished) {
+            runOnJS(setIndex)(next);
+          }
+        }
+      );
     },
     [progress, reduceMotion, setIndex]
   );
@@ -145,7 +151,9 @@ export function MainSwipePager({
     .enabled(!carouselActive)
     .activeOffsetX([-HORIZONTAL_ACTIVATION, HORIZONTAL_ACTIVATION])
     .failOffsetY([-HORIZONTAL_ACTIVATION, HORIZONTAL_ACTIVATION])
-    .onBegin(() => {
+    .onStart(() => {
+      panActivated.value = true;
+      panEnded.value = false;
       cancelAnimation(progress);
       // Re-base on the nearest page so an interrupted settle cannot leave a
       // fractional page locked under the finger.
@@ -169,6 +177,7 @@ export function MainSwipePager({
       );
     })
     .onEnd((event) => {
+      panEnded.value = true;
       const delta = progress.value - startProgress.value;
       const from = Math.round(startProgress.value);
       let target = Math.round(progress.value);
@@ -185,18 +194,38 @@ export function MainSwipePager({
       }
 
       target = Math.max(from - 1, Math.min(from + 1, target));
+      const clamped = clampIndex(target);
       progress.value = withTiming(
-        clampIndex(target),
+        clamped,
         {
           duration: reduceMotion ? 0 : SETTLE_DURATION,
           easing: Easing.out(Easing.cubic),
         },
         (finished) => {
           if (finished) {
-            runOnJS(setIndex)(clampIndex(target));
+            runOnJS(setIndex)(clamped);
           }
         }
       );
+    })
+    .onFinalize(() => {
+      if (panActivated.value && !panEnded.value) {
+        const clamped = clampIndex(Math.round(progress.value));
+        progress.value = withTiming(
+          clamped,
+          {
+            duration: reduceMotion ? 0 : SETTLE_DURATION,
+            easing: Easing.out(Easing.cubic),
+          },
+          (finished) => {
+            if (finished) {
+              runOnJS(setIndex)(clamped);
+            }
+          }
+        );
+      }
+      panActivated.value = false;
+      panEnded.value = false;
     });
 
   const rowStyle = useAnimatedStyle(() => ({
@@ -218,19 +247,25 @@ export function MainSwipePager({
               style={[styles.page, { width }]}
               pointerEvents={activeIndex === 0 ? "auto" : "none"}
             >
-              <HomePage />
+              <PagerTabActiveContext.Provider value={activeIndex === 0}>
+                <HomePage />
+              </PagerTabActiveContext.Provider>
             </View>
             <View
               style={[styles.page, { width }]}
               pointerEvents={activeIndex === 1 ? "auto" : "none"}
             >
-              <FoldersPage />
+              <PagerTabActiveContext.Provider value={activeIndex === 1}>
+                <FoldersPage />
+              </PagerTabActiveContext.Provider>
             </View>
             <View
               style={[styles.page, { width }]}
               pointerEvents={activeIndex === 2 ? "auto" : "none"}
             >
-              <SettingsPage />
+              <PagerTabActiveContext.Provider value={activeIndex === 2}>
+                <SettingsPage />
+              </PagerTabActiveContext.Provider>
             </View>
           </Animated.View>
         </GestureDetector>

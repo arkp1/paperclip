@@ -1,9 +1,10 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useFocusEffect } from "expo-router";
 
 import { getRecentFolders } from "@/features/folders/data/folderRepository";
 import type { Folder } from "@/features/folders/types";
 import { RECENT_FOLDER_LIMIT } from "@/features/home/constants";
+import { usePagerTabActive } from "@/features/navigation/pagerFocusContext";
 
 type RecentFoldersState = {
   folders: Folder[];
@@ -38,6 +39,15 @@ export function useRecentFolders() {
       void load();
     }, [load])
   );
+
+  const tabActive = usePagerTabActive();
+  const wasTabActiveRef = useRef(tabActive);
+  useEffect(() => {
+    if (tabActive && !wasTabActiveRef.current) {
+      void load();
+    }
+    wasTabActiveRef.current = tabActive;
+  }, [load, tabActive]);
 
   const refresh = useCallback(async () => {
     setRefreshing(true);

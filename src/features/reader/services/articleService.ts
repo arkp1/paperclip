@@ -14,6 +14,7 @@ import {
 } from "@/shared/utils/safeFetch";
 import { readBoundedText } from "@/shared/utils/boundedResponse";
 import {
+  beginArticleImagePublication,
   cacheArticleImage,
   resolvePreviewImageUri,
 } from "@/core/files/previewFileStore";
@@ -432,17 +433,22 @@ async function cacheArticleImagesForBookmark(
   if (privacy !== "public") {
     return;
   }
-  const blocks = await cacheArticleImages(article.blocks);
-  if (blocks === article.blocks) {
-    return;
+  const releasePublication = beginArticleImagePublication();
+  try {
+    const blocks = await cacheArticleImages(article.blocks);
+    if (blocks === article.blocks) {
+      return;
+    }
+    const latestPrivacy = await getBookmarkPrivacy(bookmarkId).catch(
+      () => "unavailable" as const
+    );
+    if (latestPrivacy !== "public") {
+      return;
+    }
+    await saveArticle(bookmarkId, { ...article, blocks });
+  } finally {
+    releasePublication();
   }
-  const latestPrivacy = await getBookmarkPrivacy(bookmarkId).catch(
-    () => "unavailable" as const
-  );
-  if (latestPrivacy !== "public") {
-    return;
-  }
-  await saveArticle(bookmarkId, { ...article, blocks });
 }
 
 async function hydrateCachedArticleImages(

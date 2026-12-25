@@ -301,6 +301,13 @@ export async function applyBackup(
       await database.getAllAsync<{ id: string }>("SELECT id FROM bookmarks")
     ).map((row) => row.id)
   );
+  const existingNormalizedUrls = new Set(
+    (
+      await database.getAllAsync<{ normalizedUrl: string }>(
+        "SELECT normalized_url AS normalizedUrl FROM bookmarks WHERE normalized_url IS NOT NULL"
+      )
+    ).map((row) => row.normalizedUrl)
+  );
   const validFolderIds = new Set<string>();
   const needsPreviewRefresh: string[] = [];
   const imagesByBookmark = new Map<string, BackupImage>();
@@ -420,6 +427,11 @@ export async function applyBackup(
           : null;
       const previewImagePath = preparedPreviewPaths.get(id) ?? null;
 
+      const normalized = normalizeUrlForComparison(originalUrl);
+      const normalizedUrl = existingNormalizedUrls.has(normalized)
+        ? null
+        : normalized;
+
       const result = await database.runAsync(
         `INSERT OR IGNORE INTO bookmarks
           (id, original_url, normalized_url, canonical_url, title,
@@ -429,7 +441,7 @@ export async function applyBackup(
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         id,
         originalUrl,
-        normalizeUrlForComparison(originalUrl),
+        normalizedUrl,
         readString(bookmark.canonicalUrl),
         title,
         readBooleanInt(bookmark.titleIsUserEdited),
@@ -456,6 +468,9 @@ export async function applyBackup(
         continue;
       }
       existingBookmarkIds.add(id);
+      if (normalizedUrl !== null) {
+        existingNormalizedUrls.add(normalizedUrl);
+      }
       inserted.bookmarks += 1;
       if (previewImagePath) {
         inserted.images += 1;

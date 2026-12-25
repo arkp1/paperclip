@@ -169,15 +169,22 @@ export function PrivateFoldersScreen() {
 
   useEffect(() => {
     if (isUnlocked) {
+      const needsRecovery =
+        pendingDismiss.current || (!authorized && wasAuthorized.current);
       pendingDismiss.current = false;
       dismissed.current = false;
+      if (needsRecovery) {
+        wasAuthorized.current = true;
+        setAuthorized(true);
+        void load();
+      }
       return;
     }
     if (authorized || wasAuthorized.current) {
       clearPrivateUi();
       dismissWhenActive();
     }
-  }, [authorized, clearPrivateUi, dismissWhenActive, isUnlocked]);
+  }, [authorized, clearPrivateUi, dismissWhenActive, isUnlocked, load]);
 
   const handleCreate = async (
     name: string,
