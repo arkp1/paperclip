@@ -78,7 +78,11 @@ export function readerPalette(background: ReaderBackground) {
     case "grey":
       return { background: "#303234", text: "#ECE9E4", muted: "#B9B4AD" };
     case "black":
-      return { background: "#000000", text: "#F1EFEA", muted: "#B9B4AD" };
+      return {
+        background: "#000000",
+        text: "#E8E5DD",
+        muted: "rgba(232,229,221,0.58)",
+      };
     case "white":
     default:
       return { background: "#FFFFFF", text: "#1B1B1B", muted: "#5D5A57" };
@@ -106,18 +110,25 @@ function isReaderAlign(value: string | null): value is ReaderAlign {
   return value === "left" || value === "justify";
 }
 
+type UseReaderPreferencesOptions = {
+  onBeforeErrorAlert?: () => void;
+};
+
 /**
  * Reads and persists the reader's font, size, and paper colour preferences.
  */
-export function useReaderPreferences() {
+export function useReaderPreferences(options?: UseReaderPreferencesOptions) {
   const [preferences, setPreferences] = useState<ReaderPreferences>(DEFAULTS);
   const changedFields = useRef(new Set<keyof ReaderPreferences>());
   const latestValues = useRef(new Map<AppSettingKey, string>());
+  const onBeforeErrorAlertRef = useRef(options?.onBeforeErrorAlert);
+  onBeforeErrorAlertRef.current = options?.onBeforeErrorAlert;
 
   const reportSaveError = (key: AppSettingKey, value: string) => {
     if (latestValues.current.get(key) !== value) {
       return;
     }
+    onBeforeErrorAlertRef.current?.();
     Alert.alert(
       "Reader settings",
       "The setting changed for this session but could not be saved.",

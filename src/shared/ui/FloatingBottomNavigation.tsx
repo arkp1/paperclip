@@ -10,6 +10,7 @@ import Animated, {
   useAnimatedProps,
   useAnimatedStyle,
   useSharedValue,
+  withSpring,
   withTiming,
 } from "react-native-reanimated";
 
@@ -24,7 +25,8 @@ import {
   CAPSULE_HEIGHT,
   styles,
 } from "@/styles/shared/ui/FloatingBottomNavigation.styles";
-import { spacing, useTheme } from "@/theme";
+import { LIST_LAYOUT_DURATION } from "@/shared/motion/presets";
+import { motion, spacing, springs, useTheme } from "@/theme";
 
 const CAPSULE_BOTTOM_GAP = spacing[5];
 const MIN_BOTTOM_INSET = spacing[4];
@@ -80,7 +82,7 @@ export function FloatingBottomNavigation({
   const draggedX = useRef(0);
 
   const pillStyle = useAnimatedStyle(() => ({
-    left: pillX.value,
+    transform: [{ translateX: pillX.value }],
     width: pillWidth.value,
   }));
 
@@ -96,14 +98,8 @@ export function FloatingBottomNavigation({
         return;
       }
 
-      pillX.value = withTiming(layout.x - 2, {
-        duration: 200,
-        easing: Easing.bezier(0.2, 0, 0, 1),
-      });
-      pillWidth.value = withTiming(layout.width + 4, {
-        duration: 200,
-        easing: Easing.bezier(0.2, 0, 0, 1),
-      });
+      pillX.value = withSpring(layout.x - 2, springs.tabPill);
+      pillWidth.value = withSpring(layout.width + 4, springs.tabPill);
     },
     [pillWidth, pillX, reduceMotion]
   );
@@ -278,17 +274,19 @@ function TabItem({
 
   useEffect(() => {
     progress.value = reduceMotion
-      ? isFocused
-        ? 1
-        : 0
-      : withTiming(isFocused ? 1 : 0, {
-          duration: 160,
-          easing: Easing.bezier(0.2, 0, 0, 1),
-        });
+      ? withTiming(isFocused ? 1 : 0, {
+          duration: motion.reduceMotionFade,
+          easing: Easing.out(Easing.cubic),
+        })
+      : withSpring(isFocused ? 1 : 0, springs.tabPill);
   }, [isFocused, progress, reduceMotion]);
 
   const iconStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: 1 + progress.value * 0.05 }],
+    opacity: 0.72 + progress.value * 0.28,
+    transform: [{ scale: reduceMotion ? 1 : 1 + progress.value * 0.05 }],
+  }));
+  const labelStyle = useAnimatedStyle(() => ({
+    opacity: Math.max(0, Math.min(1, progress.value)),
   }));
   const iconProps = useAnimatedProps(() => ({
     color: interpolateColor(
@@ -300,9 +298,13 @@ function TabItem({
 
   return (
     <Animated.View
-      layout={LinearTransition.duration(200).easing(
-        Easing.bezier(0.2, 0, 0, 1)
-      )}
+      layout={
+        reduceMotion
+          ? undefined
+          : LinearTransition.duration(LIST_LAYOUT_DURATION).easing(
+              Easing.out(Easing.cubic)
+            )
+      }
       onLayout={(event) => onLayout(index, event.nativeEvent.layout)}
       style={{ width: isFocused ? 96 : 48 }}
     >
@@ -311,7 +313,7 @@ function TabItem({
         accessibilityLabel={`${label} tab`}
         accessibilityState={{ selected: isFocused }}
         onPress={onPress}
-        scaleTo={0.96}
+        scaleTo={0.94}
         style={styles.item}
       >
         <Animated.View style={iconStyle}>
@@ -323,14 +325,16 @@ function TabItem({
         </Animated.View>
 
         {isFocused ? (
-          <AppText
-            variant="labelMedium"
-            color={colors.onPrimaryContainer}
-            numberOfLines={1}
-            style={styles.itemLabelText}
-          >
-            {label}
-          </AppText>
+          <Animated.View style={labelStyle}>
+            <AppText
+              variant="labelMedium"
+              color={colors.onPrimaryContainer}
+              numberOfLines={1}
+              style={styles.itemLabelText}
+            >
+              {label}
+            </AppText>
+          </Animated.View>
         ) : null}
       </ScalePressable>
     </Animated.View>

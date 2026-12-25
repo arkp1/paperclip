@@ -21,6 +21,7 @@ import {
   getPrivateFolders,
   renameFolder as renameFolderRecord,
   setFolderColor,
+  setFolderIcon,
   setFolderPrivate,
 } from "@/features/folders/data/folderRepository";
 import { describeFolderError } from "@/features/folders/errors";
@@ -188,10 +189,11 @@ export function PrivateFoldersScreen() {
 
   const handleCreate = async (
     name: string,
-    colorKey: FolderColorKey
+    colorKey: FolderColorKey,
+    iconKey: string | null
   ): Promise<string | null> => {
     try {
-      await createPrivateFolder({ name, colorKey });
+      await createPrivateFolder({ name, colorKey, iconKey });
       await load();
       return null;
     } catch (error) {
@@ -201,7 +203,8 @@ export function PrivateFoldersScreen() {
 
   const handleRename = async (
     name: string,
-    colorKey: FolderColorKey
+    colorKey: FolderColorKey,
+    iconKey: string | null
   ): Promise<string | null> => {
     if (!renameFolder) {
       return null;
@@ -209,6 +212,7 @@ export function PrivateFoldersScreen() {
     try {
       await renameFolderRecord(renameFolder.id, name);
       await setFolderColor(renameFolder.id, colorKey);
+      await setFolderIcon(renameFolder.id, iconKey);
       await load();
       return null;
     } catch (error) {
@@ -300,6 +304,7 @@ export function PrivateFoldersScreen() {
         title="New private folder"
         description="Private folders only appear after device authentication."
         confirmLabel="Create"
+        autoFocus
         onClose={() => setCreateVisible(false)}
         onSubmit={handleCreate}
       />
@@ -310,6 +315,7 @@ export function PrivateFoldersScreen() {
         description="Choose a new name for this private folder."
         initialValue={renameFolder?.name ?? ""}
         initialColorKey={renameFolder?.colorKey}
+        initialIconKey={renameFolder?.iconKey}
         confirmLabel="Save"
         onClose={() => setRenameFolder(null)}
         onSubmit={handleRename}

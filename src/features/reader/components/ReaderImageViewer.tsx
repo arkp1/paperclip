@@ -22,6 +22,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { IconButton } from "@/shared/ui/IconButton";
 import { AppText } from "@/shared/ui/AppText";
 import { Button } from "@/shared/ui/Button";
+import { dismissKeyboard } from "@/shared/utils/dismissKeyboard";
 import { styles } from "@/styles/features/reader/ReaderImageViewer.styles";
 
 type ReaderImageViewerProps = {
@@ -46,16 +47,23 @@ export function ReaderImageViewer({
   const [loading, setLoading] = useState(Boolean(source));
   const [failed, setFailed] = useState(false);
   const [retryToken, setRetryToken] = useState(0);
+  const [displayedImage, setDisplayedImage] = useState<{
+    source: string;
+    alt: string;
+  } | null>(source ? { source, alt } : null);
   const scale = useSharedValue(1);
   const startScale = useSharedValue(1);
 
   useEffect(() => {
-    scale.value = 1;
-    startScale.value = 1;
-    setLoading(Boolean(source));
-    setFailed(false);
-    setRetryToken((token) => token + 1);
-  }, [source, visible, scale, startScale]);
+    if (visible && source) {
+      setDisplayedImage({ source, alt });
+      scale.value = 1;
+      startScale.value = 1;
+      setLoading(true);
+      setFailed(false);
+      setRetryToken((token) => token + 1);
+    }
+  }, [alt, source, visible, scale, startScale]);
 
   const pinch = Gesture.Pinch()
     .onBegin(() => {
@@ -70,9 +78,16 @@ export function ReaderImageViewer({
       }
     });
 
+  useEffect(() => {
+    dismissKeyboard();
+  }, [visible]);
+
   const imageStyle = useAnimatedStyle(() => ({
     transform: [{ scale: scale.value }],
   }));
+
+  const activeSource = source ?? displayedImage?.source ?? null;
+  const activeAlt = source ? alt : (displayedImage?.alt ?? alt);
 
   return (
     <Modal
@@ -81,6 +96,11 @@ export function ReaderImageViewer({
       animationType={reduceMotion ? "none" : "fade"}
       statusBarTranslucent
       navigationBarTranslucent
+      onDismiss={() => {
+        if (!visible) {
+          setDisplayedImage(null);
+        }
+      }}
       onRequestClose={onClose}
     >
       <GestureHandlerRootView style={styles.root}>
@@ -88,14 +108,14 @@ export function ReaderImageViewer({
           <Animated.View
             style={[styles.imageWrap, { width, height }, imageStyle]}
           >
-            {source ? (
+            {activeSource ? (
               <Image
-                key={`${source}-${retryToken}`}
-                source={{ uri: source }}
+                key={`${activeSource}-${retryToken}`}
+                source={{ uri: activeSource }}
                 style={[styles.image, failed ? styles.imageHidden : null]}
                 contentFit="contain"
                 cachePolicy="memory"
-                accessibilityLabel={alt}
+                accessibilityLabel={activeAlt}
                 onLoadStart={() => {
                   setLoading(true);
                   setFailed(false);

@@ -9,6 +9,7 @@ import {
 } from "@expo/ui/jetpack-compose";
 import { fillMaxWidth, padding } from "@expo/ui/jetpack-compose/modifiers";
 
+import { useDialogVisible } from "@/shared/ui/AppDialog";
 import { MaterialHost } from "@/shared/ui/MaterialHost";
 import { styles } from "@/styles/shared/ui/TextField.styles";
 import { useTheme } from "@/theme";
@@ -57,6 +58,8 @@ export function TextField({
 }: TextFieldProps) {
   const { theme } = useTheme();
   const { colors, shapes } = theme;
+  const dialogVisible = useDialogVisible();
+  const effectiveEditable = editable && dialogVisible;
   const resolvedShapeRadius =
     shapeRadius ?? (multiline ? shapes.inputMultiline : shapes.input);
   const pillTextModifiers = multiline ? undefined : [padding(4, 0, 4, 0)];
@@ -69,8 +72,8 @@ export function TextField({
         ref={inputRef}
         value={state}
         onValueChange={onChangeText}
-        autoFocus={autoFocus}
-        enabled={editable}
+        autoFocus={autoFocus && effectiveEditable}
+        enabled={effectiveEditable}
         singleLine={!multiline}
         minLines={multiline ? 3 : undefined}
         maxLength={maxLength}

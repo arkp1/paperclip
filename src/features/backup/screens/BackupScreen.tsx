@@ -159,6 +159,8 @@ export function BackupScreen() {
       <AppDialog
         visible={pending !== null}
         onRequestClose={() => setPending(null)}
+        icon="database-import-outline"
+        tone="accent"
         title="Import this backup?"
         description={
           pending
@@ -177,7 +179,7 @@ export function BackupScreen() {
             />
             <Button
               label="Cancel"
-              variant="text"
+              variant="subtle"
               onPress={() => setPending(null)}
               disabled={busy}
             />

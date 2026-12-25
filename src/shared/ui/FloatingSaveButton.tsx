@@ -5,6 +5,7 @@ import Animated, {
   Easing,
   useAnimatedStyle,
   useSharedValue,
+  withSpring,
   withTiming,
 } from "react-native-reanimated";
 
@@ -13,7 +14,7 @@ import { getBarBottomOffset } from "@/shared/ui/FloatingBottomNavigation";
 import { ScalePressable } from "@/shared/ui/ScalePressable";
 import { MaterialCommunityIcons } from "@/shared/ui/icons";
 import { haptics } from "@/shared/utils/haptics";
-import { spacing, useTheme } from "@/theme";
+import { spacing, springs, useTheme } from "@/theme";
 
 export type FloatingActionMode = "save" | "create" | "hidden";
 
@@ -22,12 +23,9 @@ type FloatingSaveButtonProps = {
   onPress: () => void;
 };
 
-const MODE_MS = 220;
-const EXIT_MS = 180;
-
 /**
- * One persistent primary FAB. It changes purpose on Folders and retreats into
- * the navigation capsule on Settings instead of being mounted per screen.
+ * One persistent primary FAB. It morphs continuously between Save (+) and
+ * Create folder (folder+) and smoothly scales & fades out on Settings.
  */
 export function FloatingSaveButton({
   mode = "save",
@@ -44,40 +42,43 @@ export function FloatingSaveButton({
     const targetPresence = mode === "hidden" ? 0 : 1;
     if (reduceMotion) {
       iconProgress.value = targetIcon;
-      presence.value = targetPresence;
+      presence.value = withTiming(targetPresence, {
+        duration: 100,
+        easing: Easing.out(Easing.cubic),
+      });
       return;
     }
-    iconProgress.value = withTiming(targetIcon, {
-      duration: MODE_MS,
-      easing: Easing.bezier(0.2, 0, 0, 1),
-    });
-    presence.value = withTiming(targetPresence, {
-      duration: targetPresence ? MODE_MS : EXIT_MS,
-      easing: Easing.bezier(0.2, 0, 0, 1),
-    });
+    iconProgress.value = withSpring(targetIcon, springs.fabMorph);
+    presence.value = withSpring(targetPresence, springs.fabMorph);
   }, [iconProgress, mode, presence, reduceMotion]);
 
-  const buttonStyle = useAnimatedStyle(() => ({
-    opacity: presence.value,
-    transform: [
-      { translateX: (1 - presence.value) * -48 },
-      { scale: 0.86 + presence.value * 0.14 },
-    ],
-  }));
-  const plusStyle = useAnimatedStyle(() => ({
-    opacity: 1 - iconProgress.value,
-    transform: [
-      { rotate: `${iconProgress.value * 80}deg` },
-      { scale: 0.78 + (1 - iconProgress.value) * 0.22 },
-    ],
-  }));
-  const folderStyle = useAnimatedStyle(() => ({
-    opacity: iconProgress.value,
-    transform: [
-      { rotate: `${(1 - iconProgress.value) * -55}deg` },
-      { scale: 0.78 + iconProgress.value * 0.22 },
-    ],
-  }));
+  const buttonStyle = useAnimatedStyle(() => {
+    const p = Math.max(0, Math.min(1, presence.value));
+    return {
+      opacity: p,
+      transform: [{ scale: reduceMotion ? 1 : Math.max(0, presence.value) }],
+    };
+  });
+  const plusStyle = useAnimatedStyle(() => {
+    const p = Math.max(0, Math.min(1, iconProgress.value));
+    return {
+      opacity: 1 - p,
+      transform: [
+        { rotate: `${iconProgress.value * 45}deg` },
+        { scale: 0.68 + (1 - p) * 0.32 },
+      ],
+    };
+  });
+  const folderStyle = useAnimatedStyle(() => {
+    const p = Math.max(0, Math.min(1, iconProgress.value));
+    return {
+      opacity: p,
+      transform: [
+        { rotate: `${(1 - iconProgress.value) * -45}deg` },
+        { scale: 0.68 + p * 0.32 },
+      ],
+    };
+  });
 
   const hidden = mode === "hidden";
   return (

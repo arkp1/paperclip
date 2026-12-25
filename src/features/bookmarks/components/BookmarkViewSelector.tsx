@@ -12,6 +12,7 @@ import { AppText } from "@/shared/ui/AppText";
 import { ScalePressable } from "@/shared/ui/ScalePressable";
 import { useReducedMotion } from "@/shared/hooks/useReducedMotion";
 import { MaterialCommunityIcons, type IconName } from "@/shared/ui/icons";
+import { SPRING_SNAPPY } from "@/shared/motion/presets";
 import { styles } from "@/styles/features/bookmarks/BookmarkViewSelector.styles";
 import { useTheme } from "@/theme";
 
@@ -57,11 +58,7 @@ export function BookmarkViewSelector({
         return;
       }
 
-      indicatorX.value = withSpring(target, {
-        damping: 20,
-        stiffness: 320,
-        mass: 0.5,
-      });
+      indicatorX.value = withSpring(target, SPRING_SNAPPY);
     },
     [indicatorX, reduceMotion]
   );

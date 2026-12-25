@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ComponentRef } from "react";
 import { Image } from "expo-image";
 import * as Clipboard from "expo-clipboard";
+import type { TextFieldRef } from "@expo/ui/jetpack-compose";
 import {
   Keyboard,
   KeyboardAvoidingView,
@@ -42,6 +43,7 @@ import { ScalePressable } from "@/shared/ui/ScalePressable";
 import { MaterialCommunityIcons } from "@/shared/ui/icons";
 import { Screen } from "@/shared/ui/Screen";
 import { TextField } from "@/shared/ui/TextField";
+import { dismissKeyboard } from "@/shared/utils/dismissKeyboard";
 import { validateHttpUrl } from "@/shared/utils/url";
 import {
   previewImageStyle,
@@ -51,10 +53,12 @@ import { spacing, useTheme } from "@/theme";
 
 export function SaveLinkScreen({
   embedded = false,
+  active = true,
   onSaved,
   onRequestClose,
 }: {
   embedded?: boolean;
+  active?: boolean;
   onSaved?: (folderId: string | null) => void;
   onRequestClose?: () => void;
 } = {}) {
@@ -69,6 +73,11 @@ export function SaveLinkScreen({
     typeof params.sharedUrl === "string" ? params.sharedUrl : null;
   const handledSharedUrl = useRef<string | null>(null);
   const urlInputRef = useRef<ComponentRef<typeof TextInput>>(null);
+  const titleInputRef = useRef<TextFieldRef>(null);
+  const noteInputRef = useRef<TextFieldRef>(null);
+  const focusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const activeRef = useRef(active);
+  activeRef.current = active;
   const [urlFocused, setUrlFocused] = useState(false);
 
   const [url, setUrl] = useState("");
@@ -101,6 +110,36 @@ export function SaveLinkScreen({
       hide.remove();
     };
   }, []);
+
+  useEffect(() => {
+    if (!active) {
+      if (focusTimerRef.current) {
+        clearTimeout(focusTimerRef.current);
+        focusTimerRef.current = null;
+      }
+      dismissKeyboard(
+        urlInputRef.current,
+        titleInputRef.current,
+        noteInputRef.current
+      );
+      return;
+    }
+    if (sharedUrlParam) {
+      return;
+    }
+    focusTimerRef.current = setTimeout(() => {
+      focusTimerRef.current = null;
+      if (activeRef.current) {
+        urlInputRef.current?.focus();
+      }
+    }, embedded ? 260 : 200);
+    return () => {
+      if (focusTimerRef.current) {
+        clearTimeout(focusTimerRef.current);
+        focusTimerRef.current = null;
+      }
+    };
+  }, [active, embedded, sharedUrlParam]);
 
   useEffect(() => {
     if (!sharedUrlParam || handledSharedUrl.current === sharedUrlParam) {
@@ -399,7 +438,8 @@ export function SaveLinkScreen({
                 placeholderTextColor={theme.colors.onSurfaceVariant}
                 selectionColor={theme.colors.primary}
                 cursorColor={theme.colors.primary}
-                autoFocus={!sharedUrlParam}
+                editable={active && !saving}
+                showSoftInputOnFocus={active && !saving}
                 keyboardType="url"
                 autoCapitalize="none"
                 autoCorrect={false}
@@ -503,6 +543,7 @@ export function SaveLinkScreen({
           ) : null}
 
           <TextField
+            inputRef={titleInputRef}
             label="Title (optional)"
             value={title}
             onChangeText={(value) => {
@@ -511,15 +552,18 @@ export function SaveLinkScreen({
             }}
             placeholder="A short, recognizable title"
             containerColor={fieldContainerColor}
+            editable={active && !saving}
           />
 
           <TextField
+            inputRef={noteInputRef}
             label="Note (optional)"
             value={note}
             onChangeText={setNote}
             placeholder="Why are you saving this?"
             containerColor={fieldContainerColor}
             multiline
+            editable={active && !saving}
           />
 
           <View style={styles.folderSection}>
@@ -606,6 +650,8 @@ export function SaveLinkScreen({
       <AppDialog
         visible={duplicate !== null}
         onRequestClose={() => setDuplicate(null)}
+        icon="bookmark-check-outline"
+        tone="accent"
         title="Already in Paperclip"
         description={
           duplicate
@@ -635,7 +681,11 @@ export function SaveLinkScreen({
                 void performSave(true);
               }}
             />
-            <Button label="Cancel" variant="text" onPress={() => setDuplicate(null)} />
+            <Button
+              label="Cancel"
+              variant="subtle"
+              onPress={() => setDuplicate(null)}
+            />
           </>
         }
       />

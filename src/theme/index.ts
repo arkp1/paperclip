@@ -19,7 +19,7 @@ export {
   isAccentKey,
   type AccentKey,
 } from "./accents";
-export { motion } from "./motion";
+export { motion, springs } from "./motion";
 export { shapes } from "./shapes";
 export { spacing } from "./spacing";
 export { typography, type TypographyVariant } from "./typography";

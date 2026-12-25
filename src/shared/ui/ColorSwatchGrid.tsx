@@ -1,11 +1,23 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { View } from "react-native";
+import Animated, {
+  Easing,
+  Extrapolation,
+  cancelAnimation,
+  interpolate,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from "react-native-reanimated";
 
+import { useReducedMotion } from "@/shared/hooks/useReducedMotion";
 import { ScalePressable } from "@/shared/ui/ScalePressable";
 import { MaterialCommunityIcons } from "@/shared/ui/icons";
 import { haptics } from "@/shared/utils/haptics";
 import { styles } from "@/styles/shared/ui/ColorSwatchGrid.styles";
 import { spacing, useTheme } from "@/theme";
+
+const SWATCH_TIMING = { duration: 115, easing: Easing.out(Easing.cubic) };
 
 export type ColorSwatchOption<T extends string = string> = {
   key: T;
@@ -89,6 +101,7 @@ export function ColorSwatchGrid<T extends string>({
   hapticSelection = true,
 }: ColorSwatchGridProps<T>) {
   const { theme } = useTheme();
+  const reduceMotion = useReducedMotion();
   const columnCount = resolveSwatchColumns(options.length, columns);
   const resolvedGap = gap ?? (columnCount >= 6 ? spacing[2] : spacing[3]);
   const ringColor = selectedBorderColor ?? theme.colors.onSurface;
@@ -131,43 +144,127 @@ export function ColorSwatchGrid<T extends string>({
               option.checkColor ?? getContrastCheckColor(option.color);
 
             return (
-              <View key={option.key} style={styles.cell}>
-                <ScalePressable
-                  accessibilityRole="radio"
-                  accessibilityLabel={option.accessibilityLabel}
-                  accessibilityState={{ checked: selected }}
-                  hitSlop={4}
-                  onPress={() => {
-                    if (hapticSelection) {
-                      haptics.selection();
-                    }
-                    onSelect(option.key);
-                  }}
-                  scaleTo={0.9}
-                  style={[
-                    styles.swatch,
-                    {
-                      width: swatchSize,
-                      height: swatchSize,
-                      borderRadius: swatchSize / 2,
-                      backgroundColor: option.color,
-                      borderColor: selected ? ringColor : "transparent",
-                    },
-                  ]}
-                >
-                  {selected ? (
-                    <MaterialCommunityIcons
-                      name="check"
-                      size={checkSize}
-                      color={checkColor}
-                    />
-                  ) : null}
-                </ScalePressable>
-              </View>
+              <SwatchItem
+                key={option.key}
+                option={option}
+                selected={selected}
+                swatchSize={swatchSize}
+                checkSize={checkSize}
+                checkColor={checkColor}
+                ringColor={ringColor}
+                hapticSelection={hapticSelection}
+                reduceMotion={reduceMotion}
+                onSelect={onSelect}
+              />
             );
           })}
         </View>
       ))}
+    </View>
+  );
+}
+
+type SwatchItemProps<T extends string> = {
+  option: ColorSwatchOption<T>;
+  selected: boolean;
+  swatchSize: number;
+  checkSize: number;
+  checkColor: string;
+  ringColor: string;
+  hapticSelection: boolean;
+  reduceMotion: boolean;
+  onSelect: (key: T) => void;
+};
+
+function SwatchItem<T extends string>({
+  option,
+  selected,
+  swatchSize,
+  checkSize,
+  checkColor,
+  ringColor,
+  hapticSelection,
+  reduceMotion,
+  onSelect,
+}: SwatchItemProps<T>) {
+  const scale = useSharedValue(selected ? (reduceMotion ? 1 : 1.05) : 1);
+  const checkProgress = useSharedValue(selected ? 1 : 0);
+  const prevSelectedRef = useRef(selected);
+
+  useEffect(() => {
+    const wasSelected = prevSelectedRef.current;
+    prevSelectedRef.current = selected;
+
+    if (wasSelected === selected) {
+      return;
+    }
+
+    cancelAnimation(scale);
+    cancelAnimation(checkProgress);
+
+    if (reduceMotion) {
+      scale.value = 1;
+      checkProgress.value = selected ? 1 : 0;
+      return;
+    }
+
+    scale.value = withTiming(selected ? 1.05 : 1, SWATCH_TIMING);
+    checkProgress.value = withTiming(selected ? 1 : 0, SWATCH_TIMING);
+  }, [checkProgress, reduceMotion, scale, selected]);
+
+  const swatchAnimStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: scale.value }],
+  }));
+
+  const checkAnimStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(checkProgress.value, [0, 1], [0, 1], Extrapolation.CLAMP),
+    transform: [
+      {
+        scale: interpolate(
+          checkProgress.value,
+          [0, 1],
+          [0.82, 1],
+          Extrapolation.CLAMP
+        ),
+      },
+    ],
+  }));
+
+  return (
+    <View style={styles.cell}>
+      <Animated.View style={swatchAnimStyle}>
+        <ScalePressable
+          accessibilityRole="radio"
+          accessibilityLabel={option.accessibilityLabel}
+          accessibilityState={{ checked: selected }}
+          hitSlop={4}
+          onPress={() => {
+            if (hapticSelection) {
+              haptics.selection();
+            }
+            onSelect(option.key);
+          }}
+          scaleTo={0.93}
+          style={[
+            styles.swatch,
+            {
+              width: swatchSize,
+              height: swatchSize,
+              borderRadius: swatchSize / 2,
+              backgroundColor: option.color,
+              borderColor: selected ? ringColor : "transparent",
+            },
+          ]}
+        >
+          <Animated.View pointerEvents="none" style={checkAnimStyle}>
+            <MaterialCommunityIcons
+              name="check"
+              size={checkSize}
+              color={checkColor}
+            />
+          </Animated.View>
+        </ScalePressable>
+      </Animated.View>
     </View>
   );
 }

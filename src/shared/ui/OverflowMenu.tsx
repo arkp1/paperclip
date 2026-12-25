@@ -19,6 +19,7 @@ import Animated, {
 
 import { useReducedMotion } from "@/shared/hooks/useReducedMotion";
 import type { MenuAnchor } from "@/shared/ui/MenuAnchor";
+import { SPRING_SNAPPY } from "@/shared/motion/presets";
 import { styles } from "@/styles/shared/ui/OverflowMenu.styles";
 import { motion, spacing, useTheme } from "@/theme";
 
@@ -54,20 +55,27 @@ export function OverflowMenu({
 
   useEffect(() => {
     if (reduceMotion) {
-      progress.value = visible ? 1 : 0;
-      setRendered(visible);
+      if (visible) {
+        setRendered(true);
+        progress.value = withTiming(1, { duration: motion.reduceMotionFade });
+      } else {
+        progress.value = withTiming(
+          0,
+          { duration: motion.reduceMotionFade },
+          (finished) => {
+            if (finished && !visibleRef.current) {
+              runOnJS(setRendered)(false);
+            }
+          }
+        );
+      }
       return;
     }
 
     if (visible) {
       setRendered(true);
       progress.value = 0;
-      progress.value = withSpring(1, {
-        damping: 26,
-        stiffness: 320,
-        mass: 0.85,
-        overshootClamping: true,
-      });
+      progress.value = withSpring(1, SPRING_SNAPPY);
       return;
     }
 

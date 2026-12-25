@@ -11,6 +11,10 @@ import {
 } from "@/features/bookmarks/data/bookmarkRepository";
 import { emitBookmarkChanged } from "@/features/bookmarks/services/bookmarkEvents";
 import { isReadableArticleUrl } from "@/features/reader/utils/isReadableArticleUrl";
+import {
+  cleanExtractedText,
+  stripHiddenElements,
+} from "@/features/reader/utils/cleanArticleHtml";
 import type { WebViewExtractionPayload } from "@/features/reader/utils/webViewExtractionScript";
 import {
   isSafeRemoteHttpUrl,
@@ -49,7 +53,7 @@ export type CachedArticle = {
 };
 
 const CACHE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
-const ARTICLE_CACHE_VERSION = 3;
+const ARTICLE_CACHE_VERSION = 4;
 const MAX_ARTICLE_IMAGES = 20;
 const MAX_HTML_CHARACTERS = 1_500_000;
 const MAX_HTML_BYTES = 3_000_000;
@@ -343,13 +347,15 @@ function extractJsonLdArticle(
 }
 
 function sanitizeExtractedHtml(rawHtml: string): string {
-  return rawHtml
-    .replace(/<!--[\s\S]*?-->/g, " ")
-    .replace(
-      /<(script|style|iframe|object|embed|noscript|nav|header|footer|aside|form|svg|button)(?=\s|>)[\s\S]*?<\/\1\s*>/gi,
-      " "
-    )
-    .replace(/\s+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "");
+  return stripHiddenElements(
+    rawHtml
+      .replace(/<!--[\s\S]*?-->/g, " ")
+      .replace(
+        /<(script|style|iframe|object|embed|noscript|nav|header|footer|aside|form|svg|button)(?=\s|>)[\s\S]*?<\/\1\s*>/gi,
+        " "
+      )
+      .replace(/\s+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "")
+  );
 }
 
 /**
@@ -526,12 +532,14 @@ function assertFetchableArticleUrl(rawUrl: string): void {
 }
 
 function extractBlocks(html: string, baseUrl: string): ArticleBlock[] {
-  const cleaned = html
-    .replace(/<!--[\s\S]*?-->/g, " ")
-    .replace(
-      /<(script|style|nav|header|footer|aside|form|svg|noscript)(?=\s|>)[\s\S]*?<\/\1\s*>/gi,
-      " "
-    );
+  const cleaned = stripHiddenElements(
+    html
+      .replace(/<!--[\s\S]*?-->/g, " ")
+      .replace(
+        /<(script|style|nav|header|footer|aside|form|svg|noscript)(?=\s|>)[\s\S]*?<\/\1\s*>/gi,
+        " "
+      )
+  );
 
   const article =
     cleaned.match(/<article[^>]*>([\s\S]*?)<\/article>/i)?.[1] ??
@@ -639,7 +647,7 @@ function stripTags(value: string): string {
 }
 
 function normalizeText(value: string): string {
-  return value.replace(/\s+/g, " ").trim();
+  return cleanExtractedText(value);
 }
 
 function decodeEntities(value: string): string {

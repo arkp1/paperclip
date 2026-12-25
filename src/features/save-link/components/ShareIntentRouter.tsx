@@ -144,13 +144,22 @@ export function ShareIntentRouter() {
         ? "Could not save"
         : "Saving link";
 
-  if (pendingUrl === null) {
+  const [hasBeenShown, setHasBeenShown] = useState(false);
+
+  useEffect(() => {
+    if (pendingUrl !== null) {
+      setHasBeenShown(true);
+    }
+  }, [pendingUrl]);
+
+  if (!hasBeenShown && pendingUrl === null) {
     return null;
   }
 
   return (
     <AppDialog
       visible={pendingUrl !== null}
+      onDismiss={() => setHasBeenShown(false)}
       onRequestClose={() => setPendingUrl(null)}
       title={title}
       description={
@@ -174,7 +183,7 @@ export function ShareIntentRouter() {
             ) : null}
             <Button
               label="Close"
-              variant="text"
+              variant="subtle"
               onPress={() => setPendingUrl(null)}
             />
           </>

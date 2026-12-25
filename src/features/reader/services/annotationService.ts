@@ -14,6 +14,11 @@ export type ReaderAnnotation = {
   color: HighlightColor;
   note: string;
   createdAt: number;
+  /** Optional UTF-16 character offsets into block.text for partial highlights. */
+  startOffset?: number;
+  endOffset?: number;
+  /** Optional snapshot of the selected substring for display & relocation. */
+  selectedText?: string;
 };
 
 export const highlightTints: Record<
@@ -120,6 +125,18 @@ function isAnnotation(value: unknown): value is ReaderAnnotation {
     return false;
   }
   const record = value as Partial<ReaderAnnotation>;
+  const hasStart = record.startOffset !== undefined;
+  const hasEnd = record.endOffset !== undefined;
+  const validRange =
+    (!hasStart && !hasEnd) ||
+    (typeof record.startOffset === "number" &&
+      typeof record.endOffset === "number" &&
+      Number.isInteger(record.startOffset) &&
+      Number.isInteger(record.endOffset) &&
+      record.startOffset >= 0 &&
+      record.endOffset > record.startOffset);
+  const validSelectedText =
+    record.selectedText === undefined || typeof record.selectedText === "string";
   return (
     typeof record.id === "string" &&
     typeof record.blockKey === "string" &&
@@ -128,6 +145,8 @@ function isAnnotation(value: unknown): value is ReaderAnnotation {
       record.color === "blue" ||
       record.color === "pink") &&
     typeof record.note === "string" &&
-    typeof record.createdAt === "number"
+    typeof record.createdAt === "number" &&
+    validRange &&
+    validSelectedText
   );
 }

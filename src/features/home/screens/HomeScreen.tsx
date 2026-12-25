@@ -8,6 +8,7 @@ import {
   type ComponentRef,
 } from "react";
 import {
+  Image as RNImage,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -20,6 +21,9 @@ import {
 } from "react-native-gesture-handler";
 import Animated, {
   Easing,
+  Extrapolation,
+  LinearTransition,
+  interpolate,
   useAnimatedScrollHandler,
   useAnimatedStyle,
   useSharedValue,
@@ -34,7 +38,7 @@ import { refreshMissingPreviews } from "@/features/bookmarks/services/previewSer
 import type { Bookmark, BookmarkView } from "@/features/bookmarks/types";
 import { openBookmarkDestination } from "@/features/bookmarks/utils/openBookmarkDestination";
 import { resolvePreviewImageUri } from "@/core/files/previewFileStore";
-import { FolderCard } from "@/features/folders/components/FolderCard";
+import { PaperFolderIcon } from "@/features/folders/components/PaperFolderIcon";
 import type { Folder } from "@/features/folders/types";
 import { useRecentBookmarks } from "@/features/home/hooks/useRecentBookmarks";
 import { useRecentFolders } from "@/features/home/hooks/useRecentFolders";
@@ -47,11 +51,13 @@ import { LoadingState } from "@/shared/ui/LoadingState";
 import { ScalePressable } from "@/shared/ui/ScalePressable";
 import { Screen } from "@/shared/ui/Screen";
 import { MaterialCommunityIcons } from "@/shared/ui/icons";
+import { LIST_LAYOUT_DURATION } from "@/shared/motion/presets";
 import { styles } from "@/styles/features/home/HomeScreen.styles";
-import { spacing, useTheme } from "@/theme";
+import { folderTone, pickFolderColorKey, spacing, useTheme } from "@/theme";
 
 const AnimatedLegacyScrollView =
   Animated.createAnimatedComponent(LegacyScrollView);
+const PAPERCLIP_LOGO = require("../../../../assets/images/paperclip-icon-monochrome.png");
 
 export function HomeScreen() {
   const { theme } = useTheme();
@@ -89,7 +95,21 @@ export function HomeScreen() {
   } = useRecentBookmarks();
   const [previewRefreshing, setPreviewRefreshing] = useState(false);
   const [overviewIndex, setOverviewIndex] = useState(0);
+  const [bookmarksLayoutReady, setBookmarksLayoutReady] = useState(false);
   const prefetchedUris = useRef(new Set<string>());
+
+  useEffect(() => {
+    if (bookmarksStatus === "ready" && !bookmarksLayoutReady) {
+      setBookmarksLayoutReady(true);
+    }
+  }, [bookmarksLayoutReady, bookmarksStatus]);
+
+  const bookmarkItemLayout =
+    bookmarksLayoutReady && !reduceMotion
+      ? LinearTransition.duration(LIST_LAYOUT_DURATION).easing(
+          Easing.out(Easing.cubic)
+        )
+      : undefined;
   const overviewBookmarks = useMemo(() => {
     const normalize = (value: string | null | undefined) =>
       (value ?? "").trim().toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/\/+$/, "");
@@ -278,6 +298,20 @@ export function HomeScreen() {
       >
         <View style={styles.header}>
           <View style={styles.wordmarkRow}>
+            <View
+              style={styles.wordmarkLogoWrap}
+              accessible={false}
+              importantForAccessibility="no-hide-descendants"
+            >
+              <RNImage
+                source={PAPERCLIP_LOGO}
+                resizeMode="contain"
+                style={[
+                  styles.wordmarkLogo,
+                  { tintColor: theme.colors.primary },
+                ]}
+              />
+            </View>
             <AppText
               variant="titleLarge"
               style={styles.wordmark}
@@ -290,7 +324,9 @@ export function HomeScreen() {
 
         {bookmarks.length > 0 ? (
           <View style={styles.overviewSection}>
-            <AppText variant="titleLarge">Worth a look</AppText>
+            <AppText variant="titleMedium" style={styles.sectionTitle}>
+              Worth a look
+            </AppText>
 
             <AnimatedLegacyScrollView
                 ref={carouselRef}
@@ -345,7 +381,11 @@ export function HomeScreen() {
                 {overviewBookmarks.map((bookmark, index) => (
                   <OverviewDot
                     key={bookmark.id}
+                    index={index}
+                    scrollX={overviewScrollX}
+                    interval={overviewInterval}
                     active={index === overviewIndex}
+                    reduceMotion={reduceMotion}
                     onPress={() => goToOverview(index)}
                   />
                 ))}
@@ -361,7 +401,9 @@ export function HomeScreen() {
               size={20}
               color={theme.colors.onSurfaceVariant}
             />
-            <AppText variant="titleLarge">Recent folders</AppText>
+            <AppText variant="titleMedium" style={styles.sectionTitle}>
+              Recent folders
+            </AppText>
           </View>
           {folders.length > 0 ? (
             <ScalePressable
@@ -404,13 +446,20 @@ export function HomeScreen() {
             }}
           />
         ) : (
-          <View style={styles.grid}>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            style={{ marginHorizontal: -spacing[3] }}
+            contentContainerStyle={styles.recentFoldersStrip}
+          >
             {folders.map((folder) => (
-              <View key={folder.id} style={styles.gridItem}>
-                <FolderCard folder={folder} onPress={openFolder} />
-              </View>
+              <RecentFolderCard
+                key={folder.id}
+                folder={folder}
+                onPress={openFolder}
+              />
             ))}
-          </View>
+          </ScrollView>
         )}
 
         <View style={styles.sectionHeaderRow}>
@@ -420,7 +469,9 @@ export function HomeScreen() {
               size={20}
               color={theme.colors.onSurfaceVariant}
             />
-            <AppText variant="titleLarge">Recently saved</AppText>
+            <AppText variant="titleMedium" style={styles.sectionTitle}>
+              Recently saved
+            </AppText>
           </View>
           {bookmarks.length > 0 ? (
             <ScalePressable
@@ -465,13 +516,14 @@ export function HomeScreen() {
         ) : (
           <View style={styles.list}>
             {bookmarks.map((bookmark: BookmarkView) => (
-              <BookmarkCard
-                key={bookmark.id}
-                bookmark={bookmark}
-                variant="list"
-                onPress={openBookmark}
-                onLongPress={setSelectedBookmark}
-              />
+              <Animated.View key={bookmark.id} layout={bookmarkItemLayout}>
+                <BookmarkCard
+                  bookmark={bookmark}
+                  variant="list"
+                  onPress={openBookmark}
+                  onLongPress={setSelectedBookmark}
+                />
+              </Animated.View>
             ))}
           </View>
         )}
@@ -486,6 +538,64 @@ export function HomeScreen() {
         }}
       />
     </Screen>
+  );
+}
+
+function RecentFolderCard({
+  folder,
+  onPress,
+}: {
+  folder: Folder;
+  onPress: (folder: Folder) => void;
+}) {
+  const { theme, isDark, amoled, folderTonal } = useTheme();
+  const colorKey = folder.colorKey ?? pickFolderColorKey(folder.id);
+  const tone = folderTone(colorKey, theme.scheme, theme.colors.background);
+  const cardBg = folderTonal ? tone.card : theme.colors.surface;
+  const countLabel = `${folder.bookmarkCount ?? 0} saved`;
+
+  return (
+    <ScalePressable
+      accessibilityRole="button"
+      accessibilityLabel={`${folder.name}. ${countLabel}.`}
+      accessibilityHint="Opens this folder"
+      onPress={() => onPress(folder)}
+      scaleTo={0.975}
+      style={[
+        styles.recentFolderCard,
+        {
+          backgroundColor: cardBg,
+          borderColor: tone.border,
+          shadowColor: isDark ? "#000000" : tone.shadow,
+          shadowOpacity: isDark ? (amoled ? 0 : 0.22) : 0.14,
+          shadowRadius: isDark ? 6 : 9,
+          shadowOffset: { width: 0, height: 3 },
+          elevation: isDark ? (amoled ? 0 : 1) : 2,
+        },
+      ]}
+    >
+      <PaperFolderIcon
+        colorKey={colorKey}
+        iconKey={folder.iconKey}
+        size={44}
+      />
+      <View style={styles.recentFolderCopy}>
+        <AppText
+          variant="titleSmall"
+          numberOfLines={1}
+          style={styles.recentFolderTitle}
+        >
+          {folder.name}
+        </AppText>
+        <AppText
+          variant="bodySmall"
+          color={theme.colors.onSurfaceVariant}
+          numberOfLines={1}
+        >
+          {countLabel}
+        </AppText>
+      </View>
+    </ScalePressable>
   );
 }
 
@@ -514,7 +624,7 @@ function QuickOverviewCard({
     : null;
   const translateStyle = useAnimatedStyle(() => {
     if (reduceMotion) {
-      return { transform: [{ translateX: 0 }] };
+      return { transform: [{ translateX: 0 }, { scale: 1 }] };
     }
     const signedDistance = (scrollX.value - index * interval) / interval;
     const proximity = Math.min(1, Math.abs(signedDistance));
@@ -522,7 +632,13 @@ function QuickOverviewCard({
     const shift =
       (signedDistance >= 0 ? 1 : -1) *
       ((cardWidth - cardWidth * scale) / 2);
-    return { transform: [{ translateX: shift }] };
+    const emphasisScale = interpolate(
+      scrollX.value,
+      [(index - 1) * interval, index * interval, (index + 1) * interval],
+      [0.96, 1, 0.96],
+      Extrapolation.CLAMP
+    );
+    return { transform: [{ translateX: shift }, { scale: emphasisScale }] };
   });
   const squishStyle = useAnimatedStyle(() => {
     if (reduceMotion) {
@@ -562,7 +678,7 @@ function QuickOverviewCard({
               accessibilityRole="button"
               accessibilityLabel={bookmark.title}
               onPress={() => onPress(bookmark)}
-              scaleTo={0.99}
+              scaleTo={0.975}
               style={{ flex: 1 }}
             >
           <OverviewThumbnail
@@ -683,27 +799,41 @@ function OverviewThumbnail({
 }
 
 function OverviewDot({
+  index,
+  scrollX,
+  interval,
   active,
+  reduceMotion,
   onPress,
 }: {
+  index: number;
+  scrollX: SharedValue<number>;
+  interval: number;
   active: boolean;
+  reduceMotion: boolean;
   onPress: () => void;
 }) {
   const { theme } = useTheme();
-  const progress = useSharedValue(active ? 1 : 0);
 
-  useEffect(() => {
-    progress.value = withTiming(active ? 1 : 0, {
-      duration: 220,
-      easing: Easing.bezier(0.2, 0, 0, 1),
-    });
-  }, [active, progress]);
-
-  const style = useAnimatedStyle(() => ({
-    width: 6 + progress.value * 14,
-    opacity: 0.35 + progress.value * 0.65,
-    backgroundColor: theme.colors.primary,
-  }));
+  const style = useAnimatedStyle(() => {
+    if (reduceMotion) {
+      return {
+        width: active ? 20 : 6,
+        opacity: active ? 1 : 0.35,
+        backgroundColor: theme.colors.primary,
+      };
+    }
+    const inputRange = [
+      (index - 1) * interval,
+      index * interval,
+      (index + 1) * interval,
+    ];
+    return {
+      width: interpolate(scrollX.value, inputRange, [6, 20, 6], Extrapolation.CLAMP),
+      opacity: interpolate(scrollX.value, inputRange, [0.35, 1, 0.35], Extrapolation.CLAMP),
+      backgroundColor: theme.colors.primary,
+    };
+  }, [active, index, interval, reduceMotion, theme.colors.primary]);
 
   return (
     <Pressable

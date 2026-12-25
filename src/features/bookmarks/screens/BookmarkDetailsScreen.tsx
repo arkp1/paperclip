@@ -1,8 +1,21 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import * as Clipboard from "expo-clipboard";
 import { Image } from "expo-image";
 import { useRouter } from "expo-router";
-import { Pressable, ScrollView, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, View } from "react-native";
+import Animated, {
+  Easing,
+  Extrapolation,
+  cancelAnimation,
+  interpolate,
+  interpolateColor,
+  runOnJS,
+  useAnimatedStyle,
+  useSharedValue,
+  withSequence,
+  withTiming,
+  type SharedValue,
+} from "react-native-reanimated";
 
 import { usePrivateSpaceSession } from "@/core/security/privateSpaceSession";
 
@@ -11,19 +24,23 @@ import { useBookmarkDetails } from "@/features/bookmarks/hooks/useBookmarkDetail
 import { useReaderAudioInset } from "@/features/reader/audio/ReaderAudioProvider";
 import { resolvePreviewImageUri } from "@/core/files/previewFileStore";
 import { openBookmarkDestination } from "@/features/bookmarks/utils/openBookmarkDestination";
+import { useReducedMotion } from "@/shared/hooks/useReducedMotion";
 import { navigateBack } from "@/shared/navigation/navigateBack";
-import { appSnackbar } from "@/shared/ui/appSnackbar";
 import { haptics } from "@/shared/utils/haptics";
 import { AppText } from "@/shared/ui/AppText";
 import { Button } from "@/shared/ui/Button";
 import { ErrorState } from "@/shared/ui/ErrorState";
 import { IconButton } from "@/shared/ui/IconButton";
 import { LoadingState } from "@/shared/ui/LoadingState";
+import { ScalePressable } from "@/shared/ui/ScalePressable";
 import { Screen } from "@/shared/ui/Screen";
 import { TopAppBar } from "@/shared/ui/TopAppBar";
 import { MaterialCommunityIcons } from "@/shared/ui/icons";
 import { styles } from "@/styles/features/bookmarks/BookmarkDetailsScreen.styles";
 import { useTheme } from "@/theme";
+
+const COPY_TIMING = { duration: 120, easing: Easing.out(Easing.cubic) };
+const COPY_HOLD_MS = 1200;
 
 type BookmarkDetailsScreenProps = {
   bookmarkId: string;
@@ -32,7 +49,8 @@ type BookmarkDetailsScreenProps = {
 export function BookmarkDetailsScreen({
   bookmarkId,
 }: BookmarkDetailsScreenProps) {
-  const { theme } = useTheme();
+  const { theme, isDark, amoled } = useTheme();
+  const reduceMotion = useReducedMotion();
   const router = useRouter();
   const { bookmark, isPrivate, status, errorMessage, reload } =
     useBookmarkDetails(bookmarkId);
@@ -42,14 +60,30 @@ export function BookmarkDetailsScreen({
   const [titleOverflows, setTitleOverflows] = useState(false);
   const [descriptionExpanded, setDescriptionExpanded] = useState(false);
   const [descriptionOverflows, setDescriptionOverflows] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const copiedProgress = useSharedValue(0);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const { isUnlocked } = usePrivateSpaceSession();
+
+  const clearCopyTimer = useCallback(() => {
+    if (copyTimerRef.current) {
+      clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => clearCopyTimer, [clearCopyTimer]);
 
   useEffect(() => {
     setTitleExpanded(false);
     setTitleOverflows(false);
     setDescriptionExpanded(false);
     setDescriptionOverflows(false);
-  }, [bookmark?.id]);
+    setCopied(false);
+    cancelAnimation(copiedProgress);
+    copiedProgress.value = 0;
+    clearCopyTimer();
+  }, [bookmark?.id, clearCopyTimer, copiedProgress]);
 
   useEffect(() => {
     if (isPrivate && !isUnlocked) {
@@ -156,13 +190,11 @@ export function BookmarkDetailsScreen({
                 >
                   {bookmark.title}
                 </AppText>
-                {bookmark.isFavorite ? (
-                  <MaterialCommunityIcons
-                    name="heart"
-                    size={22}
-                    color={theme.colors.primary}
-                  />
-                ) : null}
+                <AnimatedFavoriteHeart
+                  isFavorite={bookmark.isFavorite}
+                  color={theme.colors.primary}
+                  reduceMotion={reduceMotion}
+                />
               </View>
 
               {canToggleTitle ? (
@@ -273,13 +305,51 @@ export function BookmarkDetailsScreen({
                 />
               </View>
               <View style={styles.actionItem}>
-                <Button
-                  label="Copy link"
-                  variant="tonal"
+                <CopyLinkButton
+                  copied={copied}
+                  copiedProgress={copiedProgress}
+                  baseBg={theme.colors.primaryContainer}
+                  baseFg={theme.colors.onPrimaryContainer}
+                  copiedBg={
+                    amoled && isDark
+                      ? "#182820"
+                      : isDark
+                        ? "#243A2F"
+                        : "#DDF2E5"
+                  }
+                  copiedFg={
+                    amoled && isDark
+                      ? "#A4E2BD"
+                      : isDark
+                        ? "#A3DFBC"
+                        : "#1F6B43"
+                  }
                   onPress={() => {
                     void Clipboard.setStringAsync(bookmark.originalUrl).then(() => {
-                      haptics.light();
-                      appSnackbar.show("Link copied");
+                      haptics.success();
+                      setCopied(true);
+                      clearCopyTimer();
+                      cancelAnimation(copiedProgress);
+                      copiedProgress.value = reduceMotion
+                        ? 1
+                        : withTiming(1, COPY_TIMING);
+                      copyTimerRef.current = setTimeout(() => {
+                        copyTimerRef.current = null;
+                        if (reduceMotion) {
+                          copiedProgress.value = 0;
+                          setCopied(false);
+                        } else {
+                          copiedProgress.value = withTiming(
+                            0,
+                            COPY_TIMING,
+                            (finished) => {
+                              if (finished) {
+                                runOnJS(setCopied)(false);
+                              }
+                            }
+                          );
+                        }
+                      }, COPY_HOLD_MS);
                     });
                   }}
                 />
@@ -321,6 +391,217 @@ export function BookmarkDetailsScreen({
     </Screen>
   );
 }
+
+function AnimatedFavoriteHeart({
+  isFavorite,
+  color,
+  reduceMotion,
+}: {
+  isFavorite: boolean;
+  color: string;
+  reduceMotion: boolean;
+}) {
+  const scale = useSharedValue(isFavorite ? 1 : 0);
+  const opacity = useSharedValue(isFavorite ? 1 : 0);
+  const prevRef = useRef(isFavorite);
+
+  useEffect(() => {
+    const wasFavorite = prevRef.current;
+    prevRef.current = isFavorite;
+
+    if (wasFavorite === isFavorite) {
+      return;
+    }
+
+    if (reduceMotion) {
+      scale.value = isFavorite ? 1 : 0;
+      opacity.value = isFavorite ? 1 : 0;
+      return;
+    }
+
+    if (isFavorite) {
+      cancelAnimation(opacity);
+      cancelAnimation(scale);
+      opacity.value = withTiming(1, {
+        duration: 85,
+        easing: Easing.out(Easing.quad),
+      });
+      scale.value = withSequence(
+        withTiming(1.18, { duration: 85, easing: Easing.out(Easing.quad) }),
+        withTiming(1, { duration: 110, easing: Easing.out(Easing.cubic) })
+      );
+    } else {
+      cancelAnimation(opacity);
+      cancelAnimation(scale);
+      opacity.value = withTiming(0, {
+        duration: 110,
+        easing: Easing.out(Easing.cubic),
+      });
+      scale.value = withTiming(0.72, {
+        duration: 110,
+        easing: Easing.out(Easing.cubic),
+      });
+    }
+  }, [isFavorite, opacity, reduceMotion, scale]);
+
+  const animStyle = useAnimatedStyle(() => ({
+    opacity: opacity.value,
+    transform: [{ scale: scale.value }],
+  }));
+
+  if (!isFavorite) {
+    return null;
+  }
+
+  return (
+    <Animated.View style={animStyle}>
+      <MaterialCommunityIcons name="heart" size={22} color={color} />
+    </Animated.View>
+  );
+}
+
+function CopyLinkButton({
+  copied,
+  copiedProgress,
+  baseBg,
+  baseFg,
+  copiedBg,
+  copiedFg,
+  onPress,
+}: {
+  copied: boolean;
+  copiedProgress: SharedValue<number>;
+  baseBg: string;
+  baseFg: string;
+  copiedBg: string;
+  copiedFg: string;
+  onPress: () => void;
+}) {
+  const buttonStyle = useAnimatedStyle(() => ({
+    backgroundColor: interpolateColor(copiedProgress.value, [0, 1], [baseBg, copiedBg]),
+  }));
+
+  const copyIconStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(copiedProgress.value, [0, 1], [1, 0], Extrapolation.CLAMP),
+    transform: [
+      {
+        scale: interpolate(
+          copiedProgress.value,
+          [0, 1],
+          [1, 0.78],
+          Extrapolation.CLAMP
+        ),
+      },
+    ],
+  }));
+
+  const checkIconStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(copiedProgress.value, [0, 1], [0, 1], Extrapolation.CLAMP),
+    transform: [
+      {
+        scale: interpolate(
+          copiedProgress.value,
+          [0, 1],
+          [0.78, 1],
+          Extrapolation.CLAMP
+        ),
+      },
+    ],
+  }));
+
+  const copyLabelStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(copiedProgress.value, [0, 1], [1, 0], Extrapolation.CLAMP),
+  }));
+
+  const copiedLabelStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(copiedProgress.value, [0, 1], [0, 1], Extrapolation.CLAMP),
+  }));
+
+  return (
+    <Animated.View
+      style={[
+        copyButtonStyles.button,
+        { paddingHorizontal: 0, overflow: "hidden" },
+        buttonStyle,
+      ]}
+    >
+      <ScalePressable
+        accessibilityRole="button"
+        accessibilityLabel={copied ? "Link copied" : "Copy link"}
+        onPress={onPress}
+        scaleTo={0.96}
+        inkColor={copied ? copiedFg : baseFg}
+        style={copyButtonStyles.touch}
+      >
+        <View style={copyButtonStyles.iconSlot}>
+          <Animated.View style={[copyButtonStyles.iconLayer, copyIconStyle]}>
+            <MaterialCommunityIcons name="content-copy" size={18} color={baseFg} />
+          </Animated.View>
+          <Animated.View style={[copyButtonStyles.iconLayer, checkIconStyle]}>
+            <MaterialCommunityIcons name="check" size={18} color={copiedFg} />
+          </Animated.View>
+        </View>
+        <View style={copyButtonStyles.labelSlot}>
+          <Animated.View style={copyLabelStyle}>
+            <AppText
+              variant="labelLarge"
+              color={baseFg}
+              numberOfLines={1}
+              style={{ fontWeight: "600", letterSpacing: -0.2 }}
+            >
+              Copy link
+            </AppText>
+          </Animated.View>
+          <Animated.View style={[copyButtonStyles.labelLayer, copiedLabelStyle]}>
+            <AppText
+              variant="labelLarge"
+              color={copiedFg}
+              numberOfLines={1}
+              style={{ fontWeight: "600", letterSpacing: -0.2 }}
+            >
+              Copied
+            </AppText>
+          </Animated.View>
+        </View>
+      </ScalePressable>
+    </Animated.View>
+  );
+}
+
+const copyButtonStyles = StyleSheet.create({
+  button: {
+    width: "100%",
+    height: 48,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: "rgba(0, 0, 0, 0.06)",
+  },
+  touch: {
+    flex: 1,
+    borderRadius: 999,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    paddingHorizontal: 16,
+  },
+  iconSlot: {
+    width: 18,
+    height: 18,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  iconLayer: {
+    position: "absolute",
+  },
+  labelSlot: {
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  labelLayer: {
+    position: "absolute",
+  },
+});
 
 function MetaRow({ label, value }: { label: string; value: string }) {
   const { theme } = useTheme();

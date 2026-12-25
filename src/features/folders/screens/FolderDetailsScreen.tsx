@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AppState, FlatList, RefreshControl, View } from "react-native";
+import { AppState, RefreshControl, View } from "react-native";
+import Animated, { Easing, LinearTransition } from "react-native-reanimated";
 
 import { appAlert as Alert } from "@/shared/ui/appAlert";
 import { useFocusEffect, useRouter } from "expo-router";
@@ -32,6 +33,7 @@ import {
   deleteFolder,
   renameFolder,
   setFolderColor,
+  setFolderIcon,
   setFolderPrivate,
 } from "@/features/folders/data/folderRepository";
 import type { FolderColorKey } from "@/theme";
@@ -46,6 +48,8 @@ import { IconButton } from "@/shared/ui/IconButton";
 import { LoadingState } from "@/shared/ui/LoadingState";
 import { Screen } from "@/shared/ui/Screen";
 import { TopAppBar } from "@/shared/ui/TopAppBar";
+import { useReducedMotion } from "@/shared/hooks/useReducedMotion";
+import { LIST_LAYOUT_DURATION } from "@/shared/motion/presets";
 import { styles } from "@/styles/features/folders/FolderDetailsScreen.styles";
 
 type FolderDetailsScreenProps = {
@@ -54,6 +58,7 @@ type FolderDetailsScreenProps = {
 
 export function FolderDetailsScreen({ folderId }: FolderDetailsScreenProps) {
   const router = useRouter();
+  const reduceMotion = useReducedMotion();
   const bottomInset = useFloatingNavigationInset();
 
   const { folder, status, errorMessage, reload } = useFolderDetails(folderId);
@@ -75,7 +80,24 @@ export function FolderDetailsScreen({ folderId }: FolderDetailsScreenProps) {
   const { viewMode, setViewMode } = useBookmarkViewMode();
   const [viewDirection, setViewDirection] = useState<1 | -1>(1);
   const [refreshing, setRefreshing] = useState(false);
+  const [layoutReady, setLayoutReady] = useState(false);
   const { isUnlocked } = usePrivateSpaceSession();
+
+  useEffect(() => {
+    if (bookmarksStatus === "ready" && !layoutReady) {
+      setLayoutReady(true);
+    }
+  }, [bookmarksStatus, layoutReady]);
+
+  const itemLayoutAnimation = useMemo(
+    () =>
+      layoutReady && !reduceMotion
+        ? LinearTransition.duration(LIST_LAYOUT_DURATION).easing(
+            Easing.out(Easing.cubic)
+          )
+        : undefined,
+    [layoutReady, reduceMotion]
+  );
   const isLockedPrivate = Boolean(folder?.isPrivate && !isUnlocked);
   const pendingDismiss = useRef(false);
   const dismissed = useRef(false);
@@ -216,7 +238,8 @@ export function FolderDetailsScreen({ folderId }: FolderDetailsScreenProps) {
 
   const handleRename = async (
     name: string,
-    colorKey: FolderColorKey
+    colorKey: FolderColorKey,
+    iconKey: string | null
   ): Promise<string | null> => {
     if (!folder) {
       return null;
@@ -225,6 +248,7 @@ export function FolderDetailsScreen({ folderId }: FolderDetailsScreenProps) {
     try {
       await renameFolder(folder.id, name);
       await setFolderColor(folder.id, colorKey);
+      await setFolderIcon(folder.id, iconKey);
       await reload();
       return null;
     } catch (error) {
@@ -309,14 +333,15 @@ export function FolderDetailsScreen({ folderId }: FolderDetailsScreenProps) {
           transitionKey={`${viewMode}-${sortMode}`}
           direction={viewDirection}
         >
-        <FlatList
+        <Animated.FlatList
           data={rows}
           keyExtractor={(row) => row[0]?.id ?? "empty-row"}
+          itemLayoutAnimation={itemLayoutAnimation}
           initialNumToRender={8}
           maxToRenderPerBatch={8}
           windowSize={7}
           updateCellsBatchingPeriod={50}
-          removeClippedSubviews
+          removeClippedSubviews={false}
           refreshControl={
             <RefreshControl
               refreshing={refreshing}
@@ -408,6 +433,7 @@ export function FolderDetailsScreen({ folderId }: FolderDetailsScreenProps) {
         description="Choose a new name for this folder."
         initialValue={folder?.name ?? ""}
         initialColorKey={folder?.colorKey}
+        initialIconKey={folder?.iconKey}
         confirmLabel="Save"
         onClose={() => setRenameVisible(false)}
         onSubmit={handleRename}

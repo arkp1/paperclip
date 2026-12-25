@@ -1,14 +1,19 @@
+import { useCallback, useEffect, useRef, useState } from "react";
 import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Animated, {
+  Easing,
   interpolateColor,
   useAnimatedProps,
   useAnimatedStyle,
+  useSharedValue,
+  withTiming,
   type SharedValue,
 } from "react-native-reanimated";
 
 import { useReaderAudioInset } from "@/features/reader/audio/ReaderAudioProvider";
 
+import { useReducedMotion } from "@/shared/hooks/useReducedMotion";
 import { AppText } from "@/shared/ui/AppText";
 import { ScalePressable } from "@/shared/ui/ScalePressable";
 import { haptics } from "@/shared/utils/haptics";
@@ -17,7 +22,7 @@ import {
   CAPSULE_HEIGHT,
   styles,
 } from "@/styles/shared/ui/FloatingBottomNavigation.styles";
-import { spacing, useTheme } from "@/theme";
+import { motion, spacing, useTheme } from "@/theme";
 
 const CAPSULE_BOTTOM_GAP = spacing[5];
 const MIN_BOTTOM_INSET = spacing[4];
@@ -87,6 +92,8 @@ type MainTabBarProps = {
  * selection pill all read the same shared progress value as the page row, so
  * the indicator moves continuously with the finger instead of snapping.
  */
+type TabLayout = { x: number; width: number };
+
 export function MainTabBar({
   activeIndex,
   onSelect,
@@ -95,6 +102,28 @@ export function MainTabBar({
   const { theme } = useTheme();
   const { colors } = theme;
   const insets = useSafeAreaInsets();
+  const reduceMotion = useReducedMotion();
+  const [measuredSlots, setMeasuredSlots] = useState<TabLayout[]>([]);
+  const hasMeasuredRef = useRef(false);
+
+  const handleTabLayout = useCallback((index: number, layout: TabLayout) => {
+    setMeasuredSlots((previous) => {
+      const current = previous[index];
+      if (
+        current &&
+        Math.abs(current.x - layout.x) < 0.5 &&
+        Math.abs(current.width - layout.width) < 0.5
+      ) {
+        return previous;
+      }
+      const next = [...previous];
+      next[index] = layout;
+      if (!hasMeasuredRef.current && next.filter(Boolean).length === PAGE_COUNT) {
+        hasMeasuredRef.current = true;
+      }
+      return next;
+    });
+  }, []);
 
   const pillStyle = useAnimatedStyle(() => {
     const p = Math.max(
@@ -126,12 +155,17 @@ export function MainTabBar({
       x += width + ITEM_GAP;
     }
 
+    const fallbackX = fromX + (toX - fromX) * fraction - 2;
+    const fallbackWidth = fromWidth + (toWidth - fromWidth) * fraction + 4;
+    const fromSlot = measuredSlots[fromIndex];
+    const settled = fraction === 0 && fromIndex === activeIndex && Boolean(fromSlot);
+
     return {
-      left: fromX + (toX - fromX) * fraction - 2,
-      width: fromWidth + (toWidth - fromWidth) * fraction + 4,
+      transform: [{ translateX: settled && fromSlot ? fromSlot.x - 2 : fallbackX }],
+      width: settled && fromSlot ? fromSlot.width + 4 : fallbackWidth,
       opacity: 1,
     };
-  });
+  }, [activeIndex, measuredSlots]);
 
   return (
     <View
@@ -164,6 +198,8 @@ export function MainTabBar({
             icon={{ active: tab.activeIcon, inactive: tab.icon }}
             isFocused={activeIndex === index}
             scrollProgress={scrollProgress}
+            reduceMotion={reduceMotion}
+            onLayout={handleTabLayout}
             onPress={() => {
               haptics.selection();
               onSelect(tab.key);
@@ -181,6 +217,8 @@ type TabItemProps = {
   icon: { active: IconName; inactive: IconName };
   isFocused: boolean;
   scrollProgress: SharedValue<number>;
+  reduceMotion: boolean;
+  onLayout: (index: number, layout: TabLayout) => void;
   onPress: () => void;
 };
 
@@ -190,10 +228,20 @@ function TabItem({
   icon,
   isFocused,
   scrollProgress,
+  reduceMotion,
+  onLayout,
   onPress,
 }: TabItemProps) {
   const { theme } = useTheme();
   const { colors } = theme;
+  const labelOpacity = useSharedValue(isFocused ? 1 : 0);
+
+  useEffect(() => {
+    labelOpacity.value = withTiming(isFocused ? 1 : 0, {
+      duration: reduceMotion ? motion.reduceMotionFade : 150,
+      easing: Easing.out(Easing.cubic),
+    });
+  }, [isFocused, labelOpacity, reduceMotion]);
 
   const widthStyle = useAnimatedStyle(() => ({
     width:
@@ -207,7 +255,10 @@ function TabItem({
       0,
       1 - Math.abs(scrollProgress.value - index)
     );
-    return { transform: [{ scale: 1 + focus * 0.05 }] };
+    return {
+      opacity: 0.72 + focus * 0.28,
+      transform: [{ scale: reduceMotion ? 1 : 1 + focus * 0.05 }],
+    };
   });
 
   const iconProps = useAnimatedProps(() => {
@@ -224,14 +275,27 @@ function TabItem({
     };
   });
 
+  const labelStyle = useAnimatedStyle(() => {
+    const focus = Math.max(
+      0,
+      1 - Math.abs(scrollProgress.value - index)
+    );
+    return {
+      opacity: Math.max(0, Math.min(1, Math.max(focus, labelOpacity.value * focus))),
+    };
+  });
+
   return (
-    <Animated.View style={widthStyle}>
+    <Animated.View
+      style={widthStyle}
+      onLayout={(event) => onLayout(index, event.nativeEvent.layout)}
+    >
       <ScalePressable
         accessibilityRole="tab"
         accessibilityLabel={`${label} tab`}
         accessibilityState={{ selected: isFocused }}
         onPress={onPress}
-        scaleTo={0.96}
+        scaleTo={0.94}
         style={styles.item}
       >
         <Animated.View style={iconStyle}>
@@ -243,14 +307,16 @@ function TabItem({
         </Animated.View>
 
         {isFocused ? (
-          <AppText
-            variant="labelMedium"
-            color={colors.onPrimaryContainer}
-            numberOfLines={1}
-            style={styles.itemLabelText}
-          >
-            {label}
-          </AppText>
+          <Animated.View style={labelStyle}>
+            <AppText
+              variant="labelMedium"
+              color={colors.onPrimaryContainer}
+              numberOfLines={1}
+              style={styles.itemLabelText}
+            >
+              {label}
+            </AppText>
+          </Animated.View>
         ) : null}
       </ScalePressable>
     </Animated.View>

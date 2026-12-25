@@ -42,16 +42,20 @@ export function TopAppBar({
         />
       ) : null}
 
-      <AppText
-        variant={titleVariant}
-        numberOfLines={1}
-        ellipsizeMode="tail"
-        style={styles.title}
-        color={foreground}
-        accessibilityRole="header"
-      >
-        {title}
-      </AppText>
+      {title ? (
+        <AppText
+          variant={titleVariant}
+          numberOfLines={1}
+          ellipsizeMode="tail"
+          style={styles.title}
+          color={foreground}
+          accessibilityRole="header"
+        >
+          {title}
+        </AppText>
+      ) : (
+        <View style={styles.title} />
+      )}
 
       {actions ? <View style={styles.actions}>{actions}</View> : null}
     </View>

@@ -176,7 +176,8 @@ export async function getVaultFolderById(id: string): Promise<Folder | null> {
 
 export async function createVaultFolder(
   name: string,
-  colorKey: FolderColorKey
+  colorKey: FolderColorKey,
+  iconKey?: string | null
 ): Promise<Folder> {
   const generation = getPrivateVaultGeneration();
   const database = await getPrivateVault();
@@ -190,7 +191,7 @@ export async function createVaultFolder(
        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
       id,
       name,
-      null,
+      iconKey ?? null,
       colorKey,
       0,
       null,
@@ -247,6 +248,25 @@ export async function updateVaultFolderColor(
   const result = await database.runAsync(
     "UPDATE folders SET color_key = ?, updated_at = ? WHERE id = ?",
     colorKey,
+    Date.now(),
+    id
+  );
+  if (result.changes === 0) {
+    throw new FolderNotFoundError();
+  }
+  assertCurrentVaultGeneration(generation);
+}
+
+export async function updateVaultFolderIcon(
+  id: string,
+  iconKey: string | null
+): Promise<void> {
+  const generation = getPrivateVaultGeneration();
+  const database = await getPrivateVault();
+  assertCurrentVaultGeneration(generation);
+  const result = await database.runAsync(
+    "UPDATE folders SET icon_key = ?, updated_at = ? WHERE id = ?",
+    iconKey,
     Date.now(),
     id
   );

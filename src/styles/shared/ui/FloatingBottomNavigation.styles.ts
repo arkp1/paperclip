@@ -43,6 +43,7 @@ export const styles = StyleSheet.create({
   },
   selectionPill: {
     position: "absolute",
+    left: 0,
     top: 2,
     height: 52,
     borderRadius: 26,

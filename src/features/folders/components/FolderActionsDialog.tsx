@@ -1,3 +1,5 @@
+import { useEffect, useState } from "react";
+
 import type { Folder } from "@/features/folders/types";
 import type { MenuAnchor } from "@/shared/ui/MenuAnchor";
 import { OverflowMenu } from "@/shared/ui/OverflowMenu";
@@ -26,6 +28,16 @@ export function FolderActionsDialog({
   onDelete,
   onTogglePrivacy,
 }: FolderActionsDialogProps) {
+  // Keep the last folder snapshot frozen while OverflowMenu animates out so
+  // labels/icons never flip to defaults during exit.
+  const [displayedFolder, setDisplayedFolder] = useState<Folder | null>(folder);
+  useEffect(() => {
+    if (folder) {
+      setDisplayedFolder(folder);
+    }
+  }, [folder]);
+  const activeFolder = folder ?? displayedFolder;
+
   return (
     <OverflowMenu
       visible={visible && folder !== null}
@@ -33,8 +45,8 @@ export function FolderActionsDialog({
       onClose={onClose}
     >
       <ActionRow
-        icon={folder?.isPrivate ? "lock-open-outline" : "lock-outline"}
-        label={folder?.isPrivate ? "Remove from private" : "Make private"}
+        icon={activeFolder?.isPrivate ? "lock-open-outline" : "lock-outline"}
+        label={activeFolder?.isPrivate ? "Remove from private" : "Make private"}
         role="menuitem"
         onPress={onTogglePrivacy}
       />

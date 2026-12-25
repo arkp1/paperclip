@@ -30,3 +30,15 @@ export const haptics = {
     run(() => Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error));
   },
 };
+
+export function hapticSelection(): void {
+  haptics.selection();
+}
+
+export function hapticLight(): void {
+  haptics.light();
+}
+
+export function hapticSuccess(): void {
+  haptics.success();
+}

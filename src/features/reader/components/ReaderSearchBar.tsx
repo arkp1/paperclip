@@ -1,7 +1,9 @@
+import { useEffect, useRef, type ComponentRef } from "react";
 import { TextInput, View } from "react-native";
 
 import { IconButton } from "@/shared/ui/IconButton";
 import { AppText } from "@/shared/ui/AppText";
+import { dismissKeyboard } from "@/shared/utils/dismissKeyboard";
 import { styles } from "@/styles/features/reader/ReaderSearchBar.styles";
 import { useTheme } from "@/theme";
 
@@ -31,6 +33,20 @@ export function ReaderSearchBar({
   onClose,
 }: ReaderSearchBarProps) {
   const { theme } = useTheme();
+  const inputRef = useRef<ComponentRef<typeof TextInput>>(null);
+
+  useEffect(() => {
+    if (!visible) {
+      dismissKeyboard(inputRef.current);
+      return;
+    }
+    const timer = setTimeout(() => {
+      inputRef.current?.focus();
+    }, 80);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [visible]);
 
   if (!visible) {
     return null;
@@ -47,11 +63,13 @@ export function ReaderSearchBar({
       ]}
     >
       <TextInput
+        ref={inputRef}
         value={query}
         onChangeText={onQueryChange}
         placeholder="Search in article"
         placeholderTextColor={theme.colors.onSurfaceVariant}
-        autoFocus
+        editable={visible}
+        showSoftInputOnFocus={visible}
         returnKeyType="search"
         onSubmitEditing={onNext}
         style={[styles.input, { color: theme.colors.onSurface }]}
@@ -78,7 +96,10 @@ export function ReaderSearchBar({
         icon="close"
         label="Close search"
         size={20}
-        onPress={onClose}
+        onPress={() => {
+          dismissKeyboard(inputRef.current);
+          onClose();
+        }}
       />
     </View>
   );

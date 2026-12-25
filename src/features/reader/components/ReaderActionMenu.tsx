@@ -48,7 +48,7 @@ export function ReaderActionMenu({
       onClose={onClose}
     >
       <ActionRow icon="magnify" label="Search in article" onPress={() => run(onSearch)} />
-      <ActionRow icon="format-color-fill" label="Highlight paragraph" onPress={() => run(onAnnotate)} />
+      <ActionRow icon="format-color-fill" label="Highlight text" onPress={() => run(onAnnotate)} />
       <ActionRow icon="volume-high" label="Listen to article" onPress={() => run(onListen)} />
       <ActionRow icon="arrow-up" label="Jump to top" onPress={() => run(onJumpToTop)} />
       <ActionRow
