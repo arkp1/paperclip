@@ -226,14 +226,16 @@ export function FoldersScreen() {
                   icon="bookmark-multiple-outline"
                   title="All bookmarks"
                   subtitle={`${allCount} saved`}
+                  tone="accent"
                   onPress={() => router.push("/bookmarks/all")}
                 />
               </View>
               <View style={styles.smartGridItem}>
                 <SmartCollectionCard
                   icon="heart-outline"
-                  title="Favourites"
+                  title="Favorites"
                   subtitle={`${favoriteCount} saved`}
+                  tone="favorites"
                   onPress={() => router.push("/bookmarks/favourites")}
                 />
               </View>
@@ -242,6 +244,7 @@ export function FoldersScreen() {
                   icon="inbox-outline"
                   title="Uncategorized"
                   subtitle={`${uncategorizedCount} saved`}
+                  tone="uncategorized"
                   onPress={() => router.push("/bookmarks/uncategorized")}
                 />
               </View>
@@ -256,6 +259,7 @@ export function FoldersScreen() {
                           privateFolderCount === 1 ? "folder" : "folders"
                         }`
                   }
+                  tone="private"
                   onPress={() =>
                     router.push({
                       pathname: "/folders/private",

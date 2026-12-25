@@ -10,6 +10,8 @@ export const shapes = {
   sheet: 28,
   snackbar: 16,
   dialog: 28,
+  input: 999,
+  inputMultiline: 24,
   full: 999,
 } as const;
 

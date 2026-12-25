@@ -1,15 +1,21 @@
 import { useEffect, useRef, useState } from "react";
-import { StyleSheet } from "react-native";
+import { usePathname } from "expo-router";
+import { StyleSheet, View } from "react-native";
 import Animated, { FadeInDown, FadeOutDown } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { useReaderAudioInset } from "@/features/reader/audio/ReaderAudioProvider";
 import { AppText } from "@/shared/ui/AppText";
+import { getBarBottomOffset } from "@/shared/ui/FloatingBottomNavigation";
 import { useReducedMotion } from "@/shared/hooks/useReducedMotion";
-import { spacing, useTheme } from "@/theme";
+import { CAPSULE_HEIGHT } from "@/styles/shared/ui/FloatingBottomNavigation.styles";
+import { useTheme } from "@/theme";
 
 type Listener = (message: string) => void;
 
 let listener: Listener | null = null;
+
+const TAB_ROUTES = new Set(["/", "/folders", "/settings"]);
 
 export const appSnackbar = {
   show(message: string): void {
@@ -18,8 +24,10 @@ export const appSnackbar = {
 };
 
 export function AppSnackbarHost() {
-  const { theme } = useTheme();
+  const { isDark } = useTheme();
+  const pathname = usePathname();
   const insets = useSafeAreaInsets();
+  const audioInset = useReaderAudioInset();
   const reduceMotion = useReducedMotion();
   const [message, setMessage] = useState<string | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -47,38 +55,57 @@ export function AppSnackbarHost() {
     return null;
   }
 
+  const isTabScreen = TAB_ROUTES.has(pathname);
+  const bottomOffset = isTabScreen
+    ? getBarBottomOffset(insets.bottom) + CAPSULE_HEIGHT + 16
+    : insets.bottom + 16 + audioInset;
+
   return (
-    <Animated.View
-      entering={reduceMotion ? undefined : FadeInDown.duration(160)}
-      exiting={reduceMotion ? undefined : FadeOutDown.duration(120)}
+    <View
       pointerEvents="none"
-      accessibilityLiveRegion="polite"
-      style={[
-        styles.snackbar,
-        {
-          bottom: insets.bottom + 72,
-          backgroundColor: theme.colors.inverseSurface,
-        },
-      ]}
+      style={[styles.container, { bottom: bottomOffset }]}
     >
-      <AppText variant="bodyMedium" color={theme.colors.inverseOnSurface}>
-        {message}
-      </AppText>
-    </Animated.View>
+      <Animated.View
+        entering={reduceMotion ? undefined : FadeInDown.duration(160)}
+        exiting={reduceMotion ? undefined : FadeOutDown.duration(120)}
+        pointerEvents="none"
+        accessibilityLiveRegion="polite"
+        style={[
+          styles.snackbar,
+          {
+            backgroundColor: isDark ? "#1C1C1E" : "#1F1F1F",
+            borderColor: isDark ? "rgba(255, 255, 255, 0.14)" : "transparent",
+            borderWidth: isDark ? 1 : 0,
+          },
+        ]}
+      >
+        <AppText variant="bodyMedium" color="#FFFFFF" numberOfLines={2}>
+          {message}
+        </AppText>
+      </Animated.View>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  snackbar: {
+  container: {
     position: "absolute",
-    left: spacing[4],
-    right: spacing[4],
+    left: 0,
+    right: 0,
     zIndex: 100,
-    minHeight: 48,
+    alignItems: "center",
+  },
+  snackbar: {
+    alignSelf: "center",
+    maxWidth: "90%",
     justifyContent: "center",
-    paddingHorizontal: spacing[4],
-    paddingVertical: spacing[3],
-    borderRadius: 16,
+    paddingHorizontal: 18,
+    paddingVertical: 11,
+    borderRadius: 999,
     elevation: 8,
+    shadowColor: "#000000",
+    shadowOpacity: 0.24,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 4 },
   },
 });

@@ -8,6 +8,7 @@ import Animated, {
 } from "react-native-reanimated";
 
 import type { BookmarkViewMode } from "@/features/bookmarks/types";
+import { AppText } from "@/shared/ui/AppText";
 import { ScalePressable } from "@/shared/ui/ScalePressable";
 import { useReducedMotion } from "@/shared/hooks/useReducedMotion";
 import { MaterialCommunityIcons, type IconName } from "@/shared/ui/icons";
@@ -20,18 +21,23 @@ const OPTION_STEP = OPTION_SIZE + OPTION_GAP;
 const MAX_INDEX = 2;
 
 const VIEW_OPTIONS: { icon: IconName; label: string; mode: BookmarkViewMode }[] = [
-  { mode: "grid", icon: "view-grid-outline", label: "Grid layout" },
   { mode: "list", icon: "format-list-bulleted", label: "List layout" },
+  { mode: "grid", icon: "view-grid-outline", label: "Grid layout" },
   { mode: "cards", icon: "view-agenda-outline", label: "Cards layout" },
 ];
 
 type BookmarkViewSelectorProps = {
   viewMode: BookmarkViewMode;
   onChange: (mode: BookmarkViewMode) => void;
+  summary?: string;
 };
 
-export function BookmarkViewSelector({ viewMode, onChange }: BookmarkViewSelectorProps) {
-  const { theme } = useTheme();
+export function BookmarkViewSelector({
+  viewMode,
+  onChange,
+  summary,
+}: BookmarkViewSelectorProps) {
+  const { theme, isDark, amoled } = useTheme();
   const selectedIndex = Math.max(
     0,
     VIEW_OPTIONS.findIndex((option) => option.mode === viewMode)
@@ -111,14 +117,29 @@ export function BookmarkViewSelector({ viewMode, onChange }: BookmarkViewSelecto
     });
 
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, !summary && styles.containerEnd]}>
+      {summary ? (
+        <AppText
+          variant="bodyMedium"
+          color={theme.colors.onSurfaceVariant}
+          numberOfLines={1}
+          ellipsizeMode="tail"
+          style={styles.summary}
+        >
+          {summary}
+        </AppText>
+      ) : null}
+
       <GestureDetector gesture={dragSelection}>
         <View
           style={[
             styles.group,
             {
               backgroundColor: theme.colors.surface,
-              borderColor: theme.colors.outlineVariant,
+              borderColor:
+                amoled && isDark
+                  ? "rgba(255, 255, 255, 0.11)"
+                  : theme.colors.outlineVariant,
             },
           ]}
         >

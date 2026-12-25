@@ -5,7 +5,6 @@ import {
   Keyboard,
   Pressable,
   StyleSheet,
-  useWindowDimensions,
   View,
 } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
@@ -20,6 +19,7 @@ import Animated, {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { SaveLinkScreen } from "@/features/save-link/screens/SaveLinkScreen";
+import { useKeyboardInset } from "@/shared/hooks/useKeyboardInset";
 import { useReducedMotion } from "@/shared/hooks/useReducedMotion";
 import { useTheme } from "@/theme";
 
@@ -38,16 +38,21 @@ export function SaveLinkSheet({
   onClose,
   onSaved,
 }: SaveLinkSheetProps) {
-  const { theme } = useTheme();
+  const { theme, isDark, amoled } = useTheme();
   const insets = useSafeAreaInsets();
   const height = Dimensions.get("screen").height;
-  const { height: windowHeight } = useWindowDimensions();
-  const [keyboardHeight, setKeyboardHeight] = useState(0);
+  const {
+    keyboardOpen,
+    keyboardInset,
+    containerHeight,
+    onContainerLayout,
+  } = useKeyboardInset();
   const reduceMotion = useReducedMotion();
-  const expandedHeight = Math.max(320, height - insets.top);
+  const hostHeight = containerHeight > 0 ? containerHeight : height;
+  const expandedHeight = Math.max(320, hostHeight - insets.top - 12);
   const collapsedHeight = Math.min(
     expandedHeight,
-    Math.max(420, Math.round(height * 0.74))
+    Math.max(420, Math.round(hostHeight * 0.78))
   );
   const [mounted, setMounted] = useState(visible);
   const visibleRef = useRef(visible);
@@ -57,25 +62,18 @@ export function SaveLinkSheet({
   const sheetHeight = useSharedValue(0);
   const expanded = useSharedValue(0);
   const dragStart = useSharedValue(0);
+  const animatedKeyboardInset = useSharedValue(0);
 
   useEffect(() => {
-    const show = Keyboard.addListener("keyboardDidShow", (event) => {
-      setKeyboardHeight(event.endCoordinates.height);
-    });
-    const hide = Keyboard.addListener("keyboardDidHide", () => {
-      setKeyboardHeight(0);
-    });
-    return () => {
-      show.remove();
-      hide.remove();
-    };
-  }, []);
-
-  const windowResized = windowHeight < height - 1;
-  const keyboardLift = windowResized ? 0 : keyboardHeight;
-  const availableHeight = windowResized
-    ? windowHeight - insets.top
-    : height - insets.top - keyboardHeight;
+    animatedKeyboardInset.value = reduceMotion
+      ? keyboardInset
+      : withTiming(keyboardInset, { duration: 180, easing: SHEET_EASING });
+    if (visibleRef.current && keyboardOpen) {
+      expanded.value = 1;
+      animateTo(expandedHeight);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [animatedKeyboardInset, expandedHeight, keyboardInset, keyboardOpen, reduceMotion]);
 
   const animateTo = (value: number, close = false) => {
     if (reduceMotion) {
@@ -132,8 +130,9 @@ export function SaveLinkSheet({
   }, [mounted, visible]);
 
   const sheetStyle = useAnimatedStyle(() => ({
-    height: Math.min(sheetHeight.value, Math.max(320, availableHeight)),
-    bottom: keyboardLift,
+    height: Math.min(sheetHeight.value, expandedHeight),
+    maxHeight: expandedHeight,
+    paddingBottom: animatedKeyboardInset.value,
   }));
   const backdropStyle = useAnimatedStyle(() => ({
     opacity: Math.min(1, sheetHeight.value / expandedHeight) * 0.52,
@@ -245,7 +244,7 @@ export function SaveLinkSheet({
   }
 
   return (
-    <View style={styles.root}>
+    <View style={styles.root} onLayout={onContainerLayout}>
       <Animated.View
         pointerEvents="none"
         style={[
@@ -277,7 +276,13 @@ export function SaveLinkSheet({
           styles.sheet,
           {
             height: expandedHeight,
-            backgroundColor: theme.colors.surface,
+            backgroundColor: theme.colors.popup,
+            borderColor:
+              amoled && isDark
+                ? "rgba(255, 255, 255, 0.11)"
+                : theme.colors.popupBorder,
+            borderTopLeftRadius: theme.shapes.sheet,
+            borderTopRightRadius: theme.shapes.sheet,
           },
           sheetStyle,
         ]}
@@ -285,12 +290,7 @@ export function SaveLinkSheet({
           <View style={styles.header}>
             <GestureDetector gesture={drag}>
               <View collapsable={false} style={styles.dragArea}>
-                <View
-                  style={[
-                    styles.handle,
-                    { backgroundColor: theme.colors.outlineVariant },
-                  ]}
-                />
+                <View style={styles.handle} />
               </View>
             </GestureDetector>
           </View>
@@ -321,20 +321,19 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    borderTopLeftRadius: 30,
-    borderTopRightRadius: 30,
+    borderTopWidth: StyleSheet.hairlineWidth,
     overflow: "hidden",
     elevation: 20,
   },
   header: {
-    height: 44,
+    height: 36,
     paddingHorizontal: 20,
     flexDirection: "row",
     alignItems: "center",
   },
   dragArea: {
     flex: 1,
-    height: 44,
+    height: 36,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -342,6 +341,7 @@ const styles = StyleSheet.create({
     width: 36,
     height: 4,
     borderRadius: 2,
+    backgroundColor: "rgba(128, 120, 138, 0.45)",
   },
   content: {
     flex: 1,

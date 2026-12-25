@@ -90,10 +90,33 @@ export function HomeScreen() {
   const [previewRefreshing, setPreviewRefreshing] = useState(false);
   const [overviewIndex, setOverviewIndex] = useState(0);
   const prefetchedUris = useRef(new Set<string>());
-  const overviewBookmarks = useMemo(
-    () => bookmarks.slice(0, 4),
-    [bookmarks]
-  );
+  const overviewBookmarks = useMemo(() => {
+    const normalize = (value: string | null | undefined) =>
+      (value ?? "").trim().toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/\/+$/, "");
+
+    const score = (bookmark: Bookmark | BookmarkView): number => {
+      const hasThumb = Boolean(bookmark.previewImagePath);
+      const titleNorm = normalize(bookmark.title);
+      const domainNorm = normalize(bookmark.domain);
+      const hasRealTitle = Boolean(titleNorm) && titleNorm !== domainNorm;
+      if (hasThumb && hasRealTitle) {
+        return 0;
+      }
+      if (hasThumb) {
+        return 1;
+      }
+      if (hasRealTitle) {
+        return 2;
+      }
+      return 3;
+    };
+
+    return bookmarks
+      .map((bookmark, index) => ({ bookmark, index, tier: score(bookmark) }))
+      .sort((a, b) => a.tier - b.tier || a.index - b.index)
+      .slice(0, 4)
+      .map((entry) => entry.bookmark);
+  }, [bookmarks]);
 
   useEffect(() => {
     const nearbyUris = [
@@ -262,30 +285,6 @@ export function HomeScreen() {
             >
               paperclip
             </AppText>
-            <View
-              style={[
-                styles.betaBadge,
-                {
-                  backgroundColor: theme.colors.primaryContainer,
-                  borderColor: theme.colors.outlineVariant,
-                },
-              ]}
-            >
-              <AppText
-                variant="bodySmall"
-                color={theme.colors.onPrimaryContainer}
-                style={styles.betaText}
-              >
-                BETA
-              </AppText>
-            </View>
-          </View>
-
-          <View style={styles.hero}>
-            <AppText variant="eyebrow" color={theme.colors.primary}>
-              Your own little corner
-            </AppText>
-            <AppText variant="headlineLarge">Save now. Read later.</AppText>
           </View>
         </View>
 
@@ -400,7 +399,7 @@ export function HomeScreen() {
             title="No folders yet"
             description="Create a folder from Folders and it will appear here for quick access."
             action={{
-              label: "Go to Folders",
+              label: "Go to folders",
               onPress: () => router.navigate("/folders"),
             }}
           />
@@ -464,16 +463,15 @@ export function HomeScreen() {
             }}
           />
         ) : (
-          <View style={styles.grid}>
+          <View style={styles.list}>
             {bookmarks.map((bookmark: BookmarkView) => (
-              <View key={bookmark.id} style={styles.gridItem}>
-                <BookmarkCard
-                  bookmark={bookmark}
-                  variant="grid"
-                  onPress={openBookmark}
-                  onLongPress={setSelectedBookmark}
-                />
-              </View>
+              <BookmarkCard
+                key={bookmark.id}
+                bookmark={bookmark}
+                variant="list"
+                onPress={openBookmark}
+                onLongPress={setSelectedBookmark}
+              />
             ))}
           </View>
         )}
@@ -573,16 +571,7 @@ function QuickOverviewCard({
             uri={uri}
           />
 
-        <View pointerEvents="none" style={styles.overviewShade}>
-          {[0.04, 0.07, 0.11, 0.17, 0.24, 0.34, 0.47, 0.62].map(
-            (opacity, index) => (
-              <View
-                key={index}
-                style={[styles.overviewShadeBand, { opacity }]}
-              />
-            )
-          )}
-        </View>
+        <View pointerEvents="none" style={styles.overviewShade} />
 
         <View style={styles.overviewTitle}>
           <AppText
@@ -613,11 +602,8 @@ function OverviewThumbnail({
   const [imageFailed, setImageFailed] = useState(false);
   const [imageLoaded, setImageLoaded] = useState(false);
   const imageOpacity = useSharedValue(0);
-  const isDark = theme.scheme === "dark";
-  const placeholderColor = isDark ? "#2B2B2B" : "#E8E8E8";
-  const placeholderIconColor = isDark
-    ? "rgba(255, 255, 255, 0.36)"
-    : "rgba(0, 0, 0, 0.3)";
+  const placeholderColor = theme.colors.primaryContainer;
+  const placeholderIconColor = theme.colors.primary;
 
   useEffect(() => {
     setImageFailed(false);

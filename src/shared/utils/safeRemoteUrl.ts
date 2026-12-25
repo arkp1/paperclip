@@ -202,6 +202,93 @@ export function isPrivateHostname(hostname: string): boolean {
   return false;
 }
 
+/**
+ * Pure string/regex relative-URL resolver that avoids `new URL(input, base)`
+ * (which throws "not implemented" on Hermes/React Native).
+ */
+export function resolveUrlAgainstBase(
+  rawCandidate: string,
+  rawBase: string
+): string | null {
+  const candidate = rawCandidate.trim();
+  if (!candidate) {
+    return null;
+  }
+  if (/^https?:\/\//i.test(candidate)) {
+    return candidate;
+  }
+  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(candidate)) {
+    // Preserve non-http(s) schemes so isSafeRemoteHttpUrl rejects them.
+    return candidate;
+  }
+
+  const baseMatch = rawBase
+    .trim()
+    .match(/^(https?):\/\/([^/?#]+)([^?#]*)(\?[^#]*)?/i);
+  if (!baseMatch) {
+    return null;
+  }
+
+  const scheme = baseMatch[1].toLowerCase();
+  const authority = baseMatch[2];
+  const basePath = baseMatch[3] || "/";
+  const baseQuery = baseMatch[4] ?? "";
+  const origin = `${scheme}://${authority}`;
+
+  if (candidate.startsWith("//")) {
+    return `${scheme}:${candidate}`;
+  }
+  if (candidate.startsWith("/")) {
+    return `${origin}${candidate}`;
+  }
+  if (candidate.startsWith("?")) {
+    return `${origin}${basePath}${candidate}`;
+  }
+  if (candidate.startsWith("#")) {
+    return `${origin}${basePath}${baseQuery}${candidate}`;
+  }
+
+  // Split query/hash off the relative path before normalizing dot segments.
+  const suffixIndex = candidate.search(/[?#]/);
+  const relPath =
+    suffixIndex >= 0 ? candidate.slice(0, suffixIndex) : candidate;
+  const suffix = suffixIndex >= 0 ? candidate.slice(suffixIndex) : "";
+  const baseDir = basePath.slice(0, basePath.lastIndexOf("/") + 1) || "/";
+  const rawSegments = `${baseDir}${relPath}`.split("/");
+  const resolved: string[] = [];
+
+  for (let i = 0; i < rawSegments.length; i++) {
+    const segment = rawSegments[i];
+    if (segment === ".") {
+      if (i === rawSegments.length - 1) {
+        resolved.push("");
+      }
+      continue;
+    }
+    if (segment === "..") {
+      if (resolved.length > 0 && resolved[resolved.length - 1] !== "") {
+        resolved.pop();
+      } else if (resolved.length > 0) {
+        resolved.pop();
+        if (resolved.length > 0) {
+          resolved.pop();
+        }
+      }
+      if (i === rawSegments.length - 1) {
+        resolved.push("");
+      }
+      continue;
+    }
+    // Skip the single leading empty segment created by splitting at index 0.
+    if (i === 0 && segment === "") {
+      continue;
+    }
+    resolved.push(segment);
+  }
+
+  return `${origin}/${resolved.join("/")}${suffix}`;
+}
+
 export function isSafeRemoteHttpUrl(rawUrl: string): boolean {
   try {
     const parsed = new URL(rawUrl);
@@ -221,8 +308,8 @@ export function resolveSafeRedirectUrl(
   currentUrl: string,
   location: string
 ): string {
-  const next = new URL(location, currentUrl).toString();
-  if (!isSafeRemoteHttpUrl(next)) {
+  const next = resolveUrlAgainstBase(location, currentUrl);
+  if (!next || !isSafeRemoteHttpUrl(next)) {
     throw new Error("The redirect destination is not allowed.");
   }
   return next;

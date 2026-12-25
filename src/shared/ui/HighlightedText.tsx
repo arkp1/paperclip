@@ -1,10 +1,27 @@
 import { Text, type StyleProp, type TextStyle } from "react-native";
 
 import { AppText } from "@/shared/ui/AppText";
-import type { TypographyVariant } from "@/theme";
+import { useTheme, type TypographyVariant } from "@/theme";
 
-export const SEARCH_HIGHLIGHT_COLOR = "#F6D66B";
-export const SEARCH_HIGHLIGHT_TEXT_COLOR = "#2A2413";
+function withAlpha(color: string, alpha: number): string {
+  const normalized = color.trim().replace("#", "");
+  const full =
+    normalized.length === 3
+      ? normalized
+          .split("")
+          .map((char) => `${char}${char}`)
+          .join("")
+      : normalized;
+
+  if (!/^[0-9a-fA-F]{6}$/.test(full)) {
+    return color;
+  }
+
+  const r = Number.parseInt(full.slice(0, 2), 16);
+  const g = Number.parseInt(full.slice(2, 4), 16);
+  const b = Number.parseInt(full.slice(4, 6), 16);
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
 
 type HighlightedTextProps = {
   text: string;
@@ -18,8 +35,8 @@ type HighlightedTextProps = {
 };
 
 /**
- * Keeps the query visible in result cards. The yellow marker is deliberately
- * theme-independent so it reads the same in light, dark, and AMOLED modes.
+ * Keeps the query visible in result cards using a soft active-accent tint
+ * that stays legible across light, dark, and AMOLED themes.
  */
 export function HighlightedText({
   text,
@@ -28,9 +45,14 @@ export function HighlightedText({
   color,
   numberOfLines,
   style,
-  highlightColor = SEARCH_HIGHLIGHT_COLOR,
-  highlightTextColor = SEARCH_HIGHLIGHT_TEXT_COLOR,
+  highlightColor,
+  highlightTextColor,
 }: HighlightedTextProps) {
+  const { theme } = useTheme();
+  const resolvedHighlightColor =
+    highlightColor ?? withAlpha(theme.colors.primary, 0.25);
+  const resolvedHighlightTextColor =
+    highlightTextColor ?? theme.colors.onSurface;
   const needle = query.trim();
   if (!needle) {
     return (
@@ -78,8 +100,10 @@ export function HighlightedText({
             // only inputs that can change it.
             key={`${part.value}-${index}`}
             style={{
-              backgroundColor: highlightColor,
-              color: highlightTextColor,
+              backgroundColor: resolvedHighlightColor,
+              color: resolvedHighlightTextColor,
+              fontWeight: "700",
+              borderRadius: 4,
             }}
           >
             {part.value}

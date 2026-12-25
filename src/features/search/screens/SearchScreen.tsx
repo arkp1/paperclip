@@ -1,5 +1,5 @@
-import { useCallback, useState } from "react";
-import { FlatList, View } from "react-native";
+import { useCallback, useEffect, useState } from "react";
+import { Dimensions, FlatList, Keyboard, useWindowDimensions, View } from "react-native";
 import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -18,7 +18,6 @@ import { IconButton } from "@/shared/ui/IconButton";
 import { LoadingState } from "@/shared/ui/LoadingState";
 import { Screen } from "@/shared/ui/Screen";
 import { SearchField } from "@/shared/ui/SearchField";
-import { MaterialCommunityIcons } from "@/shared/ui/icons";
 import { styles } from "@/styles/features/search/SearchScreen.styles";
 import { spacing, useTheme } from "@/theme";
 
@@ -27,6 +26,9 @@ export function SearchScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const audioInset = useReaderAudioInset();
+  const screenHeight = Dimensions.get("screen").height;
+  const { height: windowHeight } = useWindowDimensions();
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
   const [query, setQuery] = useState("");
   const { results, status, errorMessage, reload } = useSearchBookmarks(query);
   const { allCount, status: countsStatus } = useCollectionCounts();
@@ -34,8 +36,28 @@ export function SearchScreen() {
     null
   );
 
+  useEffect(() => {
+    const show = Keyboard.addListener("keyboardDidShow", (event) => {
+      setKeyboardHeight(event.endCoordinates.height);
+    });
+    const hide = Keyboard.addListener("keyboardDidHide", () => {
+      setKeyboardHeight(0);
+    });
+    return () => {
+      show.remove();
+      hide.remove();
+    };
+  }, []);
+
   const trimmedQuery = query.trim();
   const libraryIsEmpty = countsStatus === "ready" && allCount === 0;
+  const windowResized = windowHeight < screenHeight - 1;
+  const keyboardBottomInset =
+    keyboardHeight > 0
+      ? windowResized
+        ? spacing[4] + audioInset
+        : keyboardHeight + spacing[4] + audioInset
+      : insets.bottom + spacing[6] + audioInset;
 
   const openBookmark = useCallback(
     (bookmark: Bookmark) => {
@@ -46,25 +68,17 @@ export function SearchScreen() {
 
   return (
     <Screen>
-      <View style={styles.headerRow}>
+      <View style={styles.topBar}>
         <IconButton icon="arrow-left" label="Go back" onPress={() => navigateBack(router)} />
-        <MaterialCommunityIcons
-          name="magnify"
-          size={22}
-          color={theme.colors.onSurfaceVariant}
-        />
-        <AppText variant="headlineLarge" accessibilityRole="header" style={styles.title}>
-          Find that thing.
-        </AppText>
-      </View>
 
-      <View style={styles.searchArea}>
-        <SearchField
-          value={query}
-          onChangeText={setQuery}
-          autoFocus
-          placeholder="Title, URL, note, or folder"
-        />
+        <View style={styles.searchArea}>
+          <SearchField
+            value={query}
+            onChangeText={setQuery}
+            autoFocus
+            placeholder="Title, URL, note, or folder"
+          />
+        </View>
       </View>
 
       <FlatList
@@ -77,9 +91,10 @@ export function SearchScreen() {
         removeClippedSubviews
         contentContainerStyle={[
           styles.listContent,
-          { paddingBottom: insets.bottom + spacing[6] + audioInset },
+          { paddingBottom: keyboardBottomInset },
         ]}
         keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
         ListEmptyComponent={
           status === "idle" ? (
             libraryIsEmpty ? (
@@ -89,11 +104,22 @@ export function SearchScreen() {
                 description="Save a link to Paperclip and search it by title, URL, note, or folder."
               />
             ) : (
-              <EmptyState
-                icon="magnify"
-                title="Search your library"
-                description="Find saved links by title, URL, note, domain, or folder name."
-              />
+              <View style={styles.idleEmpty}>
+                <AppText
+                  variant="headlineSmall"
+                  style={styles.centeredText}
+                  accessibilityRole="header"
+                >
+                  Find that thing.
+                </AppText>
+                <AppText
+                  variant="bodyMedium"
+                  color={theme.colors.onSurfaceVariant}
+                  style={styles.centeredText}
+                >
+                  Find saved links by title, URL, note, domain, or folder name.
+                </AppText>
+              </View>
             )
           ) : status === "loading" ? (
             <LoadingState compact message="Searching…" />

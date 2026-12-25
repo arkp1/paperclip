@@ -8,10 +8,15 @@ import { useTheme } from "@/theme";
 
 type LoadingStateProps = {
   message?: string;
+  messageColor?: string;
   compact?: boolean;
 };
 
-export function LoadingState({ message = "Loading…", compact = false }: LoadingStateProps) {
+export function LoadingState({
+  message = "Loading…",
+  messageColor,
+  compact = false,
+}: LoadingStateProps) {
   const { theme } = useTheme();
 
   return (
@@ -19,7 +24,10 @@ export function LoadingState({ message = "Loading…", compact = false }: Loadin
       <MaterialHost matchContents>
         <LoadingIndicator color={theme.colors.primary} />
       </MaterialHost>
-      <AppText variant="bodyMedium" color={theme.colors.onSurfaceVariant}>
+      <AppText
+        variant="bodyMedium"
+        color={messageColor ?? theme.colors.onSurfaceVariant}
+      >
         {message}
       </AppText>
     </View>

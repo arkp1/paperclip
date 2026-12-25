@@ -6,7 +6,10 @@ import { useFocusEffect, useRouter } from "expo-router";
 
 import { BookmarkCard } from "@/features/bookmarks/components/BookmarkCard";
 import { BookmarkActionsDialog } from "@/features/bookmarks/components/BookmarkActionsDialog";
-import { BookmarkSortDialog } from "@/features/bookmarks/components/BookmarkSortDialog";
+import {
+  BookmarkSortDialog,
+  formatBookmarkSortLabel,
+} from "@/features/bookmarks/components/BookmarkSortDialog";
 import { BookmarkViewSelector } from "@/features/bookmarks/components/BookmarkViewSelector";
 import { openBookmarkDestination } from "@/features/bookmarks/utils/openBookmarkDestination";
 import type { Bookmark, BookmarkViewMode } from "@/features/bookmarks/types";
@@ -242,7 +245,7 @@ export function FolderDetailsScreen({ folderId }: FolderDetailsScreenProps) {
     <Screen>
       <TopAppBar
         title={isLockedPrivate ? "Folder" : (folder?.name ?? "Folder")}
-        icon="folder-outline"
+        titleVariant="titleLarge"
         onBack={() => navigateBack(router)}
         actions={
           folder &&
@@ -277,7 +280,11 @@ export function FolderDetailsScreen({ folderId }: FolderDetailsScreenProps) {
       />
 
       {folder && status === "ready" && !isLockedPrivate && bookmarks.length > 0 ? (
-        <BookmarkViewSelector viewMode={viewMode} onChange={handleViewModeChange} />
+        <BookmarkViewSelector
+          viewMode={viewMode}
+          onChange={handleViewModeChange}
+          summary={`${bookmarks.length} saved · ${formatBookmarkSortLabel(sortMode)}`}
+        />
       ) : null}
 
       {status === "loading" || isLockedPrivate ? (

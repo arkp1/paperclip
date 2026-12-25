@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { View } from "react-native";
 
 import { AppText } from "@/shared/ui/AppText";
@@ -9,14 +10,20 @@ import { useTheme } from "@/theme";
 type ErrorStateProps = {
   message: string;
   title?: string;
+  titleColor?: string;
+  messageColor?: string;
   onRetry?: () => void;
+  actions?: ReactNode;
   compact?: boolean;
 };
 
 export function ErrorState({
   message,
   title = "Something went wrong",
+  titleColor,
+  messageColor,
   onRetry,
+  actions,
   compact = false,
 }: ErrorStateProps) {
   const { theme } = useTheme();
@@ -36,19 +43,26 @@ export function ErrorState({
       </View>
 
       <View style={styles.copy}>
-        <AppText variant="titleMedium" style={styles.centered} accessibilityRole="header">
+        <AppText
+          variant="titleMedium"
+          color={titleColor ?? theme.colors.onSurface}
+          style={styles.centered}
+          accessibilityRole="header"
+        >
           {title}
         </AppText>
         <AppText
           variant="bodyMedium"
-          color={theme.colors.onSurfaceVariant}
+          color={messageColor ?? theme.colors.onSurfaceVariant}
           style={styles.centered}
         >
           {message}
         </AppText>
       </View>
 
-      {onRetry ? (
+      {actions ? (
+        actions
+      ) : onRetry ? (
         <Button label="Try again" variant="tonal" onPress={onRetry} />
       ) : null}
     </View>

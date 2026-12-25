@@ -129,7 +129,7 @@ export const amoledColors: ColorScheme = {
   onSurface: "#F4F0FA",
   onSurfaceVariant: "#B9B3C4",
   outline: "#6F6975",
-  outlineVariant: "#3A3A3A",
+  outlineVariant: "rgba(255, 255, 255, 0.12)",
   scrim: "rgba(0, 0, 0, 0.7)",
   popup: "#1A1A1A",
   popupBorder: "#3A3A3A",

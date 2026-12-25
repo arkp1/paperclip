@@ -47,3 +47,5 @@ example
 /android
 credentials/
 
+
+.test-logs/

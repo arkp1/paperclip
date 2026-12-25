@@ -5,9 +5,17 @@ import {
   getVaultArticle,
   saveVaultArticle,
 } from "@/core/database/privateVaultRepository";
-import { getReadableBookmarkById } from "@/features/bookmarks/data/bookmarkRepository";
+import {
+  getReadableBookmarkById,
+  updateBookmarkMetadata,
+} from "@/features/bookmarks/data/bookmarkRepository";
+import { emitBookmarkChanged } from "@/features/bookmarks/services/bookmarkEvents";
 import { isReadableArticleUrl } from "@/features/reader/utils/isReadableArticleUrl";
-import { isSafeRemoteHttpUrl } from "@/shared/utils/safeRemoteUrl";
+import type { WebViewExtractionPayload } from "@/features/reader/utils/webViewExtractionScript";
+import {
+  isSafeRemoteHttpUrl,
+  resolveUrlAgainstBase,
+} from "@/shared/utils/safeRemoteUrl";
 import {
   BROWSER_HTML_HEADERS,
   fetchSafeRemote,
@@ -41,11 +49,19 @@ export type CachedArticle = {
 };
 
 const CACHE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
-const ARTICLE_CACHE_VERSION = 2;
+const ARTICLE_CACHE_VERSION = 3;
 const MAX_ARTICLE_IMAGES = 20;
 const MAX_HTML_CHARACTERS = 1_500_000;
 const MAX_HTML_BYTES = 3_000_000;
 const REQUEST_TIMEOUT_MS = 10_000;
+export const MIN_ARTICLE_WORDS = 120;
+
+export class NeedsWebViewError extends Error {
+  constructor(message = "Article requires browser rendering.") {
+    super(message);
+    this.name = "NeedsWebViewError";
+  }
+}
 
 /**
  * Loads cached article text for a bookmark, or downloads and caches it.
@@ -183,6 +199,260 @@ async function saveArticle(
   });
 }
 
+function countArticleWords(blocks: ArticleBlock[]): number {
+  return blocks.reduce(
+    (count, block) =>
+      count +
+      (block.type === "image"
+        ? 0
+        : block.text.trim()
+          ? block.text.trim().split(/\s+/).length
+          : 0),
+    0
+  );
+}
+
+function isBotChallengeHtml(html: string): boolean {
+  const sample = html.slice(0, 60_000);
+  return (
+    /\bjust a moment\b/i.test(sample) ||
+    /cf-browser-verification|cf_chl_opt|challenge-platform/i.test(sample) ||
+    /captcha-delivery\.com|\bdatadome\b/i.test(sample) ||
+    /\bpx-captcha\b|_pxCaptcha/i.test(sample) ||
+    /\bg-recaptcha\b|\bhcaptcha\b/i.test(sample) ||
+    /please enable javascript|enable javascript to continue|javascript is required|turn on javascript/i.test(
+      sample
+    )
+  );
+}
+
+function pickJsonLdImage(value: unknown): string | null {
+  if (typeof value === "string") {
+    return value;
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      const found = pickJsonLdImage(item);
+      if (found) {
+        return found;
+      }
+    }
+    return null;
+  }
+  if (
+    value &&
+    typeof value === "object" &&
+    "url" in value &&
+    typeof (value as { url?: unknown }).url === "string"
+  ) {
+    return (value as { url: string }).url;
+  }
+  return null;
+}
+
+function extractJsonLdArticle(
+  html: string,
+  baseUrl: string
+): { blocks: ArticleBlock[]; title: string | null; leadImage: string | null; wordCount: number } | null {
+  const scriptPattern =
+    /<script[^>]*type\s*=\s*["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi;
+  let bestText = "";
+  let bestTitle: string | null = null;
+  let bestImage: string | null = null;
+
+  const walk = (node: unknown): void => {
+    if (!node) {
+      return;
+    }
+    if (Array.isArray(node)) {
+      for (const item of node) {
+        walk(item);
+      }
+      return;
+    }
+    if (typeof node !== "object") {
+      return;
+    }
+    const record = node as Record<string, unknown>;
+    if (Array.isArray(record["@graph"])) {
+      walk(record["@graph"]);
+    }
+    if (typeof record.articleBody === "string") {
+      const decoded = normalizeText(decodeEntities(stripTags(record.articleBody)));
+      const words = decoded ? decoded.split(/\s+/).length : 0;
+      const bestWords = bestText ? bestText.split(/\s+/).length : 0;
+      if (words > bestWords) {
+        bestText = decodeEntities(record.articleBody).trim();
+        if (typeof record.headline === "string") {
+          bestTitle = normalizeText(decodeEntities(record.headline)) || bestTitle;
+        }
+        const img = pickJsonLdImage(record.image);
+        if (img) {
+          bestImage = safeImageUrl(img, baseUrl) ?? bestImage;
+        }
+      }
+    }
+  };
+
+  let match: RegExpExecArray | null;
+  while ((match = scriptPattern.exec(html))) {
+    const raw = (match[1] ?? "").trim();
+    if (!raw) {
+      continue;
+    }
+    try {
+      walk(JSON.parse(raw));
+    } catch {
+      // Ignore malformed JSON-LD blocks.
+    }
+  }
+
+  if (!bestText) {
+    return null;
+  }
+
+  let paragraphs = bestText
+    .split(/\n\s*\n|\r\n\s*\r\n/)
+    .map((p) => normalizeText(stripTags(p)))
+    .filter((p) => p.length > 0);
+  if (paragraphs.length === 1 && bestText.length > 600) {
+    const splitLines = bestText
+      .split(/\n+/)
+      .map((p) => normalizeText(stripTags(p)))
+      .filter((p) => p.length > 0);
+    if (splitLines.length > 1) {
+      paragraphs = splitLines;
+    }
+  }
+
+  const blocks: ArticleBlock[] = [];
+  if (bestImage) {
+    blocks.push({
+      type: "image",
+      src: bestImage,
+      alt: bestTitle ?? "Article image",
+    });
+  }
+  for (const text of paragraphs) {
+    blocks.push({ type: "paragraph", text });
+  }
+  const wordCount = countArticleWords(blocks);
+  return blocks.length > 0
+    ? { blocks, title: bestTitle, leadImage: bestImage, wordCount }
+    : null;
+}
+
+function sanitizeExtractedHtml(rawHtml: string): string {
+  return rawHtml
+    .replace(/<!--[\s\S]*?-->/g, " ")
+    .replace(
+      /<(script|style|iframe|object|embed|noscript|nav|header|footer|aside|form|svg|button)(?=\s|>)[\s\S]*?<\/\1\s*>/gi,
+      " "
+    )
+    .replace(/\s+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "");
+}
+
+/**
+ * Converts a Tier 2 or interactive WebView extraction payload into sanitized
+ * offline blocks, persists them in SQLite `article_contents`, and backfills
+ * missing/bare-domain bookmark metadata.
+ */
+export async function saveWebViewExtractedArticle(
+  bookmarkId: string,
+  payload: WebViewExtractionPayload,
+  minWords = 60
+): Promise<CachedArticle | null> {
+  const bookmark = await getReadableBookmarkById(bookmarkId);
+  if (!bookmark) {
+    throw new Error("This saved link no longer exists.");
+  }
+
+  const baseUrl = payload.url || bookmark.originalUrl;
+  const sanitized = sanitizeExtractedHtml(payload.content ?? "");
+  let blocks = extractBlocks(sanitized, baseUrl);
+  let wordCount = countArticleWords(blocks);
+
+  if (wordCount < minWords && payload.textContent) {
+    const fallbackBlocks = payload.textContent
+      .split(/\n\s*\n|\n+/)
+      .map((p) => normalizeText(p))
+      .filter((p) => p.length >= 25)
+      .map<ArticleBlock>((text) => ({ type: "paragraph", text }));
+    const fallbackWords = countArticleWords(fallbackBlocks);
+    if (fallbackWords > wordCount) {
+      blocks = fallbackBlocks;
+      wordCount = fallbackWords;
+    }
+  }
+
+  if (blocks.length === 0 || wordCount < minWords) {
+    return null;
+  }
+
+  const safeLead = payload.leadImage
+    ? safeImageUrl(payload.leadImage, baseUrl)
+    : null;
+  if (safeLead && !blocks.some((block) => block.type === "image")) {
+    blocks = [
+      {
+        type: "image",
+        src: safeLead,
+        alt: payload.title?.trim() || bookmark.title || "Article image",
+      },
+      ...blocks,
+    ];
+  }
+
+  const article: CachedArticle = {
+    blocks,
+    wordCount,
+    fetchedAt: Date.now(),
+  };
+
+  await saveArticle(bookmarkId, article);
+
+  // Backfill bare-domain title / excerpt when missing (public bookmarks only).
+  void withPrivacyWriteLock(async () => {
+    if ((await getBookmarkPrivacy(bookmarkId)) !== "public") {
+      return;
+    }
+    const current = await getReadableBookmarkById(bookmarkId);
+    if (!current) {
+      return;
+    }
+    const normalize = (v: string | null | undefined) =>
+      (v ?? "").trim().toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/\/+$/, "");
+    const titleIsDomain =
+      !current.title.trim() ||
+      normalize(current.title) === normalize(current.domain);
+    const extractedTitle =
+      titleIsDomain && payload.title?.trim() ? payload.title.trim() : null;
+    const excerpt =
+      !current.description && payload.excerpt?.trim()
+        ? payload.excerpt.trim().slice(0, 400)
+        : null;
+    if (!extractedTitle && !excerpt) {
+      return;
+    }
+    await updateBookmarkMetadata(bookmarkId, {
+      title: extractedTitle,
+      description: excerpt,
+      sourceName: null,
+      canonicalUrl: null,
+      previewStatus: current.previewStatus,
+      previewFetchedAt: Date.now(),
+      previewImagePath: current.previewImagePath,
+    });
+    emitBookmarkChanged(bookmarkId);
+  }).catch(() => undefined);
+
+  void cacheArticleImagesForBookmark(bookmarkId, article).catch(() => {
+    // Text remains readable offline even if image caching fails.
+  });
+
+  return article;
+}
+
 async function fetchArticle(url: string): Promise<CachedArticle> {
   assertFetchableArticleUrl(url);
 
@@ -195,8 +465,16 @@ async function fetchArticle(url: string): Promise<CachedArticle> {
       headers: BROWSER_HTML_HEADERS,
     });
 
+    if (
+      response.status === 401 ||
+      response.status === 403 ||
+      response.status === 429
+    ) {
+      await response.body?.cancel().catch(() => undefined);
+      throw new NeedsWebViewError(`HTTP ${response.status}`);
+    }
     if (!response.ok) {
-      throw new Error("The article could not be downloaded.");
+      throw new NeedsWebViewError(`HTTP ${response.status}`);
     }
     if (!isReadableArticleUrl(finalUrl)) {
       throw new Error("This link cannot be read in the app.");
@@ -212,16 +490,28 @@ async function fetchArticle(url: string): Promise<CachedArticle> {
       MAX_HTML_BYTES,
       MAX_HTML_CHARACTERS
     );
-    const blocks = extractBlocks(html, finalUrl);
-    if (blocks.length === 0) {
-      throw new Error("No readable article text was found.");
+
+    const htmlBlocks = extractBlocks(html, finalUrl);
+    let blocks = htmlBlocks;
+    let wordCount = countArticleWords(blocks);
+
+    if (wordCount < MIN_ARTICLE_WORDS) {
+      const jsonLd = extractJsonLdArticle(html, finalUrl);
+      if (jsonLd && jsonLd.wordCount > wordCount) {
+        blocks = jsonLd.blocks;
+        wordCount = jsonLd.wordCount;
+      }
     }
 
-    const wordCount = blocks.reduce(
-      (count, block) =>
-        count + (block.type === "image" ? 0 : block.text.split(/\s+/).length),
-      0
-    );
+    if (isBotChallengeHtml(html) && wordCount < MIN_ARTICLE_WORDS) {
+      throw new NeedsWebViewError("Bot challenge or JavaScript required.");
+    }
+
+    if (blocks.length === 0 || wordCount < MIN_ARTICLE_WORDS) {
+      throw new NeedsWebViewError(
+        `Insufficient article text (${wordCount} words).`
+      );
+    }
 
     return { blocks, wordCount, fetchedAt: Date.now() };
   } finally {
@@ -337,15 +627,11 @@ function readAttribute(attributes: string, name: string): string | null {
 }
 
 function safeImageUrl(source: string, baseUrl: string): string | null {
-  try {
-    const resolved = new URL(decodeEntities(source), baseUrl);
-    if (!isSafeRemoteHttpUrl(resolved.toString())) {
-      return null;
-    }
-    return resolved.toString();
-  } catch {
+  const resolved = resolveUrlAgainstBase(decodeEntities(source), baseUrl);
+  if (!resolved || !isSafeRemoteHttpUrl(resolved)) {
     return null;
   }
+  return resolved;
 }
 
 function stripTags(value: string): string {

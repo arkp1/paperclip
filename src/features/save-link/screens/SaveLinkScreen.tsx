@@ -1,14 +1,17 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ComponentRef } from "react";
 import { Image } from "expo-image";
 import * as Clipboard from "expo-clipboard";
 import {
-  AppState,
+  Keyboard,
   KeyboardAvoidingView,
   Platform,
+  Pressable,
   ScrollView,
+  TextInput,
   View,
 } from "react-native";
-import { useFocusEffect, useRouter, useLocalSearchParams } from "expo-router";
+import Animated, { FadeInDown } from "react-native-reanimated";
+import { useRouter, useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import {
@@ -27,6 +30,7 @@ import {
   type LinkMetadata,
 } from "@/features/save-link/services/metadataService";
 import { openBookmarkDestination } from "@/features/bookmarks/utils/openBookmarkDestination";
+import { useReducedMotion } from "@/shared/hooks/useReducedMotion";
 import { navigateBack } from "@/shared/navigation/navigateBack";
 import { haptics } from "@/shared/utils/haptics";
 import { appSnackbar } from "@/shared/ui/appSnackbar";
@@ -43,12 +47,7 @@ import {
   previewImageStyle,
   styles,
 } from "@/styles/features/save-link/SaveLinkScreen.styles";
-import {
-  folderColors,
-  pickFolderColorKey,
-  spacing,
-  useTheme,
-} from "@/theme";
+import { spacing, useTheme } from "@/theme";
 
 export function SaveLinkScreen({
   embedded = false,
@@ -59,15 +58,18 @@ export function SaveLinkScreen({
   onSaved?: (folderId: string | null) => void;
   onRequestClose?: () => void;
 } = {}) {
-  const { theme } = useTheme();
+  const { theme, isDark, amoled } = useTheme();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const audioInset = useReaderAudioInset();
+  const reduceMotion = useReducedMotion();
   const { folders } = useFolders();
   const params = useLocalSearchParams<{ sharedUrl?: string | string[] }>();
   const sharedUrlParam =
     typeof params.sharedUrl === "string" ? params.sharedUrl : null;
   const handledSharedUrl = useRef<string | null>(null);
+  const urlInputRef = useRef<ComponentRef<typeof TextInput>>(null);
+  const [urlFocused, setUrlFocused] = useState(false);
 
   const [url, setUrl] = useState("");
   const [title, setTitle] = useState("");
@@ -82,30 +84,23 @@ export function SaveLinkScreen({
   const [metadataStatus, setMetadataStatus] = useState<
     "idle" | "loading" | "ready" | "unavailable"
   >("idle");
-  const [clipboardHasText, setClipboardHasText] = useState(false);
   const [duplicateHint, setDuplicateHint] = useState<Bookmark | null>(null);
+  const [keyboardOpen, setKeyboardOpen] = useState(false);
   const titleEditedRef = useRef(false);
   const lastDestinationRef = useRef<string | null>(null);
 
-  const refreshClipboardState = useCallback(async () => {
-    try {
-      setClipboardHasText(await Clipboard.hasStringAsync());
-    } catch {
-      setClipboardHasText(false);
-    }
+  useEffect(() => {
+    const show = Keyboard.addListener("keyboardDidShow", () => {
+      setKeyboardOpen(true);
+    });
+    const hide = Keyboard.addListener("keyboardDidHide", () => {
+      setKeyboardOpen(false);
+    });
+    return () => {
+      show.remove();
+      hide.remove();
+    };
   }, []);
-
-  useFocusEffect(
-    useCallback(() => {
-      void refreshClipboardState();
-      const subscription = AppState.addEventListener("change", (state) => {
-        if (state === "active") {
-          void refreshClipboardState();
-        }
-      });
-      return () => subscription.remove();
-    }, [refreshClipboardState])
-  );
 
   useEffect(() => {
     if (!sharedUrlParam || handledSharedUrl.current === sharedUrlParam) {
@@ -176,15 +171,18 @@ export function SaveLinkScreen({
   }, [url]);
 
   const parsedUrl = validateHttpUrl(url);
+  const parsedUrlValue = parsedUrl.valid ? parsedUrl.url : null;
   const previewDomain = parsedUrl.valid ? parsedUrl.domain : null;
+  const hasUrl = url.trim().length > 0;
+  const showPreview = parsedUrl.valid || metadataStatus !== "idle";
 
   useEffect(() => {
     let cancelled = false;
     setDuplicateHint(null);
-    if (!parsedUrl.valid) {
+    if (!parsedUrlValue) {
       return;
     }
-    const targetUrl = parsedUrl.url;
+    const targetUrl = parsedUrlValue;
     const timer = setTimeout(() => {
       void findBookmarkByUrl(targetUrl)
         .then((existing) => {
@@ -198,19 +196,57 @@ export function SaveLinkScreen({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [parsedUrl.valid, url]);
+  }, [parsedUrlValue]);
+
   const previewTitle = title.trim() || previewDomain || "Your saved link";
-  const previewTint = folderColors[pickFolderColorKey(previewDomain ?? url)];
   const selectedFolder = folders.find((folder) => folder.id === folderId);
   const folderLabel = selectedFolder?.name ?? "Uncategorized";
   const metadataMessage =
     metadataStatus === "loading"
       ? "Fetching preview…"
       : metadataStatus === "ready"
-        ? "Preview found · title and description saved"
+        ? previewDomain ?? "Preview ready"
         : metadataStatus === "unavailable"
-          ? "Preview unavailable · you can still save the link"
-          : "Preview pending";
+          ? `${previewDomain ?? "Link"} · preview unavailable`
+          : previewDomain ?? "Preview pending";
+
+  const isAmoled = amoled && isDark;
+  // Match outlined input cutout/label background exactly to the parent surface.
+  const fieldContainerColor = embedded
+    ? theme.colors.popup
+    : theme.colors.background;
+  const cardBorderColor = isAmoled
+    ? "rgba(255, 255, 255, 0.11)"
+    : theme.colors.outlineVariant;
+  const cardSurfaceColor = isAmoled
+    ? theme.colors.surfaceContainer
+    : theme.colors.surface;
+  const helperColor = embedded
+    ? theme.colors.popupMuted
+    : theme.colors.onSurfaceVariant;
+
+  const handlePaste = () => {
+    void Clipboard.getStringAsync()
+      .then((text) => {
+        const trimmed = text.trim();
+        const validation = validateHttpUrl(trimmed);
+        if (!validation.valid) {
+          setUrlError("The clipboard does not contain a valid link.");
+          return;
+        }
+        haptics.light();
+        setUrl(validation.url);
+        setUrlError(null);
+        urlInputRef.current?.focus();
+      })
+      .catch(() => setUrlError("The clipboard could not be read."));
+  };
+
+  const handleClearUrl = () => {
+    setUrl("");
+    setUrlError(null);
+    urlInputRef.current?.focus();
+  };
 
   const performSave = async (allowDuplicate: boolean) => {
     const validation = validateHttpUrl(url);
@@ -272,6 +308,11 @@ export function SaveLinkScreen({
   };
 
   const Container = embedded ? View : Screen;
+  const footerBottomPadding = embedded
+    ? keyboardOpen
+      ? spacing[3]
+      : Math.max(insets.bottom, spacing[3])
+    : insets.bottom + spacing[3] + (keyboardOpen ? 0 : audioInset);
 
   return (
     <Container style={embedded ? styles.flex : undefined}>
@@ -284,7 +325,7 @@ export function SaveLinkScreen({
             color={theme.colors.onSurfaceVariant}
           />
           <AppText variant="headlineMedium" accessibilityRole="header" style={styles.title}>
-            Save a link
+            Save link
           </AppText>
         </View>
       ) : null}
@@ -295,123 +336,113 @@ export function SaveLinkScreen({
       >
         <ScrollView
           style={styles.flex}
-          contentContainerStyle={[
-            styles.content,
-            { paddingBottom: insets.bottom + spacing[8] + (embedded ? 0 : audioInset) },
-          ]}
+          contentContainerStyle={styles.content}
           keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
         >
-          <AppText variant="bodyMedium" color={theme.colors.onSurfaceVariant}>
-            A little context makes it easier to find later.
-          </AppText>
-
-          <AppText variant="eyebrow" color={theme.colors.primary}>
-            Link preview
-          </AppText>
-
-          <View
-            style={[
-              styles.previewCard,
-              {
-                backgroundColor: theme.colors.surface,
-                borderColor: theme.colors.outlineVariant,
-              },
-            ]}
-          >
-            <View style={[styles.previewCover, { backgroundColor: previewTint.background }]}>
-              <MaterialCommunityIcons
-                name="link-variant"
-                size={34}
-                color={previewTint.foreground}
-              />
-              {metadata?.imageUrl ? (
-                <Image
-                  source={{ uri: metadata.imageUrl }}
-                  style={previewImageStyle}
-                  contentFit="cover"
-                  cachePolicy="memory-disk"
-                  accessible={false}
-                />
-              ) : null}
-            </View>
-
-            <View style={styles.previewCopy}>
-              <AppText variant="titleLarge" numberOfLines={2}>
-                {previewTitle}
+          <View style={styles.intro}>
+            {embedded ? (
+              <AppText variant="titleLarge" style={styles.sheetTitle} accessibilityRole="header">
+                Save link
               </AppText>
-              <AppText variant="bodySmall" color={theme.colors.onSurfaceVariant}>
-                {previewDomain ?? "Paste a link to preview it"}
-              </AppText>
-              {metadata?.description ? (
-                <AppText
-                  variant="bodySmall"
-                  color={theme.colors.onSurfaceVariant}
-                  numberOfLines={2}
-                >
-                  {metadata.description}
-                </AppText>
-              ) : null}
-              <AppText variant="bodySmall" color={theme.colors.onSurfaceVariant}>
-                {metadataMessage}
-              </AppText>
-            </View>
+            ) : null}
+            <AppText variant="bodySmall" color={helperColor}>
+              A little context makes it easier to find later.
+            </AppText>
           </View>
 
-          <TextField
-            label="URL"
-            value={url}
-            onChangeText={(value) => {
-              setUrl(value);
-              if (urlError) {
-                setUrlError(null);
-              }
-            }}
-            placeholder="https://example.com/article"
-            autoFocus={!sharedUrlParam}
-            keyboardType="uri"
-            error={urlError}
-          />
-
-          {clipboardHasText && !url ? (
-            <ScalePressable
-              accessibilityRole="button"
-              accessibilityLabel="Paste link from clipboard"
-              onPress={() => {
-                void Clipboard.getStringAsync()
-                  .then((text) => {
-                    const validation = validateHttpUrl(text.trim());
-                    if (!validation.valid) {
-                      setUrlError("The clipboard does not contain a valid link.");
-                      return;
-                    }
-                    setUrl(validation.url);
-                    setUrlError(null);
-                  })
-                  .catch(() =>
-                    setUrlError("The clipboard could not be read.")
-                  );
-              }}
-              scaleTo={0.99}
+          <View style={styles.urlFieldWrapper}>
+            <View
               style={[
-                styles.clipboardChip,
+                styles.urlField,
                 {
-                  backgroundColor: theme.colors.primaryContainer,
+                  backgroundColor: fieldContainerColor,
+                  borderColor: urlError
+                    ? theme.colors.error
+                    : urlFocused
+                      ? theme.colors.primary
+                      : cardBorderColor,
+                  borderWidth: urlFocused || urlError ? 1.5 : 1,
+                  borderRadius: theme.shapes.input,
                 },
               ]}
             >
-              <MaterialCommunityIcons
-                name="content-paste"
-                size={18}
-                color={theme.colors.onPrimaryContainer}
-              />
               <AppText
-                variant="labelLarge"
-                color={theme.colors.onPrimaryContainer}
+                variant="labelMedium"
+                color={
+                  urlError
+                    ? theme.colors.error
+                    : urlFocused
+                      ? theme.colors.primary
+                      : helperColor
+                }
+                style={[
+                  styles.urlFloatingLabel,
+                  { backgroundColor: fieldContainerColor },
+                ]}
               >
-                Paste link from clipboard
+                URL
               </AppText>
-            </ScalePressable>
-          ) : null}
+
+              <TextInput
+                ref={urlInputRef}
+                value={url}
+                onChangeText={(value) => {
+                  setUrl(value);
+                  if (urlError) {
+                    setUrlError(null);
+                  }
+                }}
+                onFocus={() => setUrlFocused(true)}
+                onBlur={() => setUrlFocused(false)}
+                placeholder="https://example.com/article"
+                placeholderTextColor={theme.colors.onSurfaceVariant}
+                selectionColor={theme.colors.primary}
+                cursorColor={theme.colors.primary}
+                autoFocus={!sharedUrlParam}
+                keyboardType="url"
+                autoCapitalize="none"
+                autoCorrect={false}
+                accessibilityLabel="URL"
+                style={[styles.urlInput, { color: theme.colors.onSurface }]}
+              />
+
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={hasUrl ? "Clear URL" : "Paste link"}
+                onPress={hasUrl ? handleClearUrl : handlePaste}
+                android_ripple={{
+                  color: isDark
+                    ? "rgba(255, 255, 255, 0.14)"
+                    : "rgba(0, 0, 0, 0.10)",
+                  borderless: true,
+                  radius: 21,
+                }}
+                style={styles.urlIconButton}
+              >
+                <MaterialCommunityIcons
+                  name={hasUrl ? "close" : "content-paste"}
+                  size={20}
+                  color={
+                    hasUrl
+                      ? theme.colors.onSurfaceVariant
+                      : theme.colors.primary
+                  }
+                />
+              </Pressable>
+            </View>
+
+            {urlError ? (
+              <AppText
+                variant="bodySmall"
+                color={theme.colors.error}
+                style={styles.urlError}
+                accessibilityLiveRegion="polite"
+              >
+                {urlError}
+              </AppText>
+            ) : null}
+          </View>
 
           {duplicateHint ? (
             <AppText
@@ -423,6 +454,54 @@ export function SaveLinkScreen({
             </AppText>
           ) : null}
 
+          {showPreview ? (
+            <Animated.View
+              entering={reduceMotion ? undefined : FadeInDown.duration(180)}
+              style={[
+                styles.previewCard,
+                {
+                  backgroundColor: cardSurfaceColor,
+                  borderColor: cardBorderColor,
+                },
+              ]}
+            >
+              <View
+                style={[
+                  styles.previewThumb,
+                  { backgroundColor: theme.colors.primaryContainer },
+                ]}
+              >
+                <MaterialCommunityIcons
+                  name="link-variant"
+                  size={24}
+                  color={theme.colors.primary}
+                />
+                {metadata?.imageUrl ? (
+                  <Image
+                    source={{ uri: metadata.imageUrl }}
+                    style={previewImageStyle}
+                    contentFit="cover"
+                    cachePolicy="memory-disk"
+                    accessible={false}
+                  />
+                ) : null}
+              </View>
+
+              <View style={styles.previewCopy}>
+                <AppText variant="titleSmall" numberOfLines={2}>
+                  {previewTitle}
+                </AppText>
+                <AppText
+                  variant="bodySmall"
+                  color={theme.colors.onSurfaceVariant}
+                  numberOfLines={1}
+                >
+                  {metadataMessage}
+                </AppText>
+              </View>
+            </Animated.View>
+          ) : null}
+
           <TextField
             label="Title (optional)"
             value={title}
@@ -431,6 +510,7 @@ export function SaveLinkScreen({
               titleEditedRef.current = true;
             }}
             placeholder="A short, recognizable title"
+            containerColor={fieldContainerColor}
           />
 
           <TextField
@@ -438,65 +518,81 @@ export function SaveLinkScreen({
             value={note}
             onChangeText={setNote}
             placeholder="Why are you saving this?"
+            containerColor={fieldContainerColor}
             multiline
           />
 
-          <AppText variant="eyebrow" color={theme.colors.primary}>
-            Save to folder
-          </AppText>
+          <View style={styles.folderSection}>
+            <AppText variant="bodySmall" color={helperColor}>
+              Save to folder
+            </AppText>
 
-          <ScalePressable
-            accessibilityRole="button"
-            accessibilityLabel={`Save to folder: ${folderLabel}`}
-            onPress={() => setFolderPickerVisible(true)}
-            scaleTo={0.99}
-            style={[
-              styles.folderRow,
-              {
-                backgroundColor: theme.colors.surface,
-                borderColor: theme.colors.outlineVariant,
-              },
-            ]}
-          >
-            <View
+            <ScalePressable
+              accessibilityRole="button"
+              accessibilityLabel={`Save to folder: ${folderLabel}`}
+              onPress={() => setFolderPickerVisible(true)}
+              scaleTo={0.99}
               style={[
-                styles.folderTile,
-                { backgroundColor: theme.colors.primaryContainer },
+                styles.folderRow,
+                {
+                  backgroundColor: cardSurfaceColor,
+                  borderColor: cardBorderColor,
+                },
               ]}
             >
+              <View
+                style={[
+                  styles.folderTile,
+                  { backgroundColor: theme.colors.primaryContainer },
+                ]}
+              >
+                <MaterialCommunityIcons
+                  name="folder"
+                  size={20}
+                  color={theme.colors.onPrimaryContainer}
+                />
+              </View>
+              <AppText variant="titleSmall" style={styles.folderName}>
+                {folderLabel}
+              </AppText>
               <MaterialCommunityIcons
-                name="folder"
-                size={20}
-                color={theme.colors.onPrimaryContainer}
+                name="chevron-right"
+                size={22}
+                color={theme.colors.onSurfaceVariant}
               />
-            </View>
-            <AppText variant="titleSmall" style={styles.folderName}>
-              {folderLabel}
-            </AppText>
-            <MaterialCommunityIcons
-              name="chevron-right"
-              size={22}
-              color={theme.colors.onSurfaceVariant}
-            />
-          </ScalePressable>
+            </ScalePressable>
+          </View>
 
           {saveError ? (
-            <AppText variant="bodySmall" color={theme.colors.error} accessibilityLiveRegion="polite">
+            <AppText
+              variant="bodySmall"
+              color={theme.colors.error}
+              accessibilityLiveRegion="polite"
+            >
               {saveError}
             </AppText>
           ) : null}
-
-          <View style={styles.saveAction}>
-            <Button
-              label="Save to Paperclip"
-              onPress={() => {
-                void performSave(false);
-              }}
-              loading={saving}
-              disabled={saving}
-            />
-          </View>
         </ScrollView>
+
+        <View
+          style={[
+            styles.footer,
+            {
+              backgroundColor: fieldContainerColor,
+              borderTopColor: cardBorderColor,
+              paddingBottom: footerBottomPadding,
+            },
+          ]}
+        >
+          <Button
+            label="Save link"
+            onPress={() => {
+              void performSave(false);
+            }}
+            loading={saving}
+            disabled={saving || !hasUrl}
+          />
+        </View>
       </KeyboardAvoidingView>
 
       <FolderPickerDialog

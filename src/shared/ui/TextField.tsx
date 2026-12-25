@@ -1,4 +1,4 @@
-import type { Ref } from "react";
+import type { ReactNode, Ref } from "react";
 import {
   OutlinedTextField,
   Shape,
@@ -7,7 +7,7 @@ import {
   type TextFieldKeyboardType,
   type TextFieldRef,
 } from "@expo/ui/jetpack-compose";
-import { fillMaxWidth } from "@expo/ui/jetpack-compose/modifiers";
+import { fillMaxWidth, padding } from "@expo/ui/jetpack-compose/modifiers";
 
 import { MaterialHost } from "@/shared/ui/MaterialHost";
 import { styles } from "@/styles/shared/ui/TextField.styles";
@@ -29,6 +29,7 @@ type TextFieldProps = {
   containerColor?: string;
   indicatorColor?: string;
   shapeRadius?: number;
+  trailingIcon?: ReactNode;
 };
 
 /**
@@ -51,10 +52,14 @@ export function TextField({
   inputRef,
   containerColor,
   indicatorColor,
-  shapeRadius = 12,
+  shapeRadius,
+  trailingIcon,
 }: TextFieldProps) {
   const { theme } = useTheme();
-  const { colors } = theme;
+  const { colors, shapes } = theme;
+  const resolvedShapeRadius =
+    shapeRadius ?? (multiline ? shapes.inputMultiline : shapes.input);
+  const pillTextModifiers = multiline ? undefined : [padding(4, 0, 4, 0)];
   const state = useNativeState(value);
   const hasError = Boolean(error);
 
@@ -73,10 +78,10 @@ export function TextField({
         textStyle={{ fontFamily: "GoogleSansFlex-Regular" }}
         shape={Shape.RoundedCorner({
           cornerRadii: {
-            topStart: shapeRadius,
-            topEnd: shapeRadius,
-            bottomStart: shapeRadius,
-            bottomEnd: shapeRadius,
+            topStart: resolvedShapeRadius,
+            topEnd: resolvedShapeRadius,
+            bottomStart: resolvedShapeRadius,
+            bottomEnd: resolvedShapeRadius,
           },
         })}
         keyboardOptions={{
@@ -109,12 +114,22 @@ export function TextField({
         modifiers={[fillMaxWidth()]}
       >
         <OutlinedTextField.Label>
-          <Text style={{ fontFamily: "GoogleSansFlex-Regular" }}>{label}</Text>
+          <Text
+            style={{ fontFamily: "GoogleSansFlex-Regular" }}
+            modifiers={pillTextModifiers}
+          >
+            {label}
+          </Text>
         </OutlinedTextField.Label>
 
         {placeholder ? (
           <OutlinedTextField.Placeholder>
-            <Text style={{ fontFamily: "GoogleSansFlex-Regular" }}>{placeholder}</Text>
+            <Text
+              style={{ fontFamily: "GoogleSansFlex-Regular" }}
+              modifiers={pillTextModifiers}
+            >
+              {placeholder}
+            </Text>
           </OutlinedTextField.Placeholder>
         ) : null}
 
@@ -122,6 +137,10 @@ export function TextField({
           <OutlinedTextField.SupportingText>
             <Text style={{ fontFamily: "GoogleSansFlex-Regular" }}>{error}</Text>
           </OutlinedTextField.SupportingText>
+        ) : null}
+
+        {trailingIcon ? (
+          <OutlinedTextField.TrailingIcon>{trailingIcon}</OutlinedTextField.TrailingIcon>
         ) : null}
       </OutlinedTextField>
     </MaterialHost>

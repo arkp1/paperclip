@@ -4,12 +4,13 @@ import { spacing } from "@/theme";
 
 export const styles = StyleSheet.create({
   card: {
-    minHeight: 104,
+    minHeight: 76,
     alignItems: "flex-start",
     gap: spacing[2],
-    padding: spacing[4],
+    paddingHorizontal: spacing[3],
+    paddingVertical: spacing[3],
     borderRadius: 16,
-    borderWidth: StyleSheet.hairlineWidth,
+    borderWidth: 1,
     shadowColor: "#1A1625",
     shadowOpacity: 0.05,
     shadowRadius: 6,
@@ -17,9 +18,9 @@ export const styles = StyleSheet.create({
     elevation: 1,
   },
   iconTile: {
-    width: 40,
-    height: 40,
-    borderRadius: 13,
+    width: 36,
+    height: 36,
+    borderRadius: 11,
     alignItems: "center",
     justifyContent: "center",
   },

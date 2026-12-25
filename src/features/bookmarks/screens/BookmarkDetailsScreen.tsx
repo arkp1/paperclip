@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import * as Clipboard from "expo-clipboard";
 import { Image } from "expo-image";
 import { useRouter } from "expo-router";
-import { ScrollView, View } from "react-native";
+import { Pressable, ScrollView, View } from "react-native";
 
 import { usePrivateSpaceSession } from "@/core/security/privateSpaceSession";
 
@@ -38,7 +38,18 @@ export function BookmarkDetailsScreen({
     useBookmarkDetails(bookmarkId);
   const audioInset = useReaderAudioInset();
   const [actionsVisible, setActionsVisible] = useState(false);
+  const [titleExpanded, setTitleExpanded] = useState(false);
+  const [titleOverflows, setTitleOverflows] = useState(false);
+  const [descriptionExpanded, setDescriptionExpanded] = useState(false);
+  const [descriptionOverflows, setDescriptionOverflows] = useState(false);
   const { isUnlocked } = usePrivateSpaceSession();
+
+  useEffect(() => {
+    setTitleExpanded(false);
+    setTitleOverflows(false);
+    setDescriptionExpanded(false);
+    setDescriptionOverflows(false);
+  }, [bookmark?.id]);
 
   useEffect(() => {
     if (isPrivate && !isUnlocked) {
@@ -50,6 +61,19 @@ export function BookmarkDetailsScreen({
   const previewUri = bookmark?.previewImagePath
     ? resolvePreviewImageUri(bookmark.previewImagePath)
     : null;
+  const titleLength = bookmark?.title.length ?? 0;
+  const isLongTitle = titleLength > 90;
+  const canToggleTitle = titleOverflows || titleLength > 110;
+  const description = bookmark?.description?.trim() ?? "";
+  const showAbout =
+    Boolean(bookmark && description) &&
+    !isDescriptionRedundant(bookmark?.title ?? "", description);
+  const canToggleDescription =
+    descriptionOverflows || description.length > 160;
+  const showSourceRow =
+    Boolean(bookmark?.sourceName) &&
+    normalizeDomainLabel(bookmark?.sourceName ?? "") !==
+      normalizeDomainLabel(bookmark?.domain ?? "Unknown");
 
   return (
     <Screen>
@@ -85,7 +109,10 @@ export function BookmarkDetailsScreen({
         <>
           <ScrollView
             style={styles.scroll}
-            contentContainerStyle={[styles.content, { paddingBottom: audioInset + 24 }]}
+            contentContainerStyle={[
+              styles.content,
+              { paddingBottom: audioInset + 24 },
+            ]}
           >
             {previewUri ? (
               <Image
@@ -98,28 +125,64 @@ export function BookmarkDetailsScreen({
             ) : (
               <View
                 style={[
-                  styles.previewFallback,
+                  styles.fallbackBanner,
                   { backgroundColor: theme.colors.primaryContainer },
                 ]}
+                accessible={false}
+                importantForAccessibility="no-hide-descendants"
               >
                 <MaterialCommunityIcons
                   name="link-variant"
-                  size={44}
-                  color={theme.colors.onPrimaryContainer}
+                  size={32}
+                  color={theme.colors.primary}
                 />
               </View>
             )}
 
-            <View style={styles.titleRow}>
-              <AppText variant="headlineSmall" style={styles.title}>
-                {bookmark.title}
-              </AppText>
-              {bookmark.isFavorite ? (
-                <MaterialCommunityIcons
-                  name="heart"
-                  size={22}
-                  color={theme.colors.primary}
-                />
+            <View style={styles.titleBlock}>
+              <View style={styles.titleRow}>
+                <AppText
+                  variant="headlineSmall"
+                  numberOfLines={titleExpanded ? undefined : 3}
+                  onTextLayout={(event) => {
+                    if (!titleExpanded && event.nativeEvent.lines.length > 3) {
+                      setTitleOverflows(true);
+                    }
+                  }}
+                  style={[
+                    styles.title,
+                    isLongTitle ? styles.longTitle : null,
+                  ]}
+                >
+                  {bookmark.title}
+                </AppText>
+                {bookmark.isFavorite ? (
+                  <MaterialCommunityIcons
+                    name="heart"
+                    size={22}
+                    color={theme.colors.primary}
+                  />
+                ) : null}
+              </View>
+
+              {canToggleTitle ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    titleExpanded ? "Show less of title" : "Show more of title"
+                  }
+                  hitSlop={8}
+                  onPress={() => setTitleExpanded((expanded) => !expanded)}
+                  style={styles.titleToggle}
+                >
+                  <AppText
+                    variant="labelLarge"
+                    color={theme.colors.primary}
+                    style={styles.titleToggleText}
+                  >
+                    {titleExpanded ? "Show less" : "Show more"}
+                  </AppText>
+                </Pressable>
               ) : null}
             </View>
 
@@ -136,12 +199,48 @@ export function BookmarkDetailsScreen({
               </AppText>
             </View>
 
-            {bookmark.description ? (
+            {showAbout ? (
               <View style={styles.section}>
                 <AppText variant="eyebrow" color={theme.colors.primary}>
                   About
                 </AppText>
-                <AppText variant="bodyMedium">{bookmark.description}</AppText>
+                <AppText
+                  variant="bodyMedium"
+                  numberOfLines={descriptionExpanded ? undefined : 3}
+                  onTextLayout={(event) => {
+                    if (
+                      !descriptionExpanded &&
+                      event.nativeEvent.lines.length > 3
+                    ) {
+                      setDescriptionOverflows(true);
+                    }
+                  }}
+                >
+                  {description}
+                </AppText>
+                {canToggleDescription ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={
+                      descriptionExpanded
+                        ? "Show less of description"
+                        : "Show more of description"
+                    }
+                    hitSlop={8}
+                    onPress={() =>
+                      setDescriptionExpanded((expanded) => !expanded)
+                    }
+                    style={styles.titleToggle}
+                  >
+                    <AppText
+                      variant="labelLarge"
+                      color={theme.colors.primary}
+                      style={styles.titleToggleText}
+                    >
+                      {descriptionExpanded ? "Show less" : "Show more"}
+                    </AppText>
+                  </Pressable>
+                ) : null}
               </View>
             ) : null}
 
@@ -165,22 +264,26 @@ export function BookmarkDetailsScreen({
             ) : null}
 
             <View style={styles.actions}>
-              <Button
-                label="Open"
-                onPress={() => {
-                  void openBookmarkDestination(bookmark, router);
-                }}
-              />
-              <Button
-                label="Copy link"
-                variant="tonal"
-                onPress={() => {
-                  void Clipboard.setStringAsync(bookmark.originalUrl).then(() => {
-                    haptics.light();
-                    appSnackbar.show("Link copied");
-                  });
-                }}
-              />
+              <View style={styles.actionItem}>
+                <Button
+                  label="Open"
+                  onPress={() => {
+                    void openBookmarkDestination(bookmark, router);
+                  }}
+                />
+              </View>
+              <View style={styles.actionItem}>
+                <Button
+                  label="Copy link"
+                  variant="tonal"
+                  onPress={() => {
+                    void Clipboard.setStringAsync(bookmark.originalUrl).then(() => {
+                      haptics.light();
+                      appSnackbar.show("Link copied");
+                    });
+                  }}
+                />
+              </View>
             </View>
 
             <View
@@ -197,7 +300,7 @@ export function BookmarkDetailsScreen({
                 label="Folder"
                 value={bookmark.folderName ?? "Uncategorized"}
               />
-              {bookmark.sourceName ? (
+              {showSourceRow && bookmark.sourceName ? (
                 <MetaRow label="Source" value={bookmark.sourceName} />
               ) : null}
               <MetaRow label="Saved" value={formatDate(bookmark.createdAt)} />
@@ -232,6 +335,72 @@ function MetaRow({ label, value }: { label: string; value: string }) {
       </AppText>
     </View>
   );
+}
+
+function normalizeDomainLabel(value: string): string {
+  return value
+    .trim()
+    .toLowerCase()
+    .replace(/^https?:\/\//, "")
+    .replace(/^www\./, "")
+    .replace(/\/+$/, "");
+}
+
+function normalizeComparableText(value: string): string {
+  return value
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .replace(/^["'“”‘’]+|["'“”‘’]+$/g, "")
+    .replace(/(?:\.\.\.|…)+$/g, "")
+    .replace(/[\s,.;:!?-]+$/g, "")
+    .trim();
+}
+
+function stripAuthorPrefix(value: string): string {
+  return value.replace(/^[^:]{1,60}:\s+/, "").trim();
+}
+
+function isDescriptionRedundant(title: string, description: string): boolean {
+  const normDesc = normalizeComparableText(description);
+  if (!normDesc) {
+    return true;
+  }
+
+  const normTitle = normalizeComparableText(title);
+  if (!normTitle) {
+    return false;
+  }
+
+  const strippedTitle = normalizeComparableText(stripAuthorPrefix(title));
+  const titleCandidates =
+    strippedTitle && strippedTitle !== normTitle
+      ? [normTitle, strippedTitle]
+      : [normTitle];
+
+  for (const candidate of titleCandidates) {
+    if (normDesc === candidate) {
+      return true;
+    }
+    if (normDesc.length >= 20 && candidate.startsWith(normDesc)) {
+      return true;
+    }
+    if (
+      candidate.length >= 20 &&
+      normDesc.startsWith(candidate) &&
+      normDesc.length <= candidate.length + 40
+    ) {
+      return true;
+    }
+    if (
+      candidate.length >= 24 &&
+      normDesc.includes(candidate) &&
+      normDesc.length <= candidate.length * 1.4
+    ) {
+      return true;
+    }
+  }
+
+  return false;
 }
 
 function formatDate(timestamp: number): string {

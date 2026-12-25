@@ -17,12 +17,15 @@ export const styles = StyleSheet.create({
     borderRadius: 24,
     overflow: "hidden",
   },
-  previewFallback: {
+  fallbackBanner: {
     width: "100%",
-    aspectRatio: 16 / 9,
+    height: 116,
     borderRadius: 24,
     alignItems: "center",
     justifyContent: "center",
+  },
+  titleBlock: {
+    gap: spacing[1],
   },
   titleRow: {
     flexDirection: "row",
@@ -31,6 +34,19 @@ export const styles = StyleSheet.create({
   },
   title: {
     flex: 1,
+  },
+  longTitle: {
+    fontSize: 18,
+    lineHeight: 25,
+    fontWeight: "600",
+    letterSpacing: -0.2,
+  },
+  titleToggle: {
+    alignSelf: "flex-start",
+    paddingVertical: 2,
+  },
+  titleToggleText: {
+    fontWeight: "500",
   },
   meta: {
     flexDirection: "row",
@@ -47,8 +63,11 @@ export const styles = StyleSheet.create({
   },
   actions: {
     flexDirection: "row",
-    flexWrap: "wrap",
     gap: spacing[3],
+  },
+  actionItem: {
+    flex: 1,
+    minWidth: 0,
   },
   metaGroup: {
     borderTopWidth: StyleSheet.hairlineWidth,

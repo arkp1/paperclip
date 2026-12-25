@@ -119,7 +119,7 @@ export function BackupScreen() {
           </AppText>
           <AppText variant="bodySmall" color={theme.colors.onPrimaryContainer}>
             Locked folders and their links are excluded. A versioned JSON backup
-            includes folders, links, notes, favourites, and cached preview
+            includes folders, links, notes, favorites, and cached preview
             images.
           </AppText>
         </View>

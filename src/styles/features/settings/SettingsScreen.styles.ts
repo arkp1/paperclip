@@ -18,46 +18,55 @@ export const styles = StyleSheet.create({
   group: {
     backgroundColor: "transparent",
     borderRadius: 20,
-    borderWidth: StyleSheet.hairlineWidth,
+    borderWidth: 1,
     overflow: "hidden",
   },
-  themeGroup: {
+  themeSection: {
     padding: spacing[4],
     gap: spacing[4],
   },
   themeCopy: {
     gap: 2,
   },
-  accentRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    flexWrap: "wrap",
-    gap: spacing[3],
-  },
-  swatch: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    borderWidth: 2,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  swatchCheck: {
-    width: 16,
-    height: 16,
-    borderRadius: 8,
-  },
   row: {
     flexDirection: "row",
-    alignItems: "flex-start",
+    alignItems: "center",
     gap: spacing[3],
     paddingHorizontal: spacing[4],
     paddingVertical: spacing[4],
     minHeight: 48,
+  },
+  rowBorder: {
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
   rowCopy: {
     flex: 1,
     gap: 2,
+  },
+  infoNotes: {
+    gap: spacing[2],
+    paddingHorizontal: spacing[1],
+  },
+  infoNoteRow: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: spacing[2],
+    paddingHorizontal: spacing[1],
+  },
+  infoNoteIcon: {
+    marginTop: 1,
+  },
+  infoNoteText: {
+    flex: 1,
+  },
+  destructiveButton: {
+    minHeight: 48,
+    borderRadius: 999,
+    borderWidth: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: spacing[2],
+    paddingHorizontal: spacing[4],
   },
 });

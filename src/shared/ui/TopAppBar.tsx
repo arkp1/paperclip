@@ -5,17 +5,25 @@ import { AppText } from "@/shared/ui/AppText";
 import { IconButton } from "@/shared/ui/IconButton";
 import { MaterialCommunityIcons, type IconName } from "@/shared/ui/icons";
 import { styles } from "@/styles/shared/ui/TopAppBar.styles";
-import { useTheme } from "@/theme";
+import { useTheme, type TypographyVariant } from "@/theme";
 
 type TopAppBarProps = {
   title: string;
+  titleVariant?: TypographyVariant;
   icon?: IconName;
   onBack?: () => void;
   actions?: ReactNode;
   foregroundColor?: string;
 };
 
-export function TopAppBar({ title, icon, onBack, actions, foregroundColor }: TopAppBarProps) {
+export function TopAppBar({
+  title,
+  titleVariant = "headlineSmall",
+  icon,
+  onBack,
+  actions,
+  foregroundColor,
+}: TopAppBarProps) {
   const { theme } = useTheme();
   const foreground = foregroundColor ?? theme.colors.onSurface;
 
@@ -35,8 +43,9 @@ export function TopAppBar({ title, icon, onBack, actions, foregroundColor }: Top
       ) : null}
 
       <AppText
-        variant="headlineSmall"
+        variant={titleVariant}
         numberOfLines={1}
+        ellipsizeMode="tail"
         style={styles.title}
         color={foreground}
         accessibilityRole="header"
