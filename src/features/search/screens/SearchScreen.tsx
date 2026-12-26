@@ -43,7 +43,10 @@ export function SearchScreen() {
   const [keyboardHeight, setKeyboardHeight] = useState(0);
   const [query, setQuery] = useState("");
   const [listFilter, setListFilter] = useState<BookmarkListFilter>("all");
-  const { results, status, errorMessage, reload } = useSearchBookmarks(query);
+  const { results, status, errorMessage, reload } = useSearchBookmarks(
+    query,
+    listFilter
+  );
   const { allCount, status: countsStatus } = useCollectionCounts();
   const [selectedBookmark, setSelectedBookmark] = useState<
     Bookmark | BookmarkView | null
@@ -105,7 +108,7 @@ export function SearchScreen() {
         </View>
       </View>
 
-      {status === "ready" && results.length > 0 ? (
+      {trimmedQuery.length > 0 && (results.length > 0 || listFilter !== "all") ? (
         <View style={styles.filterRow}>
           {BOOKMARK_LIST_FILTERS.map((option) => (
             <ExpressiveFilterChip
@@ -173,7 +176,7 @@ export function SearchScreen() {
             <LoadingState compact message="Searching…" />
           ) : status === "error" ? (
             <ErrorState compact message={errorMessage ?? "Search failed."} />
-          ) : results.length > 0 && listFilter !== "all" ? (
+          ) : listFilter !== "all" ? (
             <View
               style={[
                 styles.emptyFilterCard,

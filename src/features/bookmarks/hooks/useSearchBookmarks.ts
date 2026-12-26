@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import { searchPublicBookmarks } from "@/features/bookmarks/data/bookmarkRepository";
 import type { BookmarkView } from "@/features/bookmarks/types";
+import type { BookmarkListFilter } from "@/features/bookmarks/utils/bookmarkFilters";
 import { subscribeReadingProgress } from "@/features/reader/services/readingProgressEvents";
 import { subscribeBookmarkChanges } from "@/features/bookmarks/services/bookmarkEvents";
 
@@ -13,7 +14,10 @@ type SearchState = {
   errorMessage: string | null;
 };
 
-export function useSearchBookmarks(query: string) {
+export function useSearchBookmarks(
+  query: string,
+  filter: BookmarkListFilter = "all"
+) {
   const [refreshToken, setRefreshToken] = useState(0);
   const [state, setState] = useState<SearchState>({
     results: [],
@@ -33,7 +37,7 @@ export function useSearchBookmarks(query: string) {
     setState((previous) => ({ ...previous, status: "loading" }));
 
     const timer = setTimeout(() => {
-      void searchPublicBookmarks(trimmedQuery)
+      void searchPublicBookmarks(trimmedQuery, 60, filter)
         .then((results) => {
           if (!cancelled) {
             setState({ results, status: "ready", errorMessage: null });
@@ -55,7 +59,7 @@ export function useSearchBookmarks(query: string) {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [query, refreshToken]);
+  }, [filter, query, refreshToken]);
 
   const reload = useCallback(() => {
     setRefreshToken((token) => token + 1);

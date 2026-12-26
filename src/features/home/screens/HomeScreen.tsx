@@ -117,6 +117,7 @@ export function HomeScreen() {
   } = useRecentFolders();
   const {
     bookmarks,
+    continueCandidates,
     highlights,
     status: bookmarksStatus,
     errorMessage: bookmarksError,
@@ -151,8 +152,12 @@ export function HomeScreen() {
       : undefined;
 
   const { cards: heroCards, heroBookmarkIds } = useMemo(
-    () => buildSmartHeroDeck(bookmarks, highlights, { dateKey: todayKey }),
-    [bookmarks, highlights, todayKey]
+    () =>
+      buildSmartHeroDeck(bookmarks, highlights, {
+        dateKey: todayKey,
+        continueCandidates,
+      }),
+    [bookmarks, continueCandidates, highlights, todayKey]
   );
 
   useEffect(() => {
@@ -220,10 +225,6 @@ export function HomeScreen() {
     activeOffsetX: [-10, 10],
     failOffsetY: [-10, 10],
     block: pagerGesture ?? undefined,
-    onBegin: () => {
-      "worklet";
-      cancelAnimation(heroScrollX);
-    },
     onActivate: () => {
       "worklet";
       heroPanActivated.value = true;

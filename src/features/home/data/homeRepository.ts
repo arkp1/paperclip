@@ -116,6 +116,58 @@ function extractHighlightText(entry: {
   return "";
 }
 
+const HOME_BOOKMARK_SELECT = `
+SELECT
+  b.id,
+  b.original_url AS originalUrl,
+  b.canonical_url AS canonicalUrl,
+  b.title,
+  b.title_is_user_edited AS titleIsUserEdited,
+  b.description,
+  b.note,
+  b.folder_id AS folderId,
+  b.source_name AS sourceName,
+  b.domain,
+  b.preview_image_path AS previewImagePath,
+  b.favicon_path AS faviconPath,
+  b.preview_status AS previewStatus,
+  b.is_favorite AS isFavorite,
+  b.created_at AS createdAt,
+  b.updated_at AS updatedAt,
+  f.name AS folderName,
+  (SELECT value FROM app_settings WHERE key = 'reader_progress:' || b.id) AS readingProgressRaw,
+  ac.word_count AS wordCount
+FROM bookmarks b
+LEFT JOIN folders f ON f.id = b.folder_id
+LEFT JOIN article_contents ac ON ac.bookmark_id = b.id
+`;
+
+function mapHomeBookmarkRow(row: HomeBookmarkRow): HomeBookmarkView {
+  const { progress, updatedAt } = parseProgressPayload(row.readingProgressRaw);
+  return {
+    id: row.id,
+    originalUrl: row.originalUrl,
+    canonicalUrl: row.canonicalUrl,
+    title: row.title,
+    titleIsUserEdited: row.titleIsUserEdited === 1,
+    description: row.description,
+    note: row.note,
+    folderId: row.folderId,
+    sourceName: row.sourceName,
+    domain: row.domain,
+    previewImagePath: row.previewImagePath,
+    faviconPath: row.faviconPath,
+    previewStatus: toPreviewStatus(row.previewStatus),
+    isFavorite: row.isFavorite === 1,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+    folderName: row.folderName,
+    readingProgress: progress,
+    readingUpdatedAt: updatedAt,
+    wordCount: typeof row.wordCount === "number" ? row.wordCount : null,
+  };
+}
+
 /**
  * Read-only query for Home: loads public bookmarks enriched with cached
  * `article_contents.word_count` and parsed `reader_progress` timestamp.
@@ -126,60 +178,29 @@ export async function listHomePublicBookmarks(
 ): Promise<HomeBookmarkView[]> {
   const database = await getDatabase();
   const rows = await database.getAllAsync<HomeBookmarkRow>(
-    `SELECT
-       b.id,
-       b.original_url AS originalUrl,
-       b.canonical_url AS canonicalUrl,
-       b.title,
-       b.title_is_user_edited AS titleIsUserEdited,
-       b.description,
-       b.note,
-       b.folder_id AS folderId,
-       b.source_name AS sourceName,
-       b.domain,
-       b.preview_image_path AS previewImagePath,
-       b.favicon_path AS faviconPath,
-       b.preview_status AS previewStatus,
-       b.is_favorite AS isFavorite,
-       b.created_at AS createdAt,
-       b.updated_at AS updatedAt,
-       f.name AS folderName,
-       (SELECT value FROM app_settings WHERE key = 'reader_progress:' || b.id) AS readingProgressRaw,
-       ac.word_count AS wordCount
-     FROM bookmarks b
-     LEFT JOIN folders f ON f.id = b.folder_id
-     LEFT JOIN article_contents ac ON ac.bookmark_id = b.id
+    `${HOME_BOOKMARK_SELECT}
      WHERE ${PUBLIC_BOOKMARKS_FILTER}
      ORDER BY b.created_at DESC
      LIMIT ?`,
     limit
   );
 
-  return rows.map((row) => {
-    const { progress, updatedAt } = parseProgressPayload(row.readingProgressRaw);
-    return {
-      id: row.id,
-      originalUrl: row.originalUrl,
-      canonicalUrl: row.canonicalUrl,
-      title: row.title,
-      titleIsUserEdited: row.titleIsUserEdited === 1,
-      description: row.description,
-      note: row.note,
-      folderId: row.folderId,
-      sourceName: row.sourceName,
-      domain: row.domain,
-      previewImagePath: row.previewImagePath,
-      faviconPath: row.faviconPath,
-      previewStatus: toPreviewStatus(row.previewStatus),
-      isFavorite: row.isFavorite === 1,
-      createdAt: row.createdAt,
-      updatedAt: row.updatedAt,
-      folderName: row.folderName,
-      readingProgress: progress,
-      readingUpdatedAt: updatedAt,
-      wordCount: typeof row.wordCount === "number" ? row.wordCount : null,
-    };
-  });
+  return rows.map(mapHomeBookmarkRow);
+}
+
+/**
+ * Loads public bookmarks that have saved reading progress across the entire
+ * public library so Continue reading is not restricted to the newest 60 saves.
+ */
+export async function listHomeContinueCandidates(): Promise<HomeBookmarkView[]> {
+  const database = await getDatabase();
+  const rows = await database.getAllAsync<HomeBookmarkRow>(
+    `${HOME_BOOKMARK_SELECT}
+     INNER JOIN app_settings s ON s.key = 'reader_progress:' || b.id
+     WHERE ${PUBLIC_BOOKMARKS_FILTER}`
+  );
+
+  return rows.map(mapHomeBookmarkRow);
 }
 
 /**

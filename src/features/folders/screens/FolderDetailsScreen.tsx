@@ -111,7 +111,10 @@ export function FolderDetailsScreen({ folderId }: FolderDetailsScreenProps) {
     [layoutReady, reduceMotion]
   );
   const isLockedPrivate = Boolean(folder?.isPrivate && !isUnlocked);
-  usePrivateScreenCapture(Boolean(folder?.isPrivate) || isLockedPrivate);
+  const capture = usePrivateScreenCapture(
+    Boolean(folder?.isPrivate) || isLockedPrivate
+  );
+  const captureBlocked = Boolean(folder?.isPrivate) && !capture.isReady;
   const pendingDismiss = useRef(false);
   const dismissed = useRef(false);
   const isFocused = useRef(false);
@@ -341,8 +344,15 @@ export function FolderDetailsScreen({ folderId }: FolderDetailsScreenProps) {
         </>
       ) : null}
 
-      {status === "loading" || isLockedPrivate ? (
-        <LoadingState message="Opening folder…" />
+      {captureBlocked && capture.status === "failed" ? (
+        <ErrorState
+          message="Could not protect this private folder from screenshots or screen recording."
+          onRetry={capture.retry}
+        />
+      ) : status === "loading" || isLockedPrivate || captureBlocked ? (
+        <LoadingState
+          message={captureBlocked ? "Securing folder…" : "Opening folder…"}
+        />
       ) : status === "not_found" || status === "error" ? (
         <ErrorState
           message={

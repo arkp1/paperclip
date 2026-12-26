@@ -3,6 +3,7 @@ import { useFocusEffect } from "expo-router";
 
 import { subscribeBookmarkChanges } from "@/features/bookmarks/services/bookmarkEvents";
 import {
+  listHomeContinueCandidates,
   listHomePublicBookmarks,
   listHomePublicHighlights,
   type HomeBookmarkView,
@@ -13,6 +14,7 @@ import { subscribeReadingProgress } from "@/features/reader/services/readingProg
 
 type HomeLibraryState = {
   bookmarks: HomeBookmarkView[];
+  continueCandidates: HomeBookmarkView[];
   highlights: HomeHighlightItem[];
   status: "loading" | "ready" | "error";
   errorMessage: string | null;
@@ -21,6 +23,7 @@ type HomeLibraryState = {
 export function useHomeLibrary() {
   const [state, setState] = useState<HomeLibraryState>({
     bookmarks: [],
+    continueCandidates: [],
     highlights: [],
     status: "loading",
     errorMessage: null,
@@ -29,20 +32,26 @@ export function useHomeLibrary() {
 
   const load = useCallback(async () => {
     try {
-      const [bookmarks, highlights] = await Promise.all([
+      const [bookmarks, continueCandidates, highlights] = await Promise.all([
         listHomePublicBookmarks(60),
+        listHomeContinueCandidates().catch(() => [] as HomeBookmarkView[]),
         listHomePublicHighlights().catch(() => [] as HomeHighlightItem[]),
       ]);
       setState({
         bookmarks,
+        continueCandidates,
         highlights,
         status: "ready",
         errorMessage: null,
       });
     } catch (error) {
       console.warn("Could not load Home library.", error);
+      // Clear cached hero highlights/continue candidates on reload failure so
+      // a newly-private item can never remain visible on a capturable screen.
       setState((previous) => ({
         ...previous,
+        continueCandidates: [],
+        highlights: [],
         status: "error",
         errorMessage: "Could not load your recently saved links.",
       }));
@@ -79,6 +88,15 @@ export function useHomeLibrary() {
                 }
               : bookmark
           ),
+          continueCandidates: previous.continueCandidates.map((bookmark) =>
+            bookmark.id === bookmarkId
+              ? {
+                  ...bookmark,
+                  readingProgress: progress,
+                  readingUpdatedAt: now,
+                }
+              : bookmark
+          ),
         }));
       }),
     []
@@ -86,7 +104,29 @@ export function useHomeLibrary() {
 
   useEffect(
     () =>
-      subscribeBookmarkChanges(() => {
+      subscribeBookmarkChanges((changedIds) => {
+        const privateFolderIds = new Set<string>();
+        for (const id of changedIds) {
+          if (id.startsWith("folder:")) {
+            privateFolderIds.add(id.slice("folder:".length));
+          }
+        }
+        // Immediately revoke cached hero highlights/bookmarks belonging to a
+        // folder whose privacy/membership changed before the reload resolves.
+        if (privateFolderIds.size > 0) {
+          setState((previous) => ({
+            ...previous,
+            bookmarks: previous.bookmarks.filter(
+              (bookmark) =>
+                !bookmark.folderId || !privateFolderIds.has(bookmark.folderId)
+            ),
+            continueCandidates: previous.continueCandidates.filter(
+              (bookmark) =>
+                !bookmark.folderId || !privateFolderIds.has(bookmark.folderId)
+            ),
+            highlights: [],
+          }));
+        }
         void load();
       }),
     [load]

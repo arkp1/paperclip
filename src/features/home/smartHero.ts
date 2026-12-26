@@ -139,18 +139,27 @@ function rediscoverTier(bookmark: HomeBookmarkLike): number {
 export function buildSmartHeroDeck<T extends HomeBookmarkLike>(
   bookmarks: readonly T[],
   highlights: readonly HomeHighlightItem[] = [],
-  options?: { dateKey?: string; nowMs?: number }
+  options?: {
+    dateKey?: string;
+    nowMs?: number;
+    continueCandidates?: readonly T[];
+  }
 ): { cards: HeroCard<T>[]; heroBookmarkIds: Set<string> } {
   const dateKey = options?.dateKey ?? localDateKey(options?.nowMs);
   const cards: HeroCard<T>[] = [];
   const heroBookmarkIds = new Set<string>();
 
-  if (bookmarks.length === 0) {
+  const continuePool =
+    options?.continueCandidates && options.continueCandidates.length > 0
+      ? options.continueCandidates
+      : bookmarks;
+
+  if (bookmarks.length === 0 && continuePool.length === 0) {
     return { cards, heroBookmarkIds };
   }
 
-  // 1. Continue reading
-  const continueCandidates = bookmarks
+  // 1. Continue reading (scans full public continue candidates when provided)
+  const continueCandidates = continuePool
     .filter(isContinueReadingCandidate)
     .sort((a, b) => {
       const aTime = a.readingUpdatedAt || a.updatedAt || a.createdAt;

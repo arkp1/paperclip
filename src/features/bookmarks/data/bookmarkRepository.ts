@@ -41,6 +41,10 @@ import type {
   CreateBookmarkInput,
   PreviewStatus,
 } from "@/features/bookmarks/types";
+import {
+  filterBookmarkList,
+  type BookmarkListFilter,
+} from "@/features/bookmarks/utils/bookmarkFilters";
 import { normalizeUrlForComparison } from "@/shared/utils/url";
 
 type BookmarkRow = {
@@ -677,40 +681,49 @@ export async function deleteBookmark(id: string): Promise<void> {
 
 export async function searchPublicBookmarks(
   rawQuery: string,
-  limit = 60
+  limit = 60,
+  filter: BookmarkListFilter = "all"
 ): Promise<BookmarkView[]> {
   const query = rawQuery.trim();
   if (query.length === 0) {
     return [];
   }
 
+  // Apply Unread/Quick filters before limiting results so older matching
+  // bookmarks are never hidden by the top-60 cap.
+  const applyFilter = (rows: BookmarkListRow[]): BookmarkView[] => {
+    const mapped = rows.map((row) => ({
+      ...mapBookmarkRow(row),
+      folderName: row.folderName,
+    }));
+    const filtered =
+      filter === "all" ? mapped : filterBookmarkList(mapped, filter);
+    return filtered.slice(0, limit);
+  };
+
   const database = await getDatabase();
   if (query.length >= 3 && (await hasBookmarkFts(database))) {
     const phrase = `"${query.replace(/"/g, '""')}"`;
     try {
-      const rows = await database.getAllAsync<BookmarkListRow>(
-        `${BOOKMARK_SELECT}
+      const ftsSql = `${BOOKMARK_SELECT}
          JOIN bookmark_search bs ON bs.bookmark_id = b.id
          WHERE ${PUBLIC_BOOKMARKS_FILTER}
            AND bookmark_search MATCH ?
-         ORDER BY bm25(bookmark_search), b.created_at DESC
-         LIMIT ?`,
-        phrase,
-        limit
-      );
-      return rows.map((row) => ({
-        ...mapBookmarkRow(row),
-        folderName: row.folderName,
-      }));
+         ORDER BY bm25(bookmark_search), b.created_at DESC${
+           filter === "all" ? "\n         LIMIT ?" : ""
+         }`;
+      const rows =
+        filter === "all"
+          ? await database.getAllAsync<BookmarkListRow>(ftsSql, phrase, limit)
+          : await database.getAllAsync<BookmarkListRow>(ftsSql, phrase);
+      return applyFilter(rows);
     } catch {
       // A missing or malformed FTS index must not break search.
     }
   }
 
   const pattern = `%${escapeLikePattern(query)}%`;
-
-  const rows = await database.getAllAsync<BookmarkListRow>(
-    `${BOOKMARK_SELECT}
+  const likeSql = `${BOOKMARK_SELECT}
      WHERE ${PUBLIC_BOOKMARKS_FILTER}
        AND (
          b.title LIKE ? ESCAPE '\\'
@@ -720,18 +733,31 @@ export async function searchPublicBookmarks(
          OR b.note LIKE ? ESCAPE '\\'
          OR f.name LIKE ? ESCAPE '\\'
        )
-     ORDER BY b.created_at DESC
-     LIMIT ?`,
-    pattern,
-    pattern,
-    pattern,
-    pattern,
-    pattern,
-    pattern,
-    limit
-  );
+     ORDER BY b.created_at DESC${filter === "all" ? "\n     LIMIT ?" : ""}`;
 
-  return rows.map((row) => ({ ...mapBookmarkRow(row), folderName: row.folderName }));
+  const rows =
+    filter === "all"
+      ? await database.getAllAsync<BookmarkListRow>(
+          likeSql,
+          pattern,
+          pattern,
+          pattern,
+          pattern,
+          pattern,
+          pattern,
+          limit
+        )
+      : await database.getAllAsync<BookmarkListRow>(
+          likeSql,
+          pattern,
+          pattern,
+          pattern,
+          pattern,
+          pattern,
+          pattern
+        );
+
+  return applyFilter(rows);
 }
 
 function escapeLikePattern(value: string): string {

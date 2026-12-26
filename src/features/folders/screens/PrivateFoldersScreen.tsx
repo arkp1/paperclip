@@ -42,7 +42,7 @@ import { useTheme } from "@/theme";
 export function PrivateFoldersScreen() {
   const router = useRouter();
   const { theme } = useTheme();
-  usePrivateScreenCapture(true);
+  const capture = usePrivateScreenCapture(true);
   const { unlock } = useLocalSearchParams<{ unlock?: string | string[] }>();
   const shouldPrompt = unlock === "1";
   const { isUnlocked } = usePrivateSpaceSession();
@@ -247,7 +247,7 @@ export function PrivateFoldersScreen() {
     });
   };
 
-  const canShowPrivateContent = authorized && isUnlocked;
+  const canShowPrivateContent = authorized && isUnlocked && capture.isReady;
 
   return (
     <Screen>
@@ -303,8 +303,28 @@ export function PrivateFoldersScreen() {
           ) : undefined
         }
         ListEmptyComponent={
-          !canShowPrivateContent || status === "loading" ? (
-            <LoadingState compact message="Opening private folders…" />
+          capture.status === "failed" ? (
+            <View
+              style={[
+                styles.stateCard,
+                { backgroundColor: theme.colors.surfaceContainer },
+              ]}
+            >
+              <ErrorState
+                compact
+                message="Could not protect private folders from screenshots or screen recording."
+                onRetry={capture.retry}
+              />
+            </View>
+          ) : !canShowPrivateContent || status === "loading" ? (
+            <LoadingState
+              compact
+              message={
+                !capture.isReady
+                  ? "Securing private folders…"
+                  : "Opening private folders…"
+              }
+            />
           ) : status === "error" ? (
             <View
               style={[

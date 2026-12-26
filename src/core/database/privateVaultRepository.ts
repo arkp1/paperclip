@@ -59,6 +59,8 @@ type BookmarkRow = {
   isFavorite: number;
   createdAt: number;
   updatedAt: number;
+  readingProgress: string | null;
+  wordCount: number | null;
 };
 
 const PREVIEW_STATUSES: readonly PreviewStatus[] = [
@@ -96,6 +98,27 @@ function assertCurrentVaultGeneration(generation: number): void {
   }
 }
 
+function parseVaultReadingProgress(raw: string | null): number | null {
+  if (!raw) {
+    return null;
+  }
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (
+      parsed &&
+      typeof parsed === "object" &&
+      "progress" in parsed &&
+      typeof (parsed as { progress?: unknown }).progress === "number" &&
+      Number.isFinite((parsed as { progress: number }).progress)
+    ) {
+      return Math.max(0, Math.min(1, (parsed as { progress: number }).progress));
+    }
+  } catch {
+    // Ignore malformed reading progress payloads inside the vault.
+  }
+  return null;
+}
+
 function mapBookmark(row: BookmarkRow): Bookmark {
   return {
     id: row.id,
@@ -114,6 +137,8 @@ function mapBookmark(row: BookmarkRow): Bookmark {
     isFavorite: row.isFavorite === 1,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
+    readingProgress: parseVaultReadingProgress(row.readingProgress),
+    wordCount: typeof row.wordCount === "number" ? row.wordCount : null,
   };
 }
 
@@ -321,7 +346,9 @@ export async function listVaultBookmarksInFolder(
        b.note, b.folder_id AS folderId, b.source_name AS sourceName,
        b.domain, b.preview_data_uri AS previewImagePath, NULL AS faviconPath,
        b.preview_status AS previewStatus, b.is_favorite AS isFavorite,
-       b.created_at AS createdAt, b.updated_at AS updatedAt
+       b.created_at AS createdAt, b.updated_at AS updatedAt,
+       (SELECT value FROM app_settings WHERE key = 'reader_progress:' || b.id) AS readingProgress,
+       (SELECT word_count FROM article_contents WHERE bookmark_id = b.id) AS wordCount
      FROM bookmarks b
      WHERE b.folder_id = ?
      ORDER BY ${order}`,
@@ -348,7 +375,9 @@ export async function getVaultBookmarkById(
        b.note, b.folder_id AS folderId, b.source_name AS sourceName,
        b.domain, b.preview_data_uri AS previewImagePath, NULL AS faviconPath,
        b.preview_status AS previewStatus, b.is_favorite AS isFavorite,
-       b.created_at AS createdAt, b.updated_at AS updatedAt
+       b.created_at AS createdAt, b.updated_at AS updatedAt,
+       (SELECT value FROM app_settings WHERE key = 'reader_progress:' || b.id) AS readingProgress,
+       (SELECT word_count FROM article_contents WHERE bookmark_id = b.id) AS wordCount
      FROM bookmarks b WHERE b.id = ?`,
     id
   );

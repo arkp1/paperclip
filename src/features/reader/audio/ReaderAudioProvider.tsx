@@ -11,6 +11,7 @@ export type ReaderAudioTrack = {
   id: string;
   title: string;
   paragraphs: string[];
+  isPrivate?: boolean;
 };
 
 type ReaderAudioContextValue = {
@@ -34,6 +35,7 @@ export function ReaderAudioProvider({ children }: { children: ReactNode }) {
         previous &&
         previous.id === next.id &&
         previous.title === next.title &&
+        Boolean(previous.isPrivate) === Boolean(next.isPrivate) &&
         previous.paragraphs.length === next.paragraphs.length &&
         previous.paragraphs.every(
           (paragraph, index) => paragraph === next.paragraphs[index]
