@@ -1,5 +1,5 @@
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import Animated, { FadeInDown, FadeOutUp } from "react-native-reanimated";
+import Animated, { Easing, FadeInDown, FadeOutDown } from "react-native-reanimated";
 
 import type { ReaderBackground } from "@/features/reader/hooks/useReaderPreferences";
 import {
@@ -8,216 +8,143 @@ import {
   type HighlightColor,
 } from "@/features/reader/services/annotationService";
 import { MaterialCommunityIcons } from "@/shared/ui/icons";
-import { spacing } from "@/theme";
 
 type ReaderHighlightToolbarProps = {
+  mode: "selection" | "edit";
   background: ReaderBackground;
-  top: number;
   activeColor: HighlightColor;
-  isFullParagraph: boolean;
-  wordCount: number;
   copied: boolean;
   reduceMotion: boolean;
   onSelectColor: (color: HighlightColor) => void;
-  onHighlight: () => void;
+  onHighlight?: () => void;
   onCopy: () => void;
-  onSelectParagraph: () => void;
+  onEditNote?: () => void;
+  onRemove?: () => void;
   onDismiss: () => void;
 };
 
 const COLORS = Object.keys(highlightTints) as HighlightColor[];
 
-type ToolbarPalette = {
+type DockedPalette = {
   surface: string;
   border: string;
   divider: string;
   text: string;
   muted: string;
-  secondaryBg: string;
-  secondaryBorder: string;
-  shadowOpacity: number;
-  elevation: number;
+  buttonBg: string;
+  buttonBorder: string;
+  danger: string;
+  dangerBg: string;
   activeTextOnTint: string;
 };
 
-function getToolbarPalette(background: ReaderBackground): ToolbarPalette {
+function getDockedPalette(background: ReaderBackground): DockedPalette {
   switch (background) {
     case "black":
       return {
-        surface: "#1E1F1D",
-        border: "#343632",
-        divider: "#2F312D",
-        text: "#F2F1EC",
-        muted: "#A8A69E",
-        secondaryBg: "#282A27",
-        secondaryBorder: "#3D403B",
-        shadowOpacity: 0.45,
-        elevation: 12,
+        surface: "#121210",
+        border: "#2A2B27",
+        divider: "#2A2B27",
+        text: "#E8E5DD",
+        muted: "rgba(232,229,221,0.62)",
+        buttonBg: "#1F201D",
+        buttonBorder: "#343631",
+        danger: "#F29999",
+        dangerBg: "rgba(242,153,153,0.14)",
         activeTextOnTint: "#F7F6F2",
       };
     case "grey":
       return {
-        surface: "#2A2A2D",
-        border: "#424247",
-        divider: "#3A3A3F",
-        text: "#F1EFEA",
-        muted: "#B6B2AA",
-        secondaryBg: "#343439",
-        secondaryBorder: "#4A4A52",
-        shadowOpacity: 0.38,
-        elevation: 12,
+        surface: "#242527",
+        border: "#3A3B3F",
+        divider: "#3A3B3F",
+        text: "#ECE9E4",
+        muted: "#B9B4AD",
+        buttonBg: "#313337",
+        buttonBorder: "#45474D",
+        danger: "#F29999",
+        dangerBg: "rgba(242,153,153,0.16)",
         activeTextOnTint: "#F7F6F2",
       };
     case "sepia":
       return {
-        surface: "#FBF5EA",
-        border: "#D9CEBA",
-        divider: "#E4DAC7",
-        text: "#2E251B",
-        muted: "#6E6151",
-        secondaryBg: "#F2E9D8",
-        secondaryBorder: "#D9CEBA",
-        shadowOpacity: 0.18,
-        elevation: 10,
+        surface: "#ECE2CC",
+        border: "#D5C8AD",
+        divider: "#D5C8AD",
+        text: "#3B3023",
+        muted: "#6E5E4A",
+        buttonBg: "#F7F0E2",
+        buttonBorder: "#D2C4A8",
+        danger: "#A63232",
+        dangerBg: "rgba(166,50,50,0.10)",
         activeTextOnTint: "#231B12",
       };
     case "white":
     default:
       return {
-        surface: "#FFFFFF",
-        border: "#DDD9D1",
-        divider: "#E8E4DC",
-        text: "#1D1B18",
-        muted: "#645E56",
-        secondaryBg: "#F3F1EC",
-        secondaryBorder: "#DDD9D1",
-        shadowOpacity: 0.16,
-        elevation: 10,
-        activeTextOnTint: "#1D1B18",
+        surface: "#F6F4EF",
+        border: "#E1DCD2",
+        divider: "#E1DCD2",
+        text: "#1B1B1B",
+        muted: "#5D5A57",
+        buttonBg: "#FFFFFF",
+        buttonBorder: "#DCD6CC",
+        danger: "#B3261E",
+        dangerBg: "rgba(179,38,30,0.09)",
+        activeTextOnTint: "#1B1916",
       };
   }
 }
 
 /**
- * Elevated floating action bar for reader partial-text selection.
- * Uses explicit high-contrast surfaces across White, Sepia, Grey, and AMOLED Black.
+ * Docked bottom highlight toolbar rendered outside the WebView so taps respond
+ * immediately without competing with Android's floating text selection menu.
+ * Supports both new-selection creation and existing-highlight editing.
  */
 export function ReaderHighlightToolbar({
+  mode,
   background,
-  top,
   activeColor,
-  isFullParagraph,
-  wordCount,
   copied,
   reduceMotion,
   onSelectColor,
   onHighlight,
   onCopy,
-  onSelectParagraph,
+  onEditNote,
+  onRemove,
   onDismiss,
 }: ReaderHighlightToolbarProps) {
   const isDark = background === "grey" || background === "black";
-  const palette = getToolbarPalette(background);
+  const palette = getDockedPalette(background);
   const tints = annotationTints(isDark);
   const activeTint = tints[activeColor];
 
   return (
     <Animated.View
-      entering={reduceMotion ? undefined : FadeInDown.duration(130)}
-      exiting={reduceMotion ? undefined : FadeOutUp.duration(100)}
+      entering={
+        reduceMotion
+          ? undefined
+          : FadeInDown.duration(130).easing(Easing.out(Easing.cubic))
+      }
+      exiting={
+        reduceMotion
+          ? undefined
+          : FadeOutDown.duration(130).easing(Easing.out(Easing.cubic))
+      }
       style={[
         styles.container,
         {
-          top,
           backgroundColor: palette.surface,
-          borderColor: palette.border,
-          shadowOpacity: palette.shadowOpacity,
-          elevation: palette.elevation,
+          borderTopColor: palette.border,
         },
       ]}
       accessibilityRole="toolbar"
-      accessibilityLabel="Text selection actions"
+      accessibilityLabel={
+        mode === "edit" ? "Edit highlight actions" : "Text selection actions"
+      }
     >
-      <View style={styles.primaryRow}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`Highlight selected text in ${activeColor}`}
-          onPress={onHighlight}
-          style={({ pressed }) => [
-            styles.highlightButton,
-            {
-              backgroundColor: activeTint.background,
-              borderColor: activeTint.border,
-              opacity: pressed ? 0.8 : 1,
-            },
-          ]}
-        >
-          <MaterialCommunityIcons
-            name="marker"
-            size={15}
-            color={palette.activeTextOnTint}
-          />
-          <Text
-            style={[
-              styles.highlightButtonLabel,
-              { color: palette.activeTextOnTint },
-            ]}
-          >
-            Highlight
-          </Text>
-        </Pressable>
-
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={copied ? "Copied selected text" : "Copy selected text"}
-          onPress={onCopy}
-          style={({ pressed }) => [
-            styles.secondaryButton,
-            {
-              backgroundColor: palette.secondaryBg,
-              borderColor: palette.secondaryBorder,
-              opacity: pressed ? 0.78 : 1,
-            },
-          ]}
-        >
-          <MaterialCommunityIcons
-            name={copied ? "check" : "content-copy"}
-            size={15}
-            color={palette.text}
-          />
-          <Text style={[styles.secondaryButtonLabel, { color: palette.text }]}>
-            {copied ? "Copied" : "Copy"}
-          </Text>
-        </Pressable>
-
-        <View
-          style={[styles.separator, { backgroundColor: palette.divider }]}
-        />
-
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Dismiss selection"
-          hitSlop={6}
-          onPress={onDismiss}
-          style={({ pressed }) => [
-            styles.closeButton,
-            {
-              backgroundColor: pressed ? palette.secondaryBg : "transparent",
-            },
-          ]}
-        >
-          <MaterialCommunityIcons
-            name="close"
-            size={18}
-            color={palette.muted}
-          />
-        </Pressable>
-      </View>
-
-      <View style={[styles.horizontalDivider, { backgroundColor: palette.divider }]} />
-
-      <View style={styles.secondaryRow}>
-        <View style={styles.dotsRow}>
+      <View style={styles.row}>
+        <View style={styles.swatches}>
           {COLORS.map((key) => {
             const selected = key === activeColor;
             const swatch = highlightTints[key];
@@ -227,66 +154,158 @@ export function ReaderHighlightToolbar({
                 accessibilityRole="radio"
                 accessibilityLabel={`${key} highlight color`}
                 accessibilityState={{ checked: selected }}
-                hitSlop={4}
+                hitSlop={6}
                 onPress={() => onSelectColor(key)}
-                style={[
-                  styles.dotRing,
-                  {
-                    borderColor: selected ? palette.text : "transparent",
-                  },
+                style={({ pressed }) => [
+                  styles.swatchTarget,
+                  { opacity: pressed ? 0.72 : 1 },
                 ]}
               >
                 <View
                   style={[
-                    styles.dotFill,
+                    styles.swatchRing,
                     {
-                      backgroundColor: swatch.background,
-                      borderColor: swatch.border,
+                      borderColor: selected ? palette.text : "transparent",
                     },
                   ]}
-                />
+                >
+                  <View
+                    style={[
+                      styles.swatchDot,
+                      {
+                        backgroundColor: swatch.background,
+                        borderColor: swatch.border,
+                      },
+                    ]}
+                  />
+                </View>
               </Pressable>
             );
           })}
         </View>
 
         <View
-          style={[styles.separatorSmall, { backgroundColor: palette.divider }]}
+          style={[styles.divider, { backgroundColor: palette.divider }]}
         />
 
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Select entire paragraph"
-          onPress={onSelectParagraph}
-          style={({ pressed }) => [
-            styles.scopeButton,
-            {
-              backgroundColor: isFullParagraph
-                ? palette.secondaryBg
-                : "transparent",
-              borderColor: isFullParagraph
-                ? palette.secondaryBorder
-                : palette.border,
-              opacity: pressed ? 0.72 : 1,
-            },
-          ]}
-        >
-          <Text
-            style={[
-              styles.scopeLabel,
-              { color: isFullParagraph ? palette.text : palette.muted },
+        <View style={styles.actions}>
+          {mode === "selection" ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Highlight selected text in ${activeColor}`}
+              hitSlop={4}
+              onPress={onHighlight}
+              style={({ pressed }) => [
+                styles.primaryButton,
+                {
+                  backgroundColor: activeTint.background,
+                  borderColor: activeTint.border,
+                  opacity: pressed ? 0.8 : 1,
+                },
+              ]}
+            >
+              <MaterialCommunityIcons
+                name="marker"
+                size={16}
+                color={palette.activeTextOnTint}
+              />
+              <Text
+                style={[
+                  styles.primaryLabel,
+                  { color: palette.activeTextOnTint },
+                ]}
+              >
+                Highlight
+              </Text>
+            </Pressable>
+          ) : null}
+
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={copied ? "Copied text" : "Copy text"}
+            hitSlop={4}
+            onPress={onCopy}
+            style={({ pressed }) => [
+              styles.iconAction,
+              {
+                backgroundColor: palette.buttonBg,
+                borderColor: palette.buttonBorder,
+                opacity: pressed ? 0.75 : 1,
+              },
             ]}
           >
-            {isFullParagraph ? "Full paragraph" : "Select paragraph"}
-          </Text>
-        </Pressable>
+            <MaterialCommunityIcons
+              name={copied ? "check" : "content-copy"}
+              size={18}
+              color={palette.text}
+            />
+          </Pressable>
 
-        <Text
-          style={[styles.hintText, { color: palette.muted }]}
-          numberOfLines={1}
-        >
-          {wordCount === 1 ? "1 word" : `${wordCount} words`}
-        </Text>
+          {mode === "edit" && onEditNote ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Edit highlight note"
+              hitSlop={4}
+              onPress={onEditNote}
+              style={({ pressed }) => [
+                styles.iconAction,
+                {
+                  backgroundColor: palette.buttonBg,
+                  borderColor: palette.buttonBorder,
+                  opacity: pressed ? 0.75 : 1,
+                },
+              ]}
+            >
+              <MaterialCommunityIcons
+                name="note-text-outline"
+                size={18}
+                color={palette.text}
+              />
+            </Pressable>
+          ) : null}
+
+          {mode === "edit" && onRemove ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Remove highlight"
+              hitSlop={4}
+              onPress={onRemove}
+              style={({ pressed }) => [
+                styles.iconAction,
+                {
+                  backgroundColor: palette.dangerBg,
+                  borderColor: "transparent",
+                  opacity: pressed ? 0.75 : 1,
+                },
+              ]}
+            >
+              <MaterialCommunityIcons
+                name="trash-can-outline"
+                size={18}
+                color={palette.danger}
+              />
+            </Pressable>
+          ) : null}
+
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Close highlight bar"
+            hitSlop={4}
+            onPress={onDismiss}
+            style={({ pressed }) => [
+              styles.closeButton,
+              {
+                backgroundColor: pressed ? palette.buttonBg : "transparent",
+              },
+            ]}
+          >
+            <MaterialCommunityIcons
+              name="close"
+              size={20}
+              color={palette.muted}
+            />
+          </Pressable>
+        </View>
       </View>
     </Animated.View>
   );
@@ -294,109 +313,78 @@ export function ReaderHighlightToolbar({
 
 const styles = StyleSheet.create({
   container: {
-    position: "absolute",
-    alignSelf: "center",
-    zIndex: 40,
-    maxWidth: "94%",
-    borderRadius: 16,
-    borderWidth: 1,
-    paddingHorizontal: spacing[2],
-    paddingVertical: 7,
-    shadowColor: "#000000",
-    shadowRadius: 14,
-    shadowOffset: { width: 0, height: 6 },
-    gap: 6,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 8,
+    minHeight: 48,
+    justifyContent: "center",
   },
-  primaryRow: {
+  row: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 6,
+    justifyContent: "space-between",
+    minHeight: 48,
   },
-  highlightButton: {
+  swatches: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 6,
-    paddingHorizontal: 13,
-    paddingVertical: 7,
-    borderRadius: 999,
-    borderWidth: 1,
   },
-  highlightButtonLabel: {
-    fontSize: 13,
-    lineHeight: 17,
-    fontWeight: "600",
-  },
-  secondaryButton: {
-    flexDirection: "row",
+  swatchTarget: {
+    width: 38,
+    height: 44,
     alignItems: "center",
-    gap: 6,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 999,
+    justifyContent: "center",
+  },
+  swatchRing: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    borderWidth: 1.75,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  swatchDot: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
     borderWidth: 1,
   },
-  secondaryButtonLabel: {
-    fontSize: 13,
-    lineHeight: 17,
-    fontWeight: "600",
-  },
-  separator: {
+  divider: {
     width: 1,
     height: 22,
-    marginHorizontal: 2,
+    marginHorizontal: 4,
   },
-  separatorSmall: {
-    width: 1,
-    height: 16,
-  },
-  closeButton: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  horizontalDivider: {
-    height: StyleSheet.hairlineWidth,
-  },
-  secondaryRow: {
+  actions: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
+    gap: 6,
   },
-  dotsRow: {
+  primaryButton: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 3,
-  },
-  dotRing: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    borderWidth: 1.5,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  dotFill: {
-    width: 16,
-    height: 16,
-    borderRadius: 8,
+    gap: 5,
+    height: 36,
+    paddingHorizontal: 12,
+    borderRadius: 999,
     borderWidth: 1,
   },
-  scopeButton: {
-    paddingHorizontal: 9,
-    paddingVertical: 4,
-    borderRadius: 999,
-    borderWidth: StyleSheet.hairlineWidth,
-  },
-  scopeLabel: {
-    fontSize: 11,
-    lineHeight: 14,
+  primaryLabel: {
+    fontSize: 13,
+    lineHeight: 16,
     fontWeight: "600",
   },
-  hintText: {
-    fontSize: 11,
-    lineHeight: 14,
-    marginLeft: "auto",
+  iconAction: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  closeButton: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: "center",
+    justifyContent: "center",
   },
 });

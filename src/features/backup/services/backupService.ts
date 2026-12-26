@@ -1,5 +1,4 @@
-import { Directory, File, Paths } from "expo-file-system";
-import * as LegacyFileSystem from "expo-file-system/legacy";
+import { Directory, File, FileMode, Paths } from "expo-file-system";
 
 import { getDatabase } from "@/core/database/database";
 import {
@@ -13,6 +12,26 @@ import {
   normalizeUrlForComparison,
   validateHttpUrl,
 } from "@/shared/utils/url";
+import {
+  BACKUP_FORMAT,
+  BACKUP_VERSION,
+  IMAGE_EXTENSIONS,
+  MAX_BACKUP_CHARACTERS,
+  MAX_IMAGE_BASE64_CHARACTERS,
+  MAX_TOTAL_IMAGE_BYTES,
+  SAFE_ID_PATTERN,
+  createBackupFileBaseName,
+  encodeUtf8,
+  isPickerCancelledError,
+  isRecord,
+  iterateBackupJsonChunks,
+  sliceStringSafely,
+  validateBackup,
+  type BackupDocument,
+  type BackupImage,
+} from "./backupFormat";
+
+export type { BackupDocument };
 
 export type BackupSummary = {
   folders: number;
@@ -20,50 +39,32 @@ export type BackupSummary = {
   images: number;
 };
 
-type BackupImage = {
-  bookmarkId: string;
-  extension: string;
-  base64: string;
-};
-
-export type BackupDocument = {
-  format: "paperclip-backup";
-  version: 1;
-  exportedAt: string;
-  scope: "public";
-  folders: Record<string, unknown>[];
-  bookmarks: Record<string, unknown>[];
-  images: BackupImage[];
-};
-
 export type PickedBackup = {
   document: BackupDocument;
   counts: BackupSummary;
 };
 
-const BACKUP_FORMAT = "paperclip-backup";
-const BACKUP_VERSION = 1;
-const MAX_BACKUP_CHARACTERS = 50_000_000;
-const MAX_IMAGE_BASE64_CHARACTERS = 12_000_000;
-const MAX_TOTAL_IMAGE_BYTES = 25_000_000;
 const PREVIEW_DIRECTORY_SEGMENTS = [
   "paperclip",
   "previews",
   "public",
 ] as const;
-const IMAGE_EXTENSIONS = new Set(["jpg", "jpeg", "png", "webp", "gif", "avif"]);
-const SAFE_ID_PATTERN = /^[A-Za-z0-9_-]{1,100}$/;
+
+const ANNOTATION_KEY_PREFIX = "reader_annotations:";
 
 /**
- * Exports public folders and bookmarks plus their cached preview images as a
- * versioned JSON file. Locked/private content is never included.
+ * Exports public folders, bookmarks, highlights, and cached preview images as
+ * a versioned JSON file. Locked/private content is never included.
  */
 export async function exportLibraryBackup(): Promise<BackupSummary | null> {
-  const permission =
-    await LegacyFileSystem.StorageAccessFramework.requestDirectoryPermissionsAsync();
-
-  if (!permission.granted) {
-    return null;
+  let directory: Directory;
+  try {
+    directory = await Directory.pickDirectoryAsync();
+  } catch (error) {
+    if (isPickerCancelledError(error)) {
+      return null;
+    }
+    throw error;
   }
 
   const database = await getDatabase();
@@ -99,9 +100,13 @@ export async function exportLibraryBackup(): Promise<BackupSummary | null> {
      ORDER BY b.created_at ASC`
   );
 
+  const exportedBookmarkIds = new Set<string>();
   const images: BackupImage[] = [];
   for (const row of bookmarkRows) {
     const bookmarkId = typeof row.id === "string" ? row.id : null;
+    if (bookmarkId) {
+      exportedBookmarkIds.add(bookmarkId);
+    }
     const previewImagePath =
       typeof row.previewImagePath === "string" ? row.previewImagePath : null;
     if (!bookmarkId || !previewImagePath) {
@@ -120,11 +125,53 @@ export async function exportLibraryBackup(): Promise<BackupSummary | null> {
       }
       const base64 = await imageFile.base64();
       if (base64.length > MAX_IMAGE_BASE64_CHARACTERS) {
+        console.warn(
+          "[backup-export]",
+          `Skipped oversized preview for ${bookmarkId} (${base64.length} base64 chars).`
+        );
         continue;
       }
       images.push({ bookmarkId, extension, base64 });
-    } catch {
+    } catch (previewError) {
       // A missing or unreadable preview does not block the library export.
+      console.warn(
+        "[backup-export]",
+        `Could not read preview for ${bookmarkId}.`,
+        previewError
+      );
+    }
+  }
+
+  const annotations: Record<string, Record<string, unknown>[]> = {};
+  if (exportedBookmarkIds.size > 0) {
+    const annotationRows = await database.getAllAsync<{
+      key: string;
+      value: string;
+    }>(
+      "SELECT key, value FROM app_settings WHERE substr(key, 1, ?) = ?",
+      ANNOTATION_KEY_PREFIX.length,
+      ANNOTATION_KEY_PREFIX
+    );
+    for (const row of annotationRows) {
+      const bookmarkId = row.key.slice(ANNOTATION_KEY_PREFIX.length);
+      if (!exportedBookmarkIds.has(bookmarkId)) {
+        continue;
+      }
+      try {
+        const parsed: unknown = JSON.parse(row.value);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          const validEntries = parsed.filter(isRecord);
+          if (validEntries.length > 0) {
+            annotations[bookmarkId] = validEntries;
+          }
+        }
+      } catch (annotationError) {
+        console.warn(
+          "[backup-export]",
+          `Skipped malformed annotations for ${bookmarkId}.`,
+          annotationError
+        );
+      }
     }
   }
 
@@ -136,26 +183,105 @@ export async function exportLibraryBackup(): Promise<BackupSummary | null> {
     folders: folderRows,
     bookmarks: bookmarkRows,
     images,
+    ...(Object.keys(annotations).length > 0 ? { annotations } : {}),
   };
-  const json = JSON.stringify(document);
-  const fileName = `paperclip-backup-${new Date()
-    .toISOString()
-    .replace(/[:.]/g, "-")
-    .slice(0, 19)}.json`;
-  const fileUri = await LegacyFileSystem.StorageAccessFramework.createFileAsync(
-    permission.directoryUri,
-    fileName,
-    "application/json"
+
+  // Pass the base name without extension: Android DocumentFile.createFile()
+  // derives the `.json` extension from the MIME type.
+  const fileBaseName = createBackupFileBaseName();
+  const targetFile = directory.createFile(fileBaseName, "application/json");
+  const bytesWritten = await writeBackupDocumentToFile(targetFile, document);
+  console.info(
+    "[backup-export]",
+    `Exported ${bookmarkRows.length} links, ${folderRows.length} folders, ${images.length} images (${bytesWritten} bytes).`
   );
-  await LegacyFileSystem.writeAsStringAsync(fileUri, json, {
-    encoding: LegacyFileSystem.EncodingType.UTF8,
-  });
 
   return {
     folders: folderRows.length,
     bookmarks: bookmarkRows.length,
     images: images.length,
   };
+}
+
+async function writeBackupDocumentToFile(
+  targetFile: File,
+  document: BackupDocument
+): Promise<number> {
+  let bytesWritten = 0;
+  let handle: ReturnType<File["open"]> | null = null;
+  try {
+    handle = targetFile.open(FileMode.WriteOnly);
+    for (const fragment of iterateBackupJsonChunks(document)) {
+      for (const slice of sliceStringSafely(fragment)) {
+        const bytes = encodeUtf8(slice);
+        if (bytes.byteLength === 0) {
+          continue;
+        }
+        await handle.writeBytes(bytes);
+        bytesWritten += bytes.byteLength;
+      }
+    }
+    return bytesWritten;
+  } catch (streamError) {
+    if (handle) {
+      try {
+        handle.close();
+      } catch {
+        // Ignore close errors while handling write failure.
+      }
+      handle = null;
+    }
+
+    // Some document providers reject openFileDescriptor("w") before any bytes
+    // are written. Retry once via ContentResolver.openOutputStream("w").
+    if (bytesWritten === 0) {
+      console.warn(
+        "[backup-export]",
+        "FileHandle write unavailable; retrying with single output stream write.",
+        streamError
+      );
+      try {
+        let fullJson = "";
+        for (const fragment of iterateBackupJsonChunks(document)) {
+          fullJson += fragment;
+        }
+        targetFile.write(fullJson);
+        return fullJson.length;
+      } catch (fallbackError) {
+        cleanupPartialFile(targetFile);
+        throw fallbackError;
+      }
+    }
+
+    cleanupPartialFile(targetFile);
+    throw streamError;
+  } finally {
+    if (handle) {
+      try {
+        handle.close();
+      } catch (closeError) {
+        console.warn(
+          "[backup-export]",
+          "Could not close backup file handle.",
+          closeError
+        );
+      }
+    }
+  }
+}
+
+function cleanupPartialFile(targetFile: File): void {
+  try {
+    if (targetFile.exists) {
+      targetFile.delete();
+    }
+  } catch (cleanupError) {
+    console.warn(
+      "[backup-export]",
+      "Could not remove incomplete backup file.",
+      cleanupError
+    );
+  }
 }
 
 /**
@@ -471,6 +597,16 @@ export async function applyBackup(
       if (normalizedUrl !== null) {
         existingNormalizedUrls.add(normalizedUrl);
       }
+      const bookmarkAnnotations = document.annotations?.[id];
+      if (bookmarkAnnotations && bookmarkAnnotations.length > 0) {
+        await database.runAsync(
+          `INSERT OR IGNORE INTO app_settings (key, value, updated_at)
+           VALUES (?, ?, ?)`,
+          `${ANNOTATION_KEY_PREFIX}${id}`,
+          JSON.stringify(bookmarkAnnotations),
+          Date.now()
+        );
+      }
       inserted.bookmarks += 1;
       if (previewImagePath) {
         inserted.images += 1;
@@ -525,86 +661,6 @@ async function writeImportedPreviewImage(
     }
     throw error;
   }
-}
-
-function validateBackup(value: unknown): BackupDocument {
-  if (!isRecord(value)) {
-    throw new Error("This file is not a Paperclip backup.");
-  }
-  if (value.format !== BACKUP_FORMAT || value.version !== BACKUP_VERSION) {
-    throw new Error("This backup version is not supported.");
-  }
-  if (value.scope !== "public") {
-    throw new Error("This backup is not a public-library backup.");
-  }
-  if (!Array.isArray(value.folders) || !Array.isArray(value.bookmarks)) {
-    throw new Error("This backup is missing its library data.");
-  }
-
-  const folders = value.folders.filter(isRecord);
-  const bookmarks = value.bookmarks.filter(isRecord);
-  const rawImages = Array.isArray(value.images) ? value.images : [];
-  const images = rawImages.filter(isBackupImage);
-
-  if (
-    folders.length !== value.folders.length ||
-    bookmarks.length !== value.bookmarks.length ||
-    images.length !== rawImages.length
-  ) {
-    throw new Error("This backup contains invalid records.");
-  }
-
-  return {
-    format: BACKUP_FORMAT,
-    version: BACKUP_VERSION,
-    exportedAt:
-      typeof value.exportedAt === "string" ? value.exportedAt : "",
-    scope: "public",
-    folders,
-    bookmarks,
-    images,
-  };
-}
-
-function isBackupImage(value: unknown): value is BackupImage {
-  if (!isRecord(value)) {
-    return false;
-  }
-  return (
-    typeof value.bookmarkId === "string" &&
-    SAFE_ID_PATTERN.test(value.bookmarkId) &&
-    typeof value.extension === "string" &&
-    IMAGE_EXTENSIONS.has(value.extension.toLowerCase()) &&
-    typeof value.base64 === "string" &&
-    value.base64.length <= MAX_IMAGE_BASE64_CHARACTERS &&
-    isValidBase64(value.base64)
-  );
-}
-
-/**
- * Strict standard Base64 validation: length, alphabet, and padding position.
- * A malformed image must reject the whole backup before any library mutation.
- */
-function isValidBase64(value: string): boolean {
-  const compact = value.replace(/\s+/g, "");
-  if (
-    compact.length === 0 ||
-    compact.length % 4 !== 0 ||
-    !/^[A-Za-z0-9+/]*={0,2}$/.test(compact)
-  ) {
-    return false;
-  }
-
-  const firstPadding = compact.indexOf("=");
-  return (
-    firstPadding === -1 ||
-    firstPadding === compact.length - 1 ||
-    firstPadding === compact.length - 2
-  );
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
 }
 
 function readId(value: unknown): string | null {

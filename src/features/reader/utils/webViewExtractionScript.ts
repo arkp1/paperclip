@@ -105,7 +105,7 @@ export function buildExtractionScript(options: ExtractionScriptOptions): string 
     if (tag === "figure" || tag === "img" || tag === "picture" || tag === "video") {
       return true;
     }
-    return Boolean(el.querySelector && el.querySelector("img, figure, picture"));
+    return Boolean(el.querySelector && el.querySelector("img, figure, picture, video"));
   }
 
   function stripNoiseNodes(root) {
@@ -303,7 +303,7 @@ export function buildExtractionScript(options: ExtractionScriptOptions): string 
     if (!subtree) return null;
     var clone = subtree.cloneNode(true);
     stripNoiseNodes(clone);
-    var nodes = clone.querySelectorAll("h1, h2, h3, h4, p, blockquote, figure, img");
+    var nodes = clone.querySelectorAll("h1, h2, h3, h4, p, blockquote, figure, img, video");
     var parts = [];
     var textParts = [];
     for (var j = 0; j < nodes.length; j++) {
@@ -316,12 +316,27 @@ export function buildExtractionScript(options: ExtractionScriptOptions): string 
         continue;
       }
       var tag = el.tagName.toLowerCase();
-      if (tag === "img") {
+      if (tag === "video") {
+        if (el.parentElement && el.parentElement.closest && el.parentElement.closest("figure")) {
+          continue;
+        }
+        var vSource = el.querySelector && el.querySelector("source");
+        var vSrc = el.getAttribute("src") || el.getAttribute("data-src") || (vSource && (vSource.getAttribute("src") || vSource.getAttribute("data-src")));
+        if (vSrc) parts.push(el.outerHTML);
+      } else if (tag === "img") {
+        if (el.parentElement && el.parentElement.closest && el.parentElement.closest("figure")) {
+          continue;
+        }
         var src = el.getAttribute("src") || el.getAttribute("data-src");
         if (src) parts.push(el.outerHTML);
       } else if (tag === "figure") {
-        var figImg = el.querySelector("img");
-        if (figImg) parts.push(figImg.outerHTML);
+        var figVid = el.querySelector("video");
+        if (figVid) {
+          parts.push(figVid.outerHTML);
+        } else {
+          var figImg = el.querySelector("img");
+          if (figImg) parts.push(figImg.outerHTML);
+        }
       } else {
         var t = cleanPunctuation(el.textContent || "");
         if (t && (tag.indexOf("h") === 0 || t.length >= 30)) {
@@ -383,10 +398,25 @@ export function buildExtractionScript(options: ExtractionScriptOptions): string 
   function runExtraction() {
     try {
       var leadImage = readMeta([
+        'meta[property="og:video:secure_url"]',
+        'meta[property="og:video"]',
         'meta[property="og:image"]',
         'meta[property="og:image:secure_url"]',
         'meta[name="twitter:image"]',
+        'meta[name="twitter:player:stream"]',
       ]);
+      if (!leadImage) {
+        var heroVideo = document.querySelector("article video, main video, header video");
+        if (heroVideo) {
+          var hvSource = heroVideo.querySelector && heroVideo.querySelector("source");
+          leadImage =
+            heroVideo.getAttribute("src") ||
+            heroVideo.getAttribute("data-src") ||
+            (hvSource && (hvSource.getAttribute("src") || hvSource.getAttribute("data-src"))) ||
+            heroVideo.getAttribute("poster") ||
+            null;
+        }
+      }
       var metaTitle = readMeta([
         'meta[property="og:title"]',
         'meta[name="twitter:title"]',

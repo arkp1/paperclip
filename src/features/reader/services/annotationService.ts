@@ -19,6 +19,11 @@ export type ReaderAnnotation = {
   endOffset?: number;
   /** Optional snapshot of the selected substring for display & relocation. */
   selectedText?: string;
+  /** Optional UTF-16 character offsets relative to the article body text root. */
+  globalStartOffset?: number;
+  globalEndOffset?: number;
+  /** Optional quote alias for cross-block / WebView highlight relocation. */
+  quote?: string;
 };
 
 export const highlightTints: Record<
@@ -135,8 +140,20 @@ function isAnnotation(value: unknown): value is ReaderAnnotation {
       Number.isInteger(record.endOffset) &&
       record.startOffset >= 0 &&
       record.endOffset > record.startOffset);
+  const hasGlobalStart = record.globalStartOffset !== undefined;
+  const hasGlobalEnd = record.globalEndOffset !== undefined;
+  const validGlobalRange =
+    (!hasGlobalStart && !hasGlobalEnd) ||
+    (typeof record.globalStartOffset === "number" &&
+      typeof record.globalEndOffset === "number" &&
+      Number.isInteger(record.globalStartOffset) &&
+      Number.isInteger(record.globalEndOffset) &&
+      record.globalStartOffset >= 0 &&
+      record.globalEndOffset > record.globalStartOffset);
   const validSelectedText =
     record.selectedText === undefined || typeof record.selectedText === "string";
+  const validQuote =
+    record.quote === undefined || typeof record.quote === "string";
   return (
     typeof record.id === "string" &&
     typeof record.blockKey === "string" &&
@@ -147,6 +164,8 @@ function isAnnotation(value: unknown): value is ReaderAnnotation {
     typeof record.note === "string" &&
     typeof record.createdAt === "number" &&
     validRange &&
-    validSelectedText
+    validGlobalRange &&
+    validSelectedText &&
+    validQuote
   );
 }

@@ -70,7 +70,7 @@ test("stacked Modal alert bugs stay fixed in BookmarkActionsDialog and ReaderScr
   assert.match(readerScreen, /onBeforeErrorAlert:\s*\(\)\s*=>\s*setSettingsVisible\(false\)/);
 
   const showUnavailable = readerScreen.match(
-    /const showAnnotationsUnavailable = \(\) => \{[\s\S]*?\n  \};/
+    /const showAnnotationsUnavailable = (?:useCallback\()?\(\) => \{[\s\S]*?\n  \}(?:\s*,\s*\[[^\]]*\])?\);?/
   );
   assert.ok(showUnavailable);
   assert.match(showUnavailable[0], /setAnnotationVisible\(false\)/);
