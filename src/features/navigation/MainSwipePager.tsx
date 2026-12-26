@@ -1,7 +1,7 @@
 import { usePathname, useRouter, type Href } from "expo-router";
-import { memo, useCallback, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useRef } from "react";
 import { View, useWindowDimensions } from "react-native";
-import { Gesture, GestureDetector } from "react-native-gesture-handler";
+import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
 import Animated, {
   Easing,
   cancelAnimation,
@@ -18,9 +18,12 @@ import { PagerTabActiveContext } from "@/features/navigation/pagerFocusContext";
 import { SettingsScreen } from "@/features/settings/screens/SettingsScreen";
 import { useReducedMotion } from "@/shared/hooks/useReducedMotion";
 import { MainTabBar, type MainTabKey } from "@/shared/ui/MainTabBar";
-import { TabSwipeControlContext } from "@/shared/ui/TabSwipeArea";
+import {
+  TabSwipeControlContext,
+  TabSwipePagerGestureContext,
+} from "@/shared/ui/TabSwipeArea";
 import { styles } from "@/styles/shared/ui/MainSwipePager.styles";
-import { springs, useTheme } from "@/theme";
+import { useTheme } from "@/theme";
 
 const ROUTES: { key: MainTabKey; path: Href }[] = [
   { key: "index", path: "/" },
@@ -35,6 +38,11 @@ const FoldersPage = memo(FoldersScreen);
 const SettingsPage = memo(SettingsScreen);
 const HORIZONTAL_ACTIVATION = 14;
 const SETTLE_DURATION = 240;
+const PAGER_SPRING = {
+  damping: 22,
+  stiffness: 280,
+  mass: 0.7,
+} as const;
 
 function indexForPath(pathname: string): number | null {
   if (pathname === "/") {
@@ -75,13 +83,13 @@ export function MainSwipePager({
   const { width: windowWidth } = useWindowDimensions();
   const width = Math.max(1, windowWidth);
 
-  const [carouselActive, setCarouselActive] = useState(false);
   const progress = useSharedValue(activeIndex);
   const startProgress = useSharedValue(activeIndex);
   const panActivated = useSharedValue(false);
   const panEnded = useSharedValue(false);
   const activeRef = useRef(activeIndex);
   const pathnameRef = useRef(pathname);
+  const noopCarouselControl = useCallback((_active: boolean) => {}, []);
 
   useEffect(() => {
     pathnameRef.current = pathname;
@@ -143,6 +151,17 @@ export function MainSwipePager({
     [navigateIfNeeded]
   );
 
+  const notifyActiveIndex = useCallback(
+    (next: number) => {
+      if (activeRef.current === next) {
+        return;
+      }
+      activeRef.current = next;
+      onIndexChange(next);
+    },
+    [onIndexChange]
+  );
+
   const settleTo = useCallback(
     (target: number) => {
       const next = clampIndex(Math.round(target));
@@ -155,18 +174,18 @@ export function MainSwipePager({
       // while the pager + capsule glide together on the same spring.
       activeRef.current = next;
       onIndexChange(next);
-      progress.value = withSpring(next, springs.tabPill, () => {
+      progress.value = withSpring(next, PAGER_SPRING, () => {
         runOnJS(syncRouteIfActive)(next);
       });
     },
     [onIndexChange, progress, reduceMotion, setIndex, syncRouteIfActive]
   );
 
-  const swipe = Gesture.Pan()
-    .enabled(!carouselActive)
-    .activeOffsetX([-HORIZONTAL_ACTIVATION, HORIZONTAL_ACTIVATION])
-    .failOffsetY([-HORIZONTAL_ACTIVATION, HORIZONTAL_ACTIVATION])
-    .onStart(() => {
+  const swipe = usePanGesture({
+    activeOffsetX: [-HORIZONTAL_ACTIVATION, HORIZONTAL_ACTIVATION],
+    failOffsetY: [-HORIZONTAL_ACTIVATION, HORIZONTAL_ACTIVATION],
+    onActivate: () => {
+      "worklet";
       panActivated.value = true;
       panEnded.value = false;
       cancelAnimation(progress);
@@ -175,8 +194,9 @@ export function MainSwipePager({
       const base = Math.round(progress.value);
       progress.value = base;
       startProgress.value = base;
-    })
-    .onUpdate((event) => {
+    },
+    onUpdate: (event) => {
+      "worklet";
       const next = startProgress.value - event.translationX / width;
       // Only one page in either direction is reachable per gesture, and the
       // row never leaves the first or last page.
@@ -190,8 +210,9 @@ export function MainSwipePager({
           )
         )
       );
-    })
-    .onEnd((event) => {
+    },
+    onDeactivate: (event) => {
+      "worklet";
       panEnded.value = true;
       const delta = progress.value - startProgress.value;
       const from = Math.round(startProgress.value);
@@ -210,45 +231,46 @@ export function MainSwipePager({
 
       target = Math.max(from - 1, Math.min(from + 1, target));
       const clamped = clampIndex(target);
-      progress.value = withTiming(
-        clamped,
-        {
-          duration: reduceMotion ? 0 : SETTLE_DURATION,
-          easing: Easing.out(Easing.cubic),
-        },
-        (finished) => {
+      runOnJS(notifyActiveIndex)(clamped);
+      if (reduceMotion) {
+        progress.value = clamped;
+        runOnJS(syncRouteIfActive)(clamped);
+      } else {
+        progress.value = withSpring(clamped, PAGER_SPRING, (finished) => {
           if (finished) {
-            runOnJS(setIndex)(clamped);
+            runOnJS(syncRouteIfActive)(clamped);
           }
-        }
-      );
-    })
-    .onFinalize(() => {
+        });
+      }
+    },
+    onFinalize: () => {
+      "worklet";
       if (panActivated.value && !panEnded.value) {
         const clamped = clampIndex(Math.round(progress.value));
-        progress.value = withTiming(
-          clamped,
-          {
-            duration: reduceMotion ? 0 : SETTLE_DURATION,
-            easing: Easing.out(Easing.cubic),
-          },
-          (finished) => {
+        runOnJS(notifyActiveIndex)(clamped);
+        if (reduceMotion) {
+          progress.value = clamped;
+          runOnJS(syncRouteIfActive)(clamped);
+        } else {
+          progress.value = withSpring(clamped, PAGER_SPRING, (finished) => {
             if (finished) {
-              runOnJS(setIndex)(clamped);
+              runOnJS(syncRouteIfActive)(clamped);
             }
-          }
-        );
+          });
+        }
       }
       panActivated.value = false;
       panEnded.value = false;
-    });
+    },
+  });
 
   const rowStyle = useAnimatedStyle(() => ({
     transform: [{ translateX: -progress.value * width }],
   }));
 
   return (
-    <TabSwipeControlContext.Provider value={setCarouselActive}>
+    <TabSwipeControlContext.Provider value={noopCarouselControl}>
+      <TabSwipePagerGestureContext.Provider value={swipe}>
       <View style={styles.root}>
         <GestureDetector gesture={swipe}>
           <Animated.View
@@ -297,6 +319,7 @@ export function MainSwipePager({
           }}
         />
       </View>
+      </TabSwipePagerGestureContext.Provider>
     </TabSwipeControlContext.Provider>
   );
 }

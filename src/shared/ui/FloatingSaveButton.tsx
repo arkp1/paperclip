@@ -14,7 +14,7 @@ import { getBarBottomOffset } from "@/shared/ui/FloatingBottomNavigation";
 import { ScalePressable } from "@/shared/ui/ScalePressable";
 import { MaterialCommunityIcons } from "@/shared/ui/icons";
 import { haptics } from "@/shared/utils/haptics";
-import { spacing, springs, useTheme } from "@/theme";
+import { spacing, shapes, springs, useTheme } from "@/theme";
 
 export type FloatingActionMode = "save" | "create" | "hidden";
 
@@ -23,19 +23,27 @@ type FloatingSaveButtonProps = {
   onPress: () => void;
 };
 
+const FAB_PRESS_SPRING = {
+  damping: 22,
+  stiffness: 280,
+  mass: 0.7,
+} as const;
+
 /**
- * One persistent primary FAB. It morphs continuously between Save (+) and
- * Create folder (folder+) and smoothly scales & fades out on Settings.
+ * One persistent M3 Expressive primary FAB (squircle `18px` radius morphing
+ * subtly on press). It transitions continuously between Save (+) and Create
+ * folder (folder+) and smoothly scales & fades out on Settings.
  */
 export function FloatingSaveButton({
   mode = "save",
   onPress,
 }: FloatingSaveButtonProps) {
-  const { theme } = useTheme();
+  const { theme, isDark } = useTheme();
   const insets = useSafeAreaInsets();
   const reduceMotion = useReducedMotion();
   const iconProgress = useSharedValue(mode === "create" ? 1 : 0);
   const presence = useSharedValue(mode === "hidden" ? 0 : 1);
+  const cornerRadius = useSharedValue<number>(shapes.fabRadius);
 
   useEffect(() => {
     const targetIcon = mode === "create" ? 1 : 0;
@@ -56,6 +64,7 @@ export function FloatingSaveButton({
     const p = Math.max(0, Math.min(1, presence.value));
     return {
       opacity: p,
+      borderRadius: cornerRadius.value,
       transform: [{ scale: reduceMotion ? 1 : Math.max(0, presence.value) }],
     };
   });
@@ -92,6 +101,8 @@ export function FloatingSaveButton({
           bottom: getBarBottomOffset(insets.bottom) + 4,
           backgroundColor: theme.colors.primary,
           shadowColor: theme.colors.onSurface,
+          shadowOpacity: isDark ? 0.3 : 0.2,
+          elevation: isDark ? 3 : 6,
         },
         buttonStyle,
       ]}
@@ -101,6 +112,16 @@ export function FloatingSaveButton({
         accessibilityLabel={
           mode === "create" ? "Create folder" : "Save a link"
         }
+        onPressIn={() => {
+          if (!reduceMotion) {
+            cornerRadius.value = withSpring(14, FAB_PRESS_SPRING);
+          }
+        }}
+        onPressOut={() => {
+          if (!reduceMotion) {
+            cornerRadius.value = withSpring(shapes.fabRadius, FAB_PRESS_SPRING);
+          }
+        }}
         onPress={() => {
           if (hidden) {
             return;
@@ -138,15 +159,14 @@ const styles = StyleSheet.create({
     zIndex: 20,
     width: 48,
     height: 48,
-    borderRadius: 24,
-    elevation: 6,
-    shadowOpacity: 0.2,
+    borderRadius: shapes.fabRadius,
+    overflow: "hidden",
     shadowRadius: 12,
     shadowOffset: { width: 0, height: 5 },
   },
   touch: {
     flex: 1,
-    borderRadius: 24,
+    borderRadius: shapes.fabRadius,
     alignItems: "center",
     justifyContent: "center",
   },

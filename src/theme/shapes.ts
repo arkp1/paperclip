@@ -13,6 +13,15 @@ export const shapes = {
   input: 999,
   inputMultiline: 24,
   full: 999,
+  // Material 3 Expressive tokens
+  heroRadius: 28,
+  cardRadius: 22,
+  groupOuterRadius: 22,
+  groupInnerRadius: 6,
+  groupGap: 2,
+  chipSelectedRadius: 12,
+  pillRadius: 999,
+  fabRadius: 18,
 } as const;
 
 export type ShapeToken = keyof typeof shapes;

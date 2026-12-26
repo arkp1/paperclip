@@ -121,7 +121,13 @@ export function applyAccent(
   accent: AccentKey,
   scheme: "light" | "dark"
 ): ColorScheme {
-  return { ...colors, ...accentPalettes[accent][scheme] };
+  const palette = accentPalettes[accent][scheme];
+  const merged = { ...colors, ...palette };
+  return {
+    ...merged,
+    accentContainer: merged.primaryContainer,
+    onAccentContainer: merged.onPrimaryContainer,
+  };
 }
 
 export function accentSwatch(accent: AccentKey): string {

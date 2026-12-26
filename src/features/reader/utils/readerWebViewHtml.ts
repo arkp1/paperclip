@@ -631,29 +631,30 @@ export function buildReaderDocumentHtml(
     text-decoration-color: var(--muted);
     text-underline-offset: 2px;
   }
-  mark.pc-hl {
+  mark.pc-hl,
+  mark.pc-hl[data-has-note],
+  mark.pc-hl-note {
     color: var(--hl-ink);
-    border-radius: 2px;
-    padding: 0 1px;
+    border-radius: 3px;
+    padding: 0 2px;
+    text-decoration: none !important;
+    border-bottom: none !important;
+    box-shadow: none !important;
     box-decoration-break: clone;
     -webkit-box-decoration-break: clone;
     cursor: pointer;
   }
   mark.pc-hl[data-color="yellow"] {
     background: var(--hl-yellow-bg);
-    border-bottom: 1.5px solid var(--hl-yellow-border);
   }
   mark.pc-hl[data-color="green"] {
     background: var(--hl-green-bg);
-    border-bottom: 1.5px solid var(--hl-green-border);
   }
   mark.pc-hl[data-color="blue"] {
     background: var(--hl-blue-bg);
-    border-bottom: 1.5px solid var(--hl-blue-border);
   }
   mark.pc-hl[data-color="pink"] {
     background: var(--hl-pink-bg);
-    border-bottom: 1.5px solid var(--hl-pink-border);
   }
   mark.pc-search-hit {
     background: #FFE082;
