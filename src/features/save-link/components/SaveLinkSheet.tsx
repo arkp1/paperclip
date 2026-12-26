@@ -366,11 +366,12 @@ export function SaveLinkSheet({
           styles.sheet,
           {
             height: expandedHeight,
-            backgroundColor: theme.colors.popup,
+            backgroundColor: theme.colors.surfaceContainerHigh,
             borderColor:
               amoled && isDark
-                ? "rgba(255, 255, 255, 0.08)"
-                : theme.colors.popupBorder,
+                ? "rgba(255, 255, 255, 0.1)"
+                : "transparent",
+            borderTopWidth: amoled && isDark ? 1 : 0,
             borderTopLeftRadius: theme.shapes.sheet,
             borderTopRightRadius: theme.shapes.sheet,
           },
@@ -380,7 +381,16 @@ export function SaveLinkSheet({
           <View style={styles.header}>
             <GestureDetector gesture={drag}>
               <View collapsable={false} style={styles.dragArea}>
-                <View style={styles.handle} />
+                <View
+                  style={[
+                    styles.handle,
+                    {
+                      backgroundColor: isDark
+                        ? "rgba(255, 255, 255, 0.24)"
+                        : "rgba(40, 36, 49, 0.22)",
+                    },
+                  ]}
+                />
               </View>
             </GestureDetector>
           </View>

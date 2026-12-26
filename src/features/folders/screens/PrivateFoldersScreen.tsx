@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AppState, FlatList } from "react-native";
+import { AppState, FlatList, View } from "react-native";
 
 import { appAlert as Alert } from "@/shared/ui/appAlert";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
@@ -9,6 +9,7 @@ import {
   unlockPrivateSpace,
   usePrivateSpaceSession,
 } from "@/core/security/privateSpaceSession";
+import { usePrivateScreenCapture } from "@/core/security/usePrivateScreenCapture";
 import { DeleteFolderDialog } from "@/features/folders/components/DeleteFolderDialog";
 import { FolderActionsDialog } from "@/features/folders/components/FolderActionsDialog";
 import { FolderCard } from "@/features/folders/components/FolderCard";
@@ -27,16 +28,21 @@ import {
 import { describeFolderError } from "@/features/folders/errors";
 import type { Folder, FolderDeleteStrategy } from "@/features/folders/types";
 import type { FolderColorKey } from "@/theme";
+import { AppText } from "@/shared/ui/AppText";
 import { EmptyState } from "@/shared/ui/EmptyState";
 import { ErrorState } from "@/shared/ui/ErrorState";
 import { IconButton } from "@/shared/ui/IconButton";
 import { LoadingState } from "@/shared/ui/LoadingState";
 import { Screen } from "@/shared/ui/Screen";
 import { TopAppBar } from "@/shared/ui/TopAppBar";
+import { MaterialCommunityIcons } from "@/shared/ui/icons";
 import { styles } from "@/styles/features/folders/PrivateFoldersScreen.styles";
+import { useTheme } from "@/theme";
 
 export function PrivateFoldersScreen() {
   const router = useRouter();
+  const { theme } = useTheme();
+  usePrivateScreenCapture(true);
   const { unlock } = useLocalSearchParams<{ unlock?: string | string[] }>();
   const shouldPrompt = unlock === "1";
   const { isUnlocked } = usePrivateSpaceSession();
@@ -264,27 +270,73 @@ export function PrivateFoldersScreen() {
         data={canShowPrivateContent ? folders : []}
         keyExtractor={(folder) => folder.id}
         contentContainerStyle={styles.listContent}
+        showsVerticalScrollIndicator={false}
+        ListHeaderComponent={
+          canShowPrivateContent ? (
+            <View
+              style={[
+                styles.vaultBanner,
+                { backgroundColor: theme.colors.surfaceContainer },
+              ]}
+            >
+              <View
+                style={[
+                  styles.vaultBadge,
+                  { backgroundColor: theme.colors.accentContainer },
+                ]}
+              >
+                <MaterialCommunityIcons
+                  name="shield-lock-outline"
+                  size={18}
+                  color={theme.colors.onAccentContainer}
+                />
+              </View>
+              <AppText
+                variant="bodySmall"
+                color={theme.colors.onSurfaceVariant}
+                style={styles.vaultBannerText}
+              >
+                Unlocked for this session. Private folders lock automatically
+                when you leave Paperclip.
+              </AppText>
+            </View>
+          ) : undefined
+        }
         ListEmptyComponent={
           !canShowPrivateContent || status === "loading" ? (
             <LoadingState compact message="Opening private folders…" />
           ) : status === "error" ? (
-            <ErrorState
-              compact
-              message={errorMessage ?? "Could not open private folders."}
-              onRetry={() => {
-                void load();
-              }}
-            />
+            <View
+              style={[
+                styles.stateCard,
+                { backgroundColor: theme.colors.surfaceContainer },
+              ]}
+            >
+              <ErrorState
+                compact
+                message={errorMessage ?? "Could not open private folders."}
+                onRetry={() => {
+                  void load();
+                }}
+              />
+            </View>
           ) : (
-            <EmptyState
-              icon="folder-lock-outline"
-              title="No private folders"
-              description="Create one here or mark an existing folder as private from its menu."
-              action={{
-                label: "Create private folder",
-                onPress: () => setCreateVisible(true),
-              }}
-            />
+            <View
+              style={[
+                styles.stateCard,
+                { backgroundColor: theme.colors.surfaceContainer },
+              ]}
+            >
+              <EmptyState
+                icon="folder-lock-outline"
+                title="No private folders"
+                description="Create one here or mark an existing folder as private from its menu."
+                action={{
+                  label: "Create private folder",
+                  onPress: () => setCreateVisible(true),
+                }}
+              />
+            </View>
           )
         }
         renderItem={({ item }) => (

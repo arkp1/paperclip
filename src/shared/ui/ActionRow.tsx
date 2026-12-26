@@ -1,4 +1,4 @@
-import { View } from "react-native";
+import { View, type StyleProp, type ViewStyle } from "react-native";
 
 import { AppText } from "@/shared/ui/AppText";
 import { ScalePressable } from "@/shared/ui/ScalePressable";
@@ -16,6 +16,7 @@ type ActionRowProps = {
   selected?: boolean;
   trailing?: "check" | "chevron";
   role?: "button" | "menuitem";
+  style?: StyleProp<ViewStyle>;
 };
 
 /**
@@ -32,6 +33,7 @@ export function ActionRow({
   selected = false,
   trailing,
   role = "button",
+  style,
 }: ActionRowProps) {
   const { theme } = useTheme();
   const contentColor = destructive
@@ -54,12 +56,14 @@ export function ActionRow({
       disabled={disabled}
       onPress={onPress}
       scaleTo={0.97}
+      inkColor={destructive ? theme.colors.error : undefined}
       style={[
         styles.row,
         selected
           ? { backgroundColor: theme.colors.primaryContainer }
           : null,
         disabled ? styles.disabled : null,
+        style,
       ]}
     >
       <MaterialCommunityIcons name={icon} size={22} color={iconColor} />

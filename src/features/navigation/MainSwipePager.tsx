@@ -1,4 +1,4 @@
-import { usePathname, useRouter, type Href } from "expo-router";
+import { useNavigation, usePathname, useRouter, type Href } from "expo-router";
 import { memo, useCallback, useEffect, useRef } from "react";
 import { View, useWindowDimensions } from "react-native";
 import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
@@ -14,6 +14,11 @@ import Animated, {
 
 import { FoldersScreen } from "@/features/folders/screens/FoldersScreen";
 import { HomeScreen } from "@/features/home/screens/HomeScreen";
+import {
+  indexForMainTabPath,
+  shouldSyncMainTabRoute,
+  type MainTabPath,
+} from "@/features/navigation/mainTabRouteSync";
 import { PagerTabActiveContext } from "@/features/navigation/pagerFocusContext";
 import { SettingsScreen } from "@/features/settings/screens/SettingsScreen";
 import { useReducedMotion } from "@/shared/hooks/useReducedMotion";
@@ -25,7 +30,7 @@ import {
 import { styles } from "@/styles/shared/ui/MainSwipePager.styles";
 import { useTheme } from "@/theme";
 
-const ROUTES: { key: MainTabKey; path: Href }[] = [
+const ROUTES: { key: MainTabKey; path: MainTabPath & Href }[] = [
   { key: "index", path: "/" },
   { key: "folders", path: "/folders" },
   { key: "settings", path: "/settings" },
@@ -43,21 +48,6 @@ const PAGER_SPRING = {
   stiffness: 280,
   mass: 0.7,
 } as const;
-
-function indexForPath(pathname: string): number | null {
-  if (pathname === "/") {
-    return 0;
-  }
-  if (pathname === "/folders") {
-    return 1;
-  }
-  if (pathname === "/settings") {
-    return 2;
-  }
-  // Pushed routes (search, reader, collections, backup) must not move the
-  // pager underneath themselves.
-  return null;
-}
 
 function clampIndex(index: number): number {
   "worklet";
@@ -77,6 +67,7 @@ export function MainSwipePager({
   onIndexChange: (index: number) => void;
 }) {
   const { theme } = useTheme();
+  const navigation = useNavigation();
   const router = useRouter();
   const pathname = usePathname();
   const reduceMotion = useReducedMotion();
@@ -88,33 +79,47 @@ export function MainSwipePager({
   const panActivated = useSharedValue(false);
   const panEnded = useSharedValue(false);
   const activeRef = useRef(activeIndex);
+  // Keep pathname & focus refs synchronous so late callbacks never observe a
+  // stale main-tab path during a child-screen push.
   const pathnameRef = useRef(pathname);
+  pathnameRef.current = pathname;
+  const isFocusedRef = useRef(navigation.isFocused());
+  const routeSyncTokenRef = useRef(0);
   const noopCarouselControl = useCallback((_active: boolean) => {}, []);
 
+  // Cancel any in-flight pager spring when a child route pushes or takes focus
+  // so stale animations/gestures can never bounce navigation back.
   useEffect(() => {
-    pathnameRef.current = pathname;
-  }, [pathname]);
-
-  const setIndex = useCallback(
-    (index: number) => {
-      if (activeRef.current === index) {
-        return;
-      }
-      activeRef.current = index;
-      onIndexChange(index);
-      const route = ROUTES[index];
-      if (route && pathnameRef.current !== route.path) {
-        router.navigate(route.path);
-      }
-    },
-    [onIndexChange, router]
-  );
+    const unsubscribeBlur = navigation.addListener("blur", () => {
+      isFocusedRef.current = false;
+      routeSyncTokenRef.current += 1;
+      cancelAnimation(progress);
+      progress.value = activeRef.current;
+      panActivated.value = false;
+      panEnded.value = false;
+    });
+    const unsubscribeFocus = navigation.addListener("focus", () => {
+      isFocusedRef.current = true;
+    });
+    return () => {
+      unsubscribeBlur();
+      unsubscribeFocus();
+    };
+  }, [navigation, panActivated, panEnded, progress]);
 
   // External navigation (deep link, back handler, widget shortcut) moves the
-  // pager without re-navigating.
+  // pager without re-navigating; pushed child routes cancel any pending spring.
   useEffect(() => {
-    const next = indexForPath(pathname);
-    if (next === null || next === activeRef.current) {
+    const next = indexForMainTabPath(pathname);
+    if (next === null) {
+      routeSyncTokenRef.current += 1;
+      cancelAnimation(progress);
+      progress.value = activeRef.current;
+      panActivated.value = false;
+      panEnded.value = false;
+      return;
+    }
+    if (next === activeRef.current) {
       return;
     }
     activeRef.current = next;
@@ -125,60 +130,66 @@ export function MainSwipePager({
           duration: SETTLE_DURATION,
           easing: Easing.out(Easing.cubic),
         });
-  }, [onIndexChange, pathname, progress, reduceMotion]);
+  }, [onIndexChange, panActivated, panEnded, pathname, progress, reduceMotion]);
 
   // Keep the row aligned when the window size changes (rotation, foldables).
   useEffect(() => {
     progress.value = activeRef.current;
   }, [progress, width]);
 
-  const navigateIfNeeded = useCallback(
-    (next: number) => {
+  // Commit tab selection + route sync immediately when the user switches tabs
+  // (never from a delayed spring completion callback that could fire after a
+  // child route such as Search or a folder has already been pushed).
+  const commitTabSelection = useCallback(
+    (rawTarget: number) => {
+      const next = clampIndex(Math.round(rawTarget));
       const route = ROUTES[next];
-      if (route && pathnameRef.current !== route.path) {
+      if (!route) {
+        return;
+      }
+
+      const focusedNow = navigation.isFocused() && isFocusedRef.current;
+      const currentPath = pathnameRef.current;
+      if (!focusedNow || indexForMainTabPath(currentPath) === null) {
+        return;
+      }
+
+      const tabChanged = activeRef.current !== next;
+      if (tabChanged) {
+        routeSyncTokenRef.current += 1;
+        activeRef.current = next;
+        onIndexChange(next);
+      }
+
+      const token = routeSyncTokenRef.current;
+      if (
+        shouldSyncMainTabRoute({
+          targetIndex: next,
+          targetPath: route.path,
+          currentPathname: currentPath,
+          isMainShellFocused: focusedNow,
+          startedToken: token,
+          currentToken: routeSyncTokenRef.current,
+        })
+      ) {
         router.navigate(route.path);
       }
     },
-    [router]
-  );
-
-  const syncRouteIfActive = useCallback(
-    (next: number) => {
-      if (activeRef.current === next) {
-        navigateIfNeeded(next);
-      }
-    },
-    [navigateIfNeeded]
-  );
-
-  const notifyActiveIndex = useCallback(
-    (next: number) => {
-      if (activeRef.current === next) {
-        return;
-      }
-      activeRef.current = next;
-      onIndexChange(next);
-    },
-    [onIndexChange]
+    [navigation, onIndexChange, router]
   );
 
   const settleTo = useCallback(
     (target: number) => {
       const next = clampIndex(Math.round(target));
+      cancelAnimation(progress);
+      commitTabSelection(next);
       if (reduceMotion) {
         progress.value = next;
-        setIndex(next);
         return;
       }
-      // Update active index immediately so the FAB & tab bar react crisply
-      // while the pager + capsule glide together on the same spring.
-      activeRef.current = next;
-      onIndexChange(next);
-      progress.value = withSpring(next, PAGER_SPRING, () => {
-        runOnJS(syncRouteIfActive)(next);
-      });
+      progress.value = withSpring(next, PAGER_SPRING);
     },
-    [onIndexChange, progress, reduceMotion, setIndex, syncRouteIfActive]
+    [commitTabSelection, progress, reduceMotion]
   );
 
   const swipe = usePanGesture({
@@ -231,32 +242,22 @@ export function MainSwipePager({
 
       target = Math.max(from - 1, Math.min(from + 1, target));
       const clamped = clampIndex(target);
-      runOnJS(notifyActiveIndex)(clamped);
+      runOnJS(commitTabSelection)(clamped);
       if (reduceMotion) {
         progress.value = clamped;
-        runOnJS(syncRouteIfActive)(clamped);
       } else {
-        progress.value = withSpring(clamped, PAGER_SPRING, (finished) => {
-          if (finished) {
-            runOnJS(syncRouteIfActive)(clamped);
-          }
-        });
+        progress.value = withSpring(clamped, PAGER_SPRING);
       }
     },
     onFinalize: () => {
       "worklet";
       if (panActivated.value && !panEnded.value) {
         const clamped = clampIndex(Math.round(progress.value));
-        runOnJS(notifyActiveIndex)(clamped);
+        runOnJS(commitTabSelection)(clamped);
         if (reduceMotion) {
           progress.value = clamped;
-          runOnJS(syncRouteIfActive)(clamped);
         } else {
-          progress.value = withSpring(clamped, PAGER_SPRING, (finished) => {
-            if (finished) {
-              runOnJS(syncRouteIfActive)(clamped);
-            }
-          });
+          progress.value = withSpring(clamped, PAGER_SPRING);
         }
       }
       panActivated.value = false;

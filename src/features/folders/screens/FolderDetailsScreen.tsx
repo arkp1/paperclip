@@ -29,6 +29,7 @@ import {
   unlockPrivateSpace,
   usePrivateSpaceSession,
 } from "@/core/security/privateSpaceSession";
+import { usePrivateScreenCapture } from "@/core/security/usePrivateScreenCapture";
 import { DeleteFolderDialog } from "@/features/folders/components/DeleteFolderDialog";
 import { FolderActionsDialog } from "@/features/folders/components/FolderActionsDialog";
 import { FolderNameDialog } from "@/features/folders/components/FolderNameDialog";
@@ -110,6 +111,7 @@ export function FolderDetailsScreen({ folderId }: FolderDetailsScreenProps) {
     [layoutReady, reduceMotion]
   );
   const isLockedPrivate = Boolean(folder?.isPrivate && !isUnlocked);
+  usePrivateScreenCapture(Boolean(folder?.isPrivate) || isLockedPrivate);
   const pendingDismiss = useRef(false);
   const dismissed = useRef(false);
   const isFocused = useRef(false);

@@ -230,6 +230,8 @@ function SwatchItem<T extends string>({
     ],
   }));
 
+  const outerSize = swatchSize + 8;
+
   return (
     <View style={styles.cell}>
       <Animated.View style={swatchAnimStyle}>
@@ -245,24 +247,36 @@ function SwatchItem<T extends string>({
             onSelect(option.key);
           }}
           scaleTo={0.93}
+          pressFeedback="scale"
           style={[
-            styles.swatch,
+            styles.ring,
             {
-              width: swatchSize,
-              height: swatchSize,
-              borderRadius: swatchSize / 2,
-              backgroundColor: option.color,
+              width: outerSize,
+              height: outerSize,
+              borderRadius: outerSize / 2,
               borderColor: selected ? ringColor : "transparent",
             },
           ]}
         >
-          <Animated.View pointerEvents="none" style={checkAnimStyle}>
-            <MaterialCommunityIcons
-              name="check"
-              size={checkSize}
-              color={checkColor}
-            />
-          </Animated.View>
+          <View
+            style={[
+              styles.swatch,
+              {
+                width: swatchSize,
+                height: swatchSize,
+                borderRadius: swatchSize / 2,
+                backgroundColor: option.color,
+              },
+            ]}
+          >
+            <Animated.View pointerEvents="none" style={checkAnimStyle}>
+              <MaterialCommunityIcons
+                name="check"
+                size={checkSize}
+                color={checkColor}
+              />
+            </Animated.View>
+          </View>
         </ScalePressable>
       </Animated.View>
     </View>

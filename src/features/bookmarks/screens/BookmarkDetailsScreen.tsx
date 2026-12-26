@@ -18,6 +18,7 @@ import Animated, {
 } from "react-native-reanimated";
 
 import { usePrivateSpaceSession } from "@/core/security/privateSpaceSession";
+import { usePrivateScreenCapture } from "@/core/security/usePrivateScreenCapture";
 
 import { BookmarkActionsDialog } from "@/features/bookmarks/components/BookmarkActionsDialog";
 import { useBookmarkDetails } from "@/features/bookmarks/hooks/useBookmarkDetails";
@@ -92,6 +93,7 @@ export function BookmarkDetailsScreen({
   }, [isPrivate, isUnlocked, router]);
 
   const privateLocked = isPrivate && !isUnlocked;
+  usePrivateScreenCapture(isPrivate || privateLocked);
   const previewUri = bookmark?.previewImagePath
     ? resolvePreviewImageUri(bookmark.previewImagePath)
     : null;

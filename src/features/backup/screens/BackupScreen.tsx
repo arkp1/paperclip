@@ -17,10 +17,11 @@ import { AppDialog } from "@/shared/ui/AppDialog";
 import { AppText } from "@/shared/ui/AppText";
 import { Button } from "@/shared/ui/Button";
 import { Screen } from "@/shared/ui/Screen";
+import { SegmentedListGroup } from "@/shared/ui/SegmentedList";
 import { TopAppBar } from "@/shared/ui/TopAppBar";
 import { MaterialCommunityIcons } from "@/shared/ui/icons";
 import { styles } from "@/styles/features/backup/BackupScreen.styles";
-import { useTheme } from "@/theme";
+import { getSegmentedItemRadius, useTheme } from "@/theme";
 
 export function BackupScreen() {
   const router = useRouter();
@@ -100,30 +101,86 @@ export function BackupScreen() {
           styles.content,
           { paddingBottom: audioInset + insets.bottom + 24 },
         ]}
+        showsVerticalScrollIndicator={false}
       >
-        <View
-          style={[
-            styles.hero,
-            {
-              backgroundColor: theme.colors.primaryContainer,
-              borderColor: theme.colors.outlineVariant,
-            },
-          ]}
-        >
-          <MaterialCommunityIcons
-            name="shield-check-outline"
-            size={30}
-            color={theme.colors.onPrimaryContainer}
-          />
-          <AppText variant="titleMedium" color={theme.colors.onPrimaryContainer}>
-            Public library only
-          </AppText>
-          <AppText variant="bodySmall" color={theme.colors.onPrimaryContainer}>
-            Locked folders and their links are excluded. A versioned JSON backup
-            includes folders, links, notes, favorites, highlights, and cached
-            preview images.
-          </AppText>
-        </View>
+        <SegmentedListGroup>
+          <View
+            style={[
+              styles.heroCard,
+              { backgroundColor: theme.colors.accentContainer },
+              getSegmentedItemRadius(0, 2),
+            ]}
+          >
+            <View style={styles.heroHeader}>
+              <View
+                style={[
+                  styles.heroBadge,
+                  { backgroundColor: theme.colors.surface },
+                ]}
+              >
+                <MaterialCommunityIcons
+                  name="shield-check-outline"
+                  size={24}
+                  color={theme.colors.onAccentContainer}
+                />
+              </View>
+              <View style={styles.heroCopy}>
+                <AppText
+                  variant="titleMedium"
+                  color={theme.colors.onAccentContainer}
+                  style={{ fontWeight: "700" }}
+                >
+                  Public library only
+                </AppText>
+                <AppText
+                  variant="bodySmall"
+                  color={theme.colors.onAccentContainer}
+                >
+                  Locked folders and their links are excluded.
+                </AppText>
+              </View>
+            </View>
+            <AppText
+              variant="bodySmall"
+              color={theme.colors.onAccentContainer}
+              style={{ lineHeight: 19 }}
+            >
+              A versioned JSON backup includes folders, links, notes, favorites,
+              highlights, and cached preview images.
+            </AppText>
+          </View>
+
+          <View
+            style={[
+              styles.infoRow,
+              { backgroundColor: theme.colors.surfaceContainer },
+              getSegmentedItemRadius(1, 2),
+            ]}
+          >
+            <View
+              style={[
+                styles.infoBadge,
+                { backgroundColor: theme.colors.surfaceContainerHigh },
+              ]}
+            >
+              <MaterialCommunityIcons
+                name="database-sync-outline"
+                size={18}
+                color={theme.colors.onSurfaceVariant}
+              />
+            </View>
+            <AppText
+              variant="bodySmall"
+              color={theme.colors.onSurfaceVariant}
+              style={styles.infoText}
+            >
+              Import merges by ID: existing links and folder-name conflicts are
+              skipped, and new links without a matching folder go to
+              Uncategorized. Your library is changed only after the whole file
+              validates.
+            </AppText>
+          </View>
+        </SegmentedListGroup>
 
         <View style={styles.actions}>
           <Button
@@ -145,16 +202,27 @@ export function BackupScreen() {
         </View>
 
         {status ? (
-          <AppText variant="bodyMedium" color={theme.colors.onSurfaceVariant}>
-            {status}
-          </AppText>
+          <View
+            style={[
+              styles.statusCard,
+              { backgroundColor: theme.colors.surfaceContainerHigh },
+            ]}
+            accessibilityLiveRegion="polite"
+          >
+            <MaterialCommunityIcons
+              name="information-outline"
+              size={20}
+              color={theme.colors.primary}
+            />
+            <AppText
+              variant="bodyMedium"
+              color={theme.colors.onSurface}
+              style={styles.statusText}
+            >
+              {status}
+            </AppText>
+          </View>
         ) : null}
-
-        <AppText variant="bodySmall" color={theme.colors.onSurfaceVariant}>
-          Import merges by ID: existing links and folder-name conflicts are
-          skipped, and new links without a matching folder go to Uncategorized.
-          Your library is changed only after the whole file validates.
-        </AppText>
       </ScrollView>
 
       <AppDialog

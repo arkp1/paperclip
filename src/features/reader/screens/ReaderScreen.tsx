@@ -41,6 +41,7 @@ import {
 import { moveBookmark } from "@/features/bookmarks/data/bookmarkRepository";
 import { deleteBookmarkWithAssets } from "@/features/bookmarks/services/previewService";
 import { usePrivateSpaceSession } from "@/core/security/privateSpaceSession";
+import { usePrivateScreenCapture } from "@/core/security/usePrivateScreenCapture";
 import { isVaultBookmark } from "@/core/database/privateVaultRepository";
 import { resolvePreviewImageUri } from "@/core/files/previewFileStore";
 import { FolderPickerContent } from "@/features/folders/components/FolderPickerDialog";
@@ -365,6 +366,7 @@ export function ReaderScreen({ bookmarkId }: ReaderScreenProps) {
   const { isUnlocked } = usePrivateSpaceSession();
   const previousUnlocked = useRef(isUnlocked);
   const [bookmarkIsPrivate, setBookmarkIsPrivate] = useState(false);
+  usePrivateScreenCapture(bookmarkIsPrivate);
 
   const menuTriggerRef = useRef<ComponentRef<typeof View>>(null);
   const [actionsVisible, setActionsVisible] = useState(false);

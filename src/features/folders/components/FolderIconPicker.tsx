@@ -24,6 +24,12 @@ const ICON_TIMING = { duration: 115, easing: Easing.out(Easing.cubic) };
 type FolderIconPickerProps = {
   selectedKey: FolderIconKey;
   onSelect: (key: FolderIconKey) => void;
+  /**
+   * Horizontal padding of the enclosing sheet/dialog content so the horizontal
+   * scroll strip extends full-bleed edge-to-edge and never clips the first
+   * chip's left border or selection scale.
+   */
+  bleedHorizontal?: number;
 };
 
 /**
@@ -33,6 +39,7 @@ type FolderIconPickerProps = {
 export function FolderIconPicker({
   selectedKey,
   onSelect,
+  bleedHorizontal = 0,
 }: FolderIconPickerProps) {
   const reduceMotion = useReducedMotion();
 
@@ -41,7 +48,17 @@ export function FolderIconPicker({
       horizontal
       showsHorizontalScrollIndicator={false}
       keyboardShouldPersistTaps="handled"
-      contentContainerStyle={styles.row}
+      style={
+        bleedHorizontal > 0
+          ? { marginHorizontal: -bleedHorizontal }
+          : undefined
+      }
+      contentContainerStyle={[
+        styles.row,
+        {
+          paddingHorizontal: bleedHorizontal > 0 ? bleedHorizontal + 2 : 3,
+        },
+      ]}
     >
       {FOLDER_ICON_OPTIONS.map((option) => (
         <IconChip
@@ -90,9 +107,9 @@ function IconChip({
 
   const unselectedBg = isDark
     ? amoled
-      ? "#18181B"
-      : "#2F2B3D"
-    : theme.colors.surfaceContainerLow;
+      ? "#222226"
+      : theme.colors.surfaceContainer
+    : theme.colors.surfaceContainer;
   const unselectedBorder = isDark
     ? "rgba(255, 255, 255, 0.1)"
     : "rgba(0, 0, 0, 0.08)";
@@ -108,13 +125,15 @@ function IconChip({
           onSelect(option.key);
         }}
         scaleTo={0.93}
+        pressFeedback="scale"
         style={[
           styles.chip,
           {
             backgroundColor: selected
-              ? theme.colors.primaryContainer
+              ? theme.colors.accentContainer
               : unselectedBg,
             borderColor: selected ? theme.colors.primary : unselectedBorder,
+            borderWidth: selected ? 1.5 : 1,
           },
         ]}
       >
@@ -123,7 +142,7 @@ function IconChip({
           size={19}
           color={
             selected
-              ? theme.colors.onPrimaryContainer
+              ? theme.colors.onAccentContainer
               : theme.colors.onSurfaceVariant
           }
         />
@@ -137,12 +156,11 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: spacing[2],
-    paddingVertical: 2,
-    paddingRight: spacing[2],
+    paddingVertical: 3,
   },
   chip: {
-    width: 38,
-    height: 38,
+    width: 40,
+    height: 40,
     borderRadius: 12,
     borderWidth: 1,
     alignItems: "center",
