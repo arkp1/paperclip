@@ -54,16 +54,16 @@ export default function RootLayout() {
         <SafeAreaProvider>
           <ThemeProvider>
             <AppAlertHost />
-            <AppSnackbarHost />
-            <DatabaseGate>
-              <ReaderAudioProvider>
+            <ReaderAudioProvider>
+              <AppSnackbarHost />
+              <DatabaseGate>
                 <View style={{ flex: 1 }}>
                   <ShareIntentRouter />
                   <WidgetRefreshBridge />
                   <ThemedNavigator />
                 </View>
-              </ReaderAudioProvider>
-            </DatabaseGate>
+              </DatabaseGate>
+            </ReaderAudioProvider>
           </ThemeProvider>
         </SafeAreaProvider>
       </ShareIntentProvider>

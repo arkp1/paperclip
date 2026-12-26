@@ -25,6 +25,7 @@ import {
   cleanExtractedText,
   stripHiddenElements,
 } from "@/features/reader/utils/cleanArticleHtml";
+import { isVideoMediaUrl } from "@/features/reader/utils/readerWebViewHtml";
 import type { WebViewExtractionPayload } from "@/features/reader/utils/webViewExtractionScript";
 import {
   isSafeRemoteHttpUrl,
@@ -55,6 +56,8 @@ export type ArticleBlock =
       src: string;
       alt: string;
       localSrc?: string;
+      poster?: string;
+      mediaType?: "image" | "video";
       sourceKey?: string;
     };
 
@@ -548,11 +551,14 @@ export async function saveWebViewExtractedArticle(
     ? safeImageUrl(payload.leadImage, baseUrl)
     : null;
   if (safeLead && !blocks.some((block) => block.type === "image")) {
+    const isVideo =
+      payload.leadMediaType === "video" || isVideoMediaUrl(safeLead);
     blocks = [
       {
         type: "image",
         src: safeLead,
         alt: payload.title?.trim() || bookmark.title || "Article image",
+        ...(isVideo ? { mediaType: "video" as const } : {}),
       },
       ...blocks,
     ];
@@ -668,6 +674,24 @@ async function fetchArticle(url: string): Promise<CachedArticle> {
       );
     }
 
+    if (!blocks.some((block) => block.type === "image")) {
+      const heroMedia = extractHeroMediaMeta(html, finalUrl);
+      if (heroMedia) {
+        blocks = [
+          {
+            type: "image",
+            src: heroMedia.url,
+            alt: "Article image",
+            ...(heroMedia.mediaType === "video" ||
+            isVideoMediaUrl(heroMedia.url)
+              ? { mediaType: "video" as const }
+              : {}),
+          },
+          ...blocks,
+        ];
+      }
+    }
+
     return { blocks, wordCount, fetchedAt: Date.now() };
   } finally {
     clearTimeout(timeout);
@@ -766,6 +790,46 @@ function extractBlocks(html: string, baseUrl: string): ArticleBlock[] {
         type: "image",
         src: safeSrc,
         alt,
+        ...(isVideoMediaUrl(safeSrc) ? { mediaType: "video" as const } : {}),
+      },
+    });
+  }
+
+  // Preserve ambient / looping hero and inline cinemagraph <video> elements.
+  const videoPattern = /<video(?=\s|>)([^>]*)>([\s\S]*?)<\/video>/gi;
+  while ((match = videoPattern.exec(article))) {
+    const attributes = match[1] ?? "";
+    const inner = match[2] ?? "";
+    const sourceTag = inner.match(/<source(?=\s|>)([^>]*)>/i)?.[1] ?? "";
+    const videoSrc =
+      readAttribute(attributes, "src") ??
+      readAttribute(attributes, "data-src") ??
+      readAttribute(sourceTag, "src") ??
+      readAttribute(sourceTag, "data-src");
+    const safeSrc = videoSrc ? safeImageUrl(videoSrc, baseUrl) : null;
+    if (!safeSrc || seenImages.has(safeSrc)) {
+      continue;
+    }
+    const posterAttr =
+      readAttribute(attributes, "poster") ??
+      readAttribute(attributes, "data-poster");
+    const safePoster = posterAttr ? safeImageUrl(posterAttr, baseUrl) : null;
+    const alt = normalizeText(
+      decodeEntities(
+        readAttribute(attributes, "aria-label") ??
+          readAttribute(attributes, "title") ??
+          "Article image"
+      )
+    );
+    seenImages.add(safeSrc);
+    entries.push({
+      index: match.index,
+      block: {
+        type: "image",
+        src: safeSrc,
+        alt,
+        mediaType: "video",
+        ...(safePoster ? { poster: safePoster } : {}),
       },
     });
   }
@@ -774,6 +838,48 @@ function extractBlocks(html: string, baseUrl: string): ArticleBlock[] {
     .sort((left, right) => left.index - right.index)
     .slice(0, 400)
     .map((entry) => entry.block);
+}
+
+function extractHeroMediaMeta(
+  html: string,
+  baseUrl: string
+): { url: string; mediaType?: "video" } | null {
+  const candidates: { pattern: RegExp; mediaType?: "video" }[] = [
+    {
+      pattern:
+        /<meta[^>]*property=["']og:video:secure_url["'][^>]*content=["']([^"']+)["']/i,
+      mediaType: "video",
+    },
+    {
+      pattern:
+        /<meta[^>]*property=["']og:video["'][^>]*content=["']([^"']+)["']/i,
+      mediaType: "video",
+    },
+    {
+      pattern:
+        /<meta[^>]*property=["']og:image:secure_url["'][^>]*content=["']([^"']+)["']/i,
+    },
+    {
+      pattern:
+        /<meta[^>]*property=["']og:image["'][^>]*content=["']([^"']+)["']/i,
+    },
+    {
+      pattern:
+        /<meta[^>]*name=["']twitter:image["'][^>]*content=["']([^"']+)["']/i,
+    },
+  ];
+  for (const candidate of candidates) {
+    const raw = html.match(candidate.pattern)?.[1];
+    if (raw) {
+      const safe = safeImageUrl(raw, baseUrl);
+      if (safe) {
+        return candidate.mediaType
+          ? { url: safe, mediaType: candidate.mediaType }
+          : { url: safe };
+      }
+    }
+  }
+  return null;
 }
 
 function readAttribute(attributes: string, name: string): string | null {
@@ -839,6 +945,8 @@ async function cacheArticleImages(
     .filter(
       (block): block is Extract<ArticleBlock, { type: "image" }> =>
         block.type === "image" &&
+        block.mediaType !== "video" &&
+        !isVideoMediaUrl(block.src) &&
         (block.localSrc === undefined ||
           resolvePreviewImageUri(block.localSrc) === null)
     )

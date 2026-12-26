@@ -3,6 +3,7 @@ import { useRouter } from "expo-router";
 import { ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { formatExportError } from "@/features/backup/services/backupFormat";
 import {
   applyBackup,
   exportLibraryBackup,
@@ -42,8 +43,8 @@ export function BackupScreen() {
           : "Export cancelled."
       );
     } catch (error) {
-      console.warn("Could not export the library.", error);
-      setStatus("Could not create the backup file.");
+      console.warn("[backup-export]", error);
+      setStatus(formatExportError(error));
     } finally {
       setBusy(false);
     }
@@ -119,8 +120,8 @@ export function BackupScreen() {
           </AppText>
           <AppText variant="bodySmall" color={theme.colors.onPrimaryContainer}>
             Locked folders and their links are excluded. A versioned JSON backup
-            includes folders, links, notes, favorites, and cached preview
-            images.
+            includes folders, links, notes, favorites, highlights, and cached
+            preview images.
           </AppText>
         </View>
 
