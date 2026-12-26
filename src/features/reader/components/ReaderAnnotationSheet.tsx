@@ -154,6 +154,7 @@ export function ReaderAnnotationSheet({
           value={note}
           onChangeText={setNote}
           placeholder="Why does this matter?"
+          containerColor={theme.colors.surfaceContainerHigh}
           multiline
           editable={visible}
           maxLength={500}

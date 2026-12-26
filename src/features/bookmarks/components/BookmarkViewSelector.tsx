@@ -12,14 +12,20 @@ import { AppText } from "@/shared/ui/AppText";
 import { ScalePressable } from "@/shared/ui/ScalePressable";
 import { useReducedMotion } from "@/shared/hooks/useReducedMotion";
 import { MaterialCommunityIcons, type IconName } from "@/shared/ui/icons";
-import { SPRING_SNAPPY } from "@/shared/motion/presets";
+import { haptics } from "@/shared/utils/haptics";
 import { styles } from "@/styles/features/bookmarks/BookmarkViewSelector.styles";
 import { useTheme } from "@/theme";
 
-const OPTION_SIZE = 40;
-const OPTION_GAP = 4;
+const OPTION_SIZE = 38;
+const OPTION_GAP = 2;
 const OPTION_STEP = OPTION_SIZE + OPTION_GAP;
 const MAX_INDEX = 2;
+
+const VIEW_SPRING = {
+  damping: 22,
+  stiffness: 280,
+  mass: 0.7,
+} as const;
 
 const VIEW_OPTIONS: { icon: IconName; label: string; mode: BookmarkViewMode }[] = [
   { mode: "list", icon: "format-list-bulleted", label: "List layout" },
@@ -58,7 +64,7 @@ export function BookmarkViewSelector({
         return;
       }
 
-      indicatorX.value = withSpring(target, SPRING_SNAPPY);
+      indicatorX.value = withSpring(target, VIEW_SPRING);
     },
     [indicatorX, reduceMotion]
   );
@@ -74,6 +80,7 @@ export function BookmarkViewSelector({
         return;
       }
       committedMode.current = mode;
+      haptics.selection();
       animateIndicator(index);
       onChange(mode);
     },
@@ -132,11 +139,11 @@ export function BookmarkViewSelector({
           style={[
             styles.group,
             {
-              backgroundColor: theme.colors.surface,
-              borderColor:
-                amoled && isDark
-                  ? "rgba(255, 255, 255, 0.11)"
-                  : theme.colors.outlineVariant,
+              backgroundColor: theme.colors.surfaceContainer,
+              borderWidth: isDark ? 0.5 : 0,
+              borderColor: amoled
+                ? "rgba(255, 255, 255, 0.12)"
+                : "rgba(255, 255, 255, 0.08)",
             },
           ]}
         >
@@ -144,12 +151,12 @@ export function BookmarkViewSelector({
             pointerEvents="none"
             style={[
               styles.indicator,
-              { backgroundColor: theme.colors.primaryContainer },
+              { backgroundColor: theme.colors.accentContainer },
               indicatorStyle,
             ]}
           />
 
-          {VIEW_OPTIONS.map((option) => {
+          {VIEW_OPTIONS.map((option, index) => {
             const isSelected = viewMode === option.mode;
 
             return (
@@ -159,21 +166,17 @@ export function BookmarkViewSelector({
                 accessibilityLabel={option.label}
                 accessibilityState={{ checked: isSelected }}
                 hitSlop={4}
-                onPressIn={() =>
-                  requestMode(option.mode, VIEW_OPTIONS.indexOf(option))
-                }
-                onPress={() =>
-                  requestMode(option.mode, VIEW_OPTIONS.indexOf(option))
-                }
+                onPress={() => requestMode(option.mode, index)}
                 scaleTo={0.92}
+                inkColor={theme.colors.onAccentContainer}
                 style={styles.option}
               >
                 <MaterialCommunityIcons
                   name={option.icon}
-                  size={20}
+                  size={19}
                   color={
                     isSelected
-                      ? theme.colors.onPrimaryContainer
+                      ? theme.colors.onAccentContainer
                       : theme.colors.onSurfaceVariant
                   }
                 />

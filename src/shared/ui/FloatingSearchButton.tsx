@@ -16,7 +16,7 @@ type FloatingSearchButtonProps = {
  * the opposite side of the navigation capsule.
  */
 export function FloatingSearchButton({ onPress }: FloatingSearchButtonProps) {
-  const { theme } = useTheme();
+  const { theme, isDark, amoled } = useTheme();
   const insets = useSafeAreaInsets();
 
   return (
@@ -33,15 +33,20 @@ export function FloatingSearchButton({ onPress }: FloatingSearchButtonProps) {
         styles.button,
         {
           bottom: getBarBottomOffset(insets.bottom) + 4,
-          backgroundColor: theme.colors.surface,
-          borderColor: theme.colors.outlineVariant,
+          backgroundColor: theme.colors.surfaceContainerHigh,
+          borderWidth: isDark ? 0.5 : 0,
+          borderColor: amoled
+            ? "rgba(255, 255, 255, 0.12)"
+            : "rgba(255, 255, 255, 0.08)",
+          shadowOpacity: isDark ? 0 : 0.12,
+          elevation: isDark ? (amoled ? 0 : 2) : 6,
         },
       ]}
     >
       <MaterialCommunityIcons
         name="magnify"
         size={24}
-        color={theme.colors.onSurfaceVariant}
+        color={theme.colors.onSurface}
       />
     </ScalePressable>
   );
@@ -55,11 +60,8 @@ const styles = StyleSheet.create({
     width: 48,
     height: 48,
     borderRadius: 24,
-    borderWidth: 1,
     shadowColor: "#1A1625",
-    elevation: 6,
-    shadowOpacity: 0.12,
-    shadowRadius: 14,
+    shadowRadius: 16,
     shadowOffset: { width: 0, height: 6 },
     alignItems: "center",
     justifyContent: "center",

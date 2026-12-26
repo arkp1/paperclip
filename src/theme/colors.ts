@@ -14,6 +14,9 @@ export type ColorScheme = {
   onPrimary: string;
   primaryContainer: string;
   onPrimaryContainer: string;
+  accentContainer: string;
+  onAccentContainer: string;
+  canvas: string;
   secondary: string;
   onSecondary: string;
   secondaryContainer: string;
@@ -39,13 +42,13 @@ export type ColorScheme = {
 };
 
 export const lightColors: ColorScheme = {
-  background: "#F7F4EE",
+  background: "#FFFFFF",
   onBackground: "#282431",
-  surface: "#FFFEFA",
+  surface: "#FFFFFF",
   surfaceContainerLowest: "#FFFFFF",
-  surfaceContainerLow: "#F0ECE5",
-  surfaceContainer: "#EAE5DD",
-  surfaceContainerHigh: "#E3DDD5",
+  surfaceContainerLow: "#F7F7F7",
+  surfaceContainer: "#F1F2F0",
+  surfaceContainerHigh: "#E8EAE6",
   onSurface: "#282431",
   onSurfaceVariant: "#665F6C",
   outline: "#767079",
@@ -54,6 +57,9 @@ export const lightColors: ColorScheme = {
   onPrimary: "#FFFFFF",
   primaryContainer: "#E9E2FA",
   onPrimaryContainer: "#49378D",
+  accentContainer: "#E9E2FA",
+  onAccentContainer: "#49378D",
+  canvas: "#FFFFFF",
   secondary: "#456B57",
   onSecondary: "#FFFFFF",
   secondaryContainer: "#C9DFD0",
@@ -93,6 +99,9 @@ export const darkColors: ColorScheme = {  background: "#252331",
   onPrimary: "#30234F",
   primaryContainer: "#51466D",
   onPrimaryContainer: "#F2ECFF",
+  accentContainer: "#51466D",
+  onAccentContainer: "#F2ECFF",
+  canvas: "#252331",
   secondary: "#A9CDB8",
   onSecondary: "#20372A",
   secondaryContainer: "#395B58",
@@ -122,6 +131,7 @@ export const amoledColors: ColorScheme = {
   background: "#000000",
   onBackground: "#F4F0FA",
   surface: "#0B0B0B",
+  canvas: "#000000",
   surfaceContainerLowest: "#050505",
   surfaceContainerLow: "#0B0B0B",
   surfaceContainer: "#111111",

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { View } from "react-native";
 import Animated, {
   Easing,
@@ -102,10 +102,23 @@ export function ColorSwatchGrid<T extends string>({
 }: ColorSwatchGridProps<T>) {
   const { theme } = useTheme();
   const reduceMotion = useReducedMotion();
+  const [gridWidth, setGridWidth] = useState(0);
   const columnCount = resolveSwatchColumns(options.length, columns);
   const resolvedGap = gap ?? (columnCount >= 6 ? spacing[2] : spacing[3]);
   const ringColor = selectedBorderColor ?? theme.colors.onSurface;
-  const checkSize = Math.round(swatchSize * 0.48);
+  // Scale swatch diameter down smoothly on narrow dialog viewports so selected
+  // rings (outer = size + 8, scaled 1.05x) never overlap adjacent swatches.
+  const effectiveSwatchSize = useMemo(() => {
+    if (gridWidth <= 0) {
+      return swatchSize;
+    }
+    const innerWidth = Math.max(0, gridWidth - 6);
+    const totalGap = resolvedGap * Math.max(0, columnCount - 1);
+    const maxOuterPerCell = (innerWidth - totalGap) / (columnCount * 1.05);
+    const maxSwatchSize = Math.floor(maxOuterPerCell - 8);
+    return Math.max(24, Math.min(swatchSize, maxSwatchSize));
+  }, [columnCount, gridWidth, resolvedGap, swatchSize]);
+  const checkSize = Math.round(effectiveSwatchSize * 0.48);
 
   const rows = useMemo(() => {
     const chunks: (ColorSwatchOption<T> | null)[][] = [];
@@ -123,7 +136,15 @@ export function ColorSwatchGrid<T extends string>({
   }, [columnCount, options]);
 
   return (
-    <View style={[styles.grid, { gap: resolvedGap }]}>
+    <View
+      style={[styles.grid, { gap: resolvedGap }]}
+      onLayout={(event) => {
+        const nextWidth = event.nativeEvent.layout.width;
+        if (Math.abs(nextWidth - gridWidth) > 0.5) {
+          setGridWidth(nextWidth);
+        }
+      }}
+    >
       {rows.map((row, rowIndex) => (
         <View
           key={`swatch-row-${rowIndex}`}
@@ -148,7 +169,7 @@ export function ColorSwatchGrid<T extends string>({
                 key={option.key}
                 option={option}
                 selected={selected}
-                swatchSize={swatchSize}
+                swatchSize={effectiveSwatchSize}
                 checkSize={checkSize}
                 checkColor={checkColor}
                 ringColor={ringColor}
@@ -230,6 +251,8 @@ function SwatchItem<T extends string>({
     ],
   }));
 
+  const outerSize = swatchSize + 8;
+
   return (
     <View style={styles.cell}>
       <Animated.View style={swatchAnimStyle}>
@@ -245,24 +268,36 @@ function SwatchItem<T extends string>({
             onSelect(option.key);
           }}
           scaleTo={0.93}
+          pressFeedback="scale"
           style={[
-            styles.swatch,
+            styles.ring,
             {
-              width: swatchSize,
-              height: swatchSize,
-              borderRadius: swatchSize / 2,
-              backgroundColor: option.color,
+              width: outerSize,
+              height: outerSize,
+              borderRadius: outerSize / 2,
               borderColor: selected ? ringColor : "transparent",
             },
           ]}
         >
-          <Animated.View pointerEvents="none" style={checkAnimStyle}>
-            <MaterialCommunityIcons
-              name="check"
-              size={checkSize}
-              color={checkColor}
-            />
-          </Animated.View>
+          <View
+            style={[
+              styles.swatch,
+              {
+                width: swatchSize,
+                height: swatchSize,
+                borderRadius: swatchSize / 2,
+                backgroundColor: option.color,
+              },
+            ]}
+          >
+            <Animated.View pointerEvents="none" style={checkAnimStyle}>
+              <MaterialCommunityIcons
+                name="check"
+                size={checkSize}
+                color={checkColor}
+              />
+            </Animated.View>
+          </View>
         </ScalePressable>
       </Animated.View>
     </View>

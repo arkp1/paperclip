@@ -32,6 +32,7 @@ import { styles } from "@/styles/features/folders/FolderNameDialog.styles";
 import {
   defaultFolderColorKey,
   folderColors,
+  spacing,
   type FolderColorKey,
   useTheme,
 } from "@/theme";
@@ -277,6 +278,7 @@ export function FolderNameDialog({
             }
           }}
           placeholder="For example, Reading list"
+          containerColor={theme.colors.surfaceContainerHigh}
           maxLength={40}
           error={error}
           editable={visible && !submitting}
@@ -303,6 +305,7 @@ export function FolderNameDialog({
           <FolderIconPicker
             selectedKey={iconKey}
             onSelect={setIconKey}
+            bleedHorizontal={spacing[6]}
           />
         </View>
       </View>

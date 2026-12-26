@@ -41,6 +41,7 @@ import {
 import { moveBookmark } from "@/features/bookmarks/data/bookmarkRepository";
 import { deleteBookmarkWithAssets } from "@/features/bookmarks/services/previewService";
 import { usePrivateSpaceSession } from "@/core/security/privateSpaceSession";
+import { usePrivateScreenCapture } from "@/core/security/usePrivateScreenCapture";
 import { isVaultBookmark } from "@/core/database/privateVaultRepository";
 import { resolvePreviewImageUri } from "@/core/files/previewFileStore";
 import { FolderPickerContent } from "@/features/folders/components/FolderPickerDialog";
@@ -365,6 +366,8 @@ export function ReaderScreen({ bookmarkId }: ReaderScreenProps) {
   const { isUnlocked } = usePrivateSpaceSession();
   const previousUnlocked = useRef(isUnlocked);
   const [bookmarkIsPrivate, setBookmarkIsPrivate] = useState(false);
+  const capture = usePrivateScreenCapture(bookmarkIsPrivate);
+  const captureBlocked = bookmarkIsPrivate && !capture.isReady;
 
   const menuTriggerRef = useRef<ComponentRef<typeof View>>(null);
   const [actionsVisible, setActionsVisible] = useState(false);
@@ -587,8 +590,9 @@ export function ReaderScreen({ bookmarkId }: ReaderScreenProps) {
       id: bookmark.id,
       title: bookmark.title,
       paragraphs: speechParagraphs,
+      isPrivate: bookmarkIsPrivate,
     });
-  }, [bookmark, playAudio, speechParagraphs]);
+  }, [bookmark, bookmarkIsPrivate, playAudio, speechParagraphs]);
 
   // Load annotations
   useEffect(() => {
@@ -1816,7 +1820,17 @@ export function ReaderScreen({ bookmarkId }: ReaderScreenProps) {
         }}
       />
 
-      {status === "loading" ? (
+      {captureBlocked && capture.status === "failed" ? (
+        <ErrorState
+          message="Could not protect this private article from screenshots or screen recording."
+          onRetry={capture.retry}
+        />
+      ) : captureBlocked ? (
+        <LoadingState
+          message="Securing article…"
+          messageColor={palette.muted}
+        />
+      ) : status === "loading" ? (
         <LoadingState
           message="Preparing article…"
           messageColor={palette.muted}

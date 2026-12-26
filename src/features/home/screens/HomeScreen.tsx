@@ -5,11 +5,9 @@ import {
   useMemo,
   useRef,
   useState,
-  type ComponentRef,
 } from "react";
 import {
   Image as RNImage,
-  Pressable,
   RefreshControl,
   ScrollView,
   useWindowDimensions,
@@ -17,65 +15,97 @@ import {
 } from "react-native";
 import { Image } from "expo-image";
 import {
-  LegacyScrollView,
+  GestureDetector,
+  ScrollView as GHScrollView,
+  usePanGesture,
 } from "react-native-gesture-handler";
 import Animated, {
   Easing,
-  Extrapolation,
   LinearTransition,
-  interpolate,
-  useAnimatedScrollHandler,
+  cancelAnimation,
+  runOnJS,
   useAnimatedStyle,
   useSharedValue,
   withTiming,
-  type SharedValue,
 } from "react-native-reanimated";
-import { useReducedMotion } from "@/shared/hooks/useReducedMotion";
 
-import { BookmarkActionsDialog } from "@/features/bookmarks/components/BookmarkActionsDialog";
-import { BookmarkCard } from "@/features/bookmarks/components/BookmarkCard";
-import { refreshMissingPreviews } from "@/features/bookmarks/services/previewService";
-import type { Bookmark, BookmarkView } from "@/features/bookmarks/types";
-import { openBookmarkDestination } from "@/features/bookmarks/utils/openBookmarkDestination";
 import { resolvePreviewImageUri } from "@/core/files/previewFileStore";
+import { BookmarkActionsDialog } from "@/features/bookmarks/components/BookmarkActionsDialog";
+import { refreshMissingPreviews } from "@/features/bookmarks/services/previewService";
+import type { BookmarkView } from "@/features/bookmarks/types";
+import { openBookmarkDestination } from "@/features/bookmarks/utils/openBookmarkDestination";
 import { PaperFolderIcon } from "@/features/folders/components/PaperFolderIcon";
 import type { Folder } from "@/features/folders/types";
-import { useRecentBookmarks } from "@/features/home/hooks/useRecentBookmarks";
+import { HomeFilterChip } from "@/features/home/components/HomeFilterChip";
+import { HomeInboxRow } from "@/features/home/components/HomeInboxRow";
+import {
+  HeroDeckCard,
+  HeroDot,
+} from "@/features/home/components/HomeSmartHero";
+import type { HomeBookmarkView } from "@/features/home/data/homeRepository";
+import { useHomeLibrary } from "@/features/home/hooks/useHomeLibrary";
 import { useRecentFolders } from "@/features/home/hooks/useRecentFolders";
+import {
+  buildSmartHeroDeck,
+  countUnreadBookmarks,
+  filterHomeBookmarks,
+  localDateKey,
+  type HomeInboxFilter,
+} from "@/features/home/smartHero";
+import { useReducedMotion } from "@/shared/hooks/useReducedMotion";
+import { LIST_LAYOUT_DURATION } from "@/shared/motion/presets";
 import { AppText } from "@/shared/ui/AppText";
 import { EmptyState } from "@/shared/ui/EmptyState";
 import { ErrorState } from "@/shared/ui/ErrorState";
 import { useFloatingNavigationInset } from "@/shared/ui/FloatingBottomNavigation";
-import { useTabSwipeCarouselControl } from "@/shared/ui/TabSwipeArea";
 import { LoadingState } from "@/shared/ui/LoadingState";
 import { ScalePressable } from "@/shared/ui/ScalePressable";
 import { Screen } from "@/shared/ui/Screen";
+import { SegmentedListGroup } from "@/shared/ui/SegmentedList";
+import { useTabSwipePagerGesture } from "@/shared/ui/TabSwipeArea";
 import { MaterialCommunityIcons } from "@/shared/ui/icons";
-import { LIST_LAYOUT_DURATION } from "@/shared/motion/presets";
 import { styles } from "@/styles/features/home/HomeScreen.styles";
 import { folderTone, pickFolderColorKey, spacing, useTheme } from "@/theme";
 
-const AnimatedLegacyScrollView =
-  Animated.createAnimatedComponent(LegacyScrollView);
 const PAPERCLIP_LOGO = require("../../../../assets/images/paperclip-icon-monochrome.png");
+
+const HERO_SETTLE_DURATION = 400;
+const HERO_SETTLE_EASING = Easing.bezier(0.2, 0.95, 0.3, 1);
+const HERO_EDGE_RESISTANCE = 0.25;
+const HERO_DISTANCE_THRESHOLD_RATIO = 0.18;
+const HERO_VELOCITY_THRESHOLD = 280;
+
+const INBOX_PREVIEW_LIMIT = 6;
+const FILTER_OPTIONS: { key: HomeInboxFilter; label: string }[] = [
+  { key: "all", label: "All" },
+  { key: "unread", label: "Unread" },
+  { key: "quick", label: "Quick" },
+];
 
 export function HomeScreen() {
   const { theme } = useTheme();
   const router = useRouter();
   const { width } = useWindowDimensions();
   const bottomInset = useFloatingNavigationInset();
-  const setCarouselActive = useTabSwipeCarouselControl();
+  const pagerGesture = useTabSwipePagerGesture();
   const reduceMotion = useReducedMotion();
-  const overviewWidth = Math.max(240, width - spacing[3] * 2);
-  const overviewCardWidth = overviewWidth;
-  const overviewCompactWidth = Math.round(overviewCardWidth * 0.4);
-  const overviewInterval = overviewCardWidth;
-  const overviewScrollX = useSharedValue(0);
-  const overviewScrollHandler = useAnimatedScrollHandler({
-    onScroll: (event) => {
-      overviewScrollX.value = event.contentOffset.x;
-    },
-  });
+
+  const heroCardWidth = Math.max(260, width - spacing[4] * 2);
+  const heroInterval = heroCardWidth;
+  const heroScrollX = useSharedValue(0);
+  const heroStartScrollX = useSharedValue(0);
+  const heroCountShared = useSharedValue(0);
+  const heroIntervalShared = useSharedValue(heroInterval);
+  const heroPanActivated = useSharedValue(false);
+  const heroPanEnded = useSharedValue(false);
+
+  useEffect(() => {
+    heroIntervalShared.value = heroInterval;
+  }, [heroInterval, heroIntervalShared]);
+
+  const heroTrackStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: -heroScrollX.value }],
+  }));
 
   const {
     folders,
@@ -87,16 +117,26 @@ export function HomeScreen() {
   } = useRecentFolders();
   const {
     bookmarks,
+    continueCandidates,
+    highlights,
     status: bookmarksStatus,
     errorMessage: bookmarksError,
     refreshing: bookmarksRefreshing,
     refresh: refreshBookmarks,
     reload: reloadBookmarks,
-  } = useRecentBookmarks();
+  } = useHomeLibrary();
+
   const [previewRefreshing, setPreviewRefreshing] = useState(false);
-  const [overviewIndex, setOverviewIndex] = useState(0);
+  const [heroIndex, setHeroIndex] = useState(0);
+  const [inboxFilter, setInboxFilter] = useState<HomeInboxFilter>("all");
   const [bookmarksLayoutReady, setBookmarksLayoutReady] = useState(false);
+  const [selectedBookmark, setSelectedBookmark] = useState<BookmarkView | null>(
+    null
+  );
   const prefetchedUris = useRef(new Set<string>());
+
+  // Capture local calendar date once per mount so daily edition stays stable.
+  const todayKey = useMemo(() => localDateKey(), []);
 
   useEffect(() => {
     if (bookmarksStatus === "ready" && !bookmarksLayoutReady) {
@@ -110,43 +150,46 @@ export function HomeScreen() {
           Easing.out(Easing.cubic)
         )
       : undefined;
-  const overviewBookmarks = useMemo(() => {
-    const normalize = (value: string | null | undefined) =>
-      (value ?? "").trim().toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/\/+$/, "");
 
-    const score = (bookmark: Bookmark | BookmarkView): number => {
-      const hasThumb = Boolean(bookmark.previewImagePath);
-      const titleNorm = normalize(bookmark.title);
-      const domainNorm = normalize(bookmark.domain);
-      const hasRealTitle = Boolean(titleNorm) && titleNorm !== domainNorm;
-      if (hasThumb && hasRealTitle) {
-        return 0;
-      }
-      if (hasThumb) {
-        return 1;
-      }
-      if (hasRealTitle) {
-        return 2;
-      }
-      return 3;
-    };
-
-    return bookmarks
-      .map((bookmark, index) => ({ bookmark, index, tier: score(bookmark) }))
-      .sort((a, b) => a.tier - b.tier || a.index - b.index)
-      .slice(0, 4)
-      .map((entry) => entry.bookmark);
-  }, [bookmarks]);
+  const { cards: heroCards, heroBookmarkIds } = useMemo(
+    () =>
+      buildSmartHeroDeck(bookmarks, highlights, {
+        dateKey: todayKey,
+        continueCandidates,
+      }),
+    [bookmarks, continueCandidates, highlights, todayKey]
+  );
 
   useEffect(() => {
+    heroCountShared.value = heroCards.length;
+  }, [heroCards.length, heroCountShared]);
+
+  const unreadCount = useMemo(
+    () => countUnreadBookmarks(bookmarks),
+    [bookmarks]
+  );
+
+  const filteredBookmarks = useMemo(
+    () =>
+      filterHomeBookmarks(
+        bookmarks,
+        inboxFilter,
+        heroBookmarkIds,
+        inboxFilter === "all" ? INBOX_PREVIEW_LIMIT : 8
+      ),
+    [bookmarks, heroBookmarkIds, inboxFilter]
+  );
+
+  // Prefetch adjacent hero preview images.
+  useEffect(() => {
     const nearbyUris = [
-      overviewBookmarks[overviewIndex - 1],
-      overviewBookmarks[overviewIndex],
-      overviewBookmarks[overviewIndex + 1],
+      heroCards[heroIndex - 1],
+      heroCards[heroIndex],
+      heroCards[heroIndex + 1],
     ]
-      .map((bookmark) =>
-        bookmark?.previewImagePath
-          ? resolvePreviewImageUri(bookmark.previewImagePath)
+      .map((card) =>
+        card && card.kind !== "highlight" && card.bookmark.previewImagePath
+          ? resolvePreviewImageUri(card.bookmark.previewImagePath)
           : null
       )
       .filter((uri): uri is string => Boolean(uri))
@@ -155,7 +198,6 @@ export function HomeScreen() {
     if (nearbyUris.length === 0) {
       return;
     }
-
     if (prefetchedUris.current.size > 32) {
       prefetchedUris.current.clear();
     }
@@ -163,93 +205,112 @@ export function HomeScreen() {
     void Image.prefetch(nearbyUris, "memory-disk").catch(() => {
       nearbyUris.forEach((uri) => prefetchedUris.current.delete(uri));
     });
-  }, [overviewBookmarks, overviewIndex]);
+  }, [heroCards, heroIndex]);
 
-  const carouselRef = useRef<ComponentRef<typeof LegacyScrollView>>(null);
-  const settleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  const clearSettleTimer = useCallback(() => {
-    if (settleTimer.current) {
-      clearTimeout(settleTimer.current);
-      settleTimer.current = null;
-    }
-  }, []);
-
-  const settleOverview = useCallback(
-    (offset: number) => {
-      if (overviewBookmarks.length === 0) {
-        return;
-      }
-      const index = Math.max(
-        0,
-        Math.min(
-          overviewBookmarks.length - 1,
-          Math.round(offset / overviewInterval)
-        )
-      );
-      const target = index * overviewInterval;
-      if (Math.abs(offset - target) > 1) {
-        carouselRef.current?.scrollTo({ x: target, animated: true });
-      }
-      setOverviewIndex(index);
-    },
-    [overviewBookmarks.length, overviewInterval]
-  );
-
-  const goToOverview = useCallback(
+  const goToHero = useCallback(
     (index: number) => {
-      clearSettleTimer();
-      setOverviewIndex(index);
-      carouselRef.current?.scrollTo({
-        x: index * overviewInterval,
-        animated: true,
+      const maxIndex = Math.max(0, heroCards.length - 1);
+      const clamped = Math.max(0, Math.min(maxIndex, index));
+      setHeroIndex(clamped);
+      heroScrollX.value = withTiming(clamped * heroInterval, {
+        duration: reduceMotion ? 0 : HERO_SETTLE_DURATION,
+        easing: HERO_SETTLE_EASING,
       });
     },
-    [clearSettleTimer, overviewInterval]
+    [heroCards.length, heroInterval, heroScrollX, reduceMotion]
   );
 
-  const previewOverviewIndex = useCallback(
-    (offset: number) => {
-      if (overviewBookmarks.length === 0) {
+  const heroPanGesture = usePanGesture({
+    enabled: heroCards.length > 1,
+    activeOffsetX: [-10, 10],
+    failOffsetY: [-10, 10],
+    block: pagerGesture ?? undefined,
+    onActivate: () => {
+      "worklet";
+      heroPanActivated.value = true;
+      heroPanEnded.value = false;
+      cancelAnimation(heroScrollX);
+      heroStartScrollX.value = heroScrollX.value;
+    },
+    onUpdate: (event) => {
+      "worklet";
+      const count = heroCountShared.value;
+      const interval = heroIntervalShared.value;
+      const maxScrollX = Math.max(0, (count - 1) * interval);
+      const raw = heroStartScrollX.value - event.translationX;
+      if (raw < 0) {
+        heroScrollX.value = raw * HERO_EDGE_RESISTANCE;
+      } else if (raw > maxScrollX) {
+        heroScrollX.value = maxScrollX + (raw - maxScrollX) * HERO_EDGE_RESISTANCE;
+      } else {
+        heroScrollX.value = raw;
+      }
+    },
+    onDeactivate: (event) => {
+      "worklet";
+      heroPanEnded.value = true;
+      const count = heroCountShared.value;
+      const interval = heroIntervalShared.value;
+      if (count <= 0 || interval <= 0) {
         return;
       }
-      const index = Math.max(
+      const lastIndex = count - 1;
+      const fromIndex = Math.max(
         0,
-        Math.min(
-          overviewBookmarks.length - 1,
-          Math.round(offset / overviewInterval)
-        )
+        Math.min(lastIndex, Math.round(heroStartScrollX.value / interval))
       );
-      setOverviewIndex((current) => (current === index ? current : index));
-    },
-    [overviewBookmarks.length, overviewInterval]
-  );
+      const distanceThreshold = interval * HERO_DISTANCE_THRESHOLD_RATIO;
+      let targetIndex = fromIndex;
 
-  const scheduleSettle = useCallback(
-    (offset: number) => {
-      clearSettleTimer();
-      settleTimer.current = setTimeout(() => settleOverview(offset), 160);
-    },
-    [clearSettleTimer, settleOverview]
-  );
+      if (event.velocityX < -HERO_VELOCITY_THRESHOLD) {
+        targetIndex = Math.min(lastIndex, fromIndex + 1);
+      } else if (event.velocityX > HERO_VELOCITY_THRESHOLD) {
+        targetIndex = Math.max(0, fromIndex - 1);
+      } else if (event.translationX < -distanceThreshold) {
+        targetIndex = Math.min(lastIndex, fromIndex + 1);
+      } else if (event.translationX > distanceThreshold) {
+        targetIndex = Math.max(0, fromIndex - 1);
+      }
 
-  useEffect(() => clearSettleTimer, [clearSettleTimer]);
-  const refreshing =
-    foldersRefreshing || bookmarksRefreshing || previewRefreshing;
-  const [selectedBookmark, setSelectedBookmark] = useState<
-    Bookmark | BookmarkView | null
-  >(null);
+      runOnJS(setHeroIndex)(targetIndex);
+      heroScrollX.value = withTiming(targetIndex * interval, {
+        duration: reduceMotion ? 0 : HERO_SETTLE_DURATION,
+        easing: HERO_SETTLE_EASING,
+      });
+    },
+    onFinalize: () => {
+      "worklet";
+      if (heroPanActivated.value && !heroPanEnded.value) {
+        const count = heroCountShared.value;
+        const interval = heroIntervalShared.value;
+        if (count > 0 && interval > 0) {
+          const lastIndex = count - 1;
+          const targetIndex = Math.max(
+            0,
+            Math.min(lastIndex, Math.round(heroScrollX.value / interval))
+          );
+          runOnJS(setHeroIndex)(targetIndex);
+          heroScrollX.value = withTiming(targetIndex * interval, {
+            duration: reduceMotion ? 0 : HERO_SETTLE_DURATION,
+            easing: HERO_SETTLE_EASING,
+          });
+        }
+      }
+      heroPanActivated.value = false;
+      heroPanEnded.value = false;
+    },
+  });
 
   useEffect(() => {
-    const maxIndex = Math.max(0, overviewBookmarks.length - 1);
-    if (overviewIndex > maxIndex) {
-      setOverviewIndex(maxIndex);
-      carouselRef.current?.scrollTo({
-        x: maxIndex * overviewInterval,
-        animated: false,
-      });
+    const maxIndex = Math.max(0, heroCards.length - 1);
+    if (heroIndex > maxIndex) {
+      setHeroIndex(maxIndex);
+      heroScrollX.value = maxIndex * heroInterval;
     }
-  }, [overviewBookmarks.length, overviewIndex, overviewInterval]);
+  }, [heroCards.length, heroIndex, heroInterval, heroScrollX]);
+
+  const refreshing =
+    foldersRefreshing || bookmarksRefreshing || previewRefreshing;
 
   const openFolder = useCallback(
     (folder: Folder) => {
@@ -258,14 +319,24 @@ export function HomeScreen() {
         params: { folderId: folder.id },
       });
     },
-    [router],
+    [router]
   );
 
   const openBookmark = useCallback(
-    (bookmark: Bookmark) => {
+    (bookmark: HomeBookmarkView) => {
       void openBookmarkDestination(bookmark, router);
     },
-    [router],
+    [router]
+  );
+
+  const openHighlightInReader = useCallback(
+    (bookmarkId: string) => {
+      router.push({
+        pathname: "/read/[bookmarkId]",
+        params: { bookmarkId },
+      });
+    },
+    [router]
   );
 
   const refreshAll = useCallback(async () => {
@@ -280,8 +351,15 @@ export function HomeScreen() {
     }
   }, [refreshBookmarks, refreshFolders]);
 
+  const emptyFilterMessage =
+    inboxFilter === "quick"
+      ? "No quick reads under 5 minutes yet."
+      : inboxFilter === "unread"
+        ? "All caught up — nothing unread right now."
+        : "Everything saved is featured above.";
+
   return (
-    <Screen>
+    <Screen style={{ backgroundColor: theme.colors.canvas }}>
       <ScrollView
         scrollEventThrottle={16}
         contentContainerStyle={[styles.content, { paddingBottom: bottomInset }]}
@@ -296,6 +374,7 @@ export function HomeScreen() {
           />
         }
       >
+        {/* Top brand lockup + subtle tonal unread pill */}
         <View style={styles.header}>
           <View style={styles.wordmarkRow}>
             <View
@@ -320,73 +399,74 @@ export function HomeScreen() {
               paperclip
             </AppText>
           </View>
+
+          {unreadCount > 0 ? (
+            <View
+              style={[
+                styles.statusPill,
+                { backgroundColor: theme.colors.surfaceContainer },
+              ]}
+              accessibilityLabel={`${unreadCount} unread`}
+            >
+              <View
+                style={[
+                  styles.statusDot,
+                  { backgroundColor: theme.colors.primary },
+                ]}
+              />
+              <AppText
+                variant="labelMedium"
+                color={theme.colors.onSurfaceVariant}
+                style={styles.statusText}
+              >
+                {unreadCount} unread
+              </AppText>
+            </View>
+          ) : null}
         </View>
 
-        {bookmarks.length > 0 ? (
-          <View style={styles.overviewSection}>
-            <AppText variant="titleMedium" style={styles.sectionTitle}>
-              Worth a look
-            </AppText>
+        {/* 1. Smart Hero Deck */}
+        {heroCards.length > 0 ? (
+          <View style={styles.heroSection}>
+            <GestureDetector gesture={heroPanGesture}>
+              <View style={{ width: heroCardWidth, overflow: "hidden" }}>
+                <Animated.View
+                  style={[
+                    {
+                      flexDirection: "row",
+                      width: heroCardWidth * heroCards.length,
+                    },
+                    heroTrackStyle,
+                  ]}
+                >
+                  {heroCards.map((card, index) => (
+                    <HeroDeckCard
+                      key={card.key}
+                      card={card}
+                      index={index}
+                      scrollX={heroScrollX}
+                      cardWidth={heroCardWidth}
+                      interval={heroInterval}
+                      reduceMotion={reduceMotion}
+                      onOpenBookmark={openBookmark}
+                      onOpenHighlight={openHighlightInReader}
+                    />
+                  ))}
+                </Animated.View>
+              </View>
+            </GestureDetector>
 
-            <AnimatedLegacyScrollView
-                ref={carouselRef}
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                decelerationRate="fast"
-                disableIntervalMomentum
-                directionalLockEnabled
-                nestedScrollEnabled
-                snapToInterval={overviewInterval}
-                snapToAlignment="start"
-                onScroll={overviewScrollHandler}
-                scrollEventThrottle={16}
-                onTouchStartCapture={() => setCarouselActive(true)}
-                onTouchStart={() => setCarouselActive(true)}
-                onTouchEnd={() => setCarouselActive(false)}
-                onTouchCancel={() => setCarouselActive(false)}
-                onScrollBeginDrag={() => {
-                  setCarouselActive(true);
-                  clearSettleTimer();
-                }}
-                onScrollEndDrag={(event) => {
-                  setCarouselActive(false);
-                  previewOverviewIndex(event.nativeEvent.contentOffset.x);
-                  scheduleSettle(event.nativeEvent.contentOffset.x);
-                }}
-                onMomentumScrollBegin={clearSettleTimer}
-                onMomentumScrollEnd={(event) => {
-                  setCarouselActive(false);
-                  clearSettleTimer();
-                  settleOverview(event.nativeEvent.contentOffset.x);
-                }}
-                style={{ width: overviewWidth, overflow: "hidden" }}
-              >
-                {overviewBookmarks.map((bookmark, index) => (
-                  <QuickOverviewCard
-                    key={bookmark.id}
-                    bookmark={bookmark}
+            {heroCards.length > 1 ? (
+              <View style={styles.heroDots}>
+                {heroCards.map((card, index) => (
+                  <HeroDot
+                    key={card.key}
                     index={index}
-                    scrollX={overviewScrollX}
-                    cardWidth={overviewCardWidth}
-                    compactWidth={overviewCompactWidth}
-                    interval={overviewInterval}
+                    scrollX={heroScrollX}
+                    interval={heroInterval}
+                    active={index === heroIndex}
                     reduceMotion={reduceMotion}
-                    onPress={openBookmark}
-                  />
-                ))}
-              </AnimatedLegacyScrollView>
-
-            {overviewBookmarks.length > 1 ? (
-              <View style={styles.overviewDots}>
-                {overviewBookmarks.map((bookmark, index) => (
-                  <OverviewDot
-                    key={bookmark.id}
-                    index={index}
-                    scrollX={overviewScrollX}
-                    interval={overviewInterval}
-                    active={index === overviewIndex}
-                    reduceMotion={reduceMotion}
-                    onPress={() => goToOverview(index)}
+                    onPress={() => goToHero(index)}
                   />
                 ))}
               </View>
@@ -394,139 +474,173 @@ export function HomeScreen() {
           </View>
         ) : null}
 
-        <View style={styles.sectionHeaderRow}>
-          <View style={styles.sectionTitleRow}>
-            <MaterialCommunityIcons
-              name="folder-outline"
-              size={20}
-              color={theme.colors.onSurfaceVariant}
-            />
+        {/* 2. Expressive Folders Shelf */}
+        <View style={styles.sectionBlock}>
+          <View style={styles.sectionHeaderRow}>
             <AppText variant="titleMedium" style={styles.sectionTitle}>
-              Recent folders
+              Folders
             </AppText>
+            {folders.length > 0 ? (
+              <ScalePressable
+                accessibilityRole="button"
+                accessibilityLabel="View all folders"
+                onPress={() => router.navigate("/folders")}
+                scaleTo={0.95}
+                style={styles.viewAll}
+              >
+                <AppText variant="labelLarge" color={theme.colors.primary}>
+                  View all
+                </AppText>
+                <MaterialCommunityIcons
+                  name="chevron-right"
+                  size={16}
+                  color={theme.colors.primary}
+                />
+              </ScalePressable>
+            ) : null}
           </View>
-          {folders.length > 0 ? (
-            <ScalePressable
-              accessibilityRole="button"
-              accessibilityLabel="View all folders"
-              onPress={() => router.navigate("/folders")}
-              scaleTo={0.95}
-              style={styles.viewAll}
+
+          {foldersStatus === "loading" ? (
+            <LoadingState compact message="Loading your folders…" />
+          ) : foldersStatus === "error" ? (
+            <ErrorState
+              compact
+              message={foldersError ?? "Could not load your folders."}
+              onRetry={() => {
+                void reloadFolders();
+              }}
+            />
+          ) : folders.length === 0 ? (
+            <EmptyState
+              icon="folder-open-outline"
+              title="No folders yet"
+              description="Create a folder from Folders and it will appear here for quick access."
+              action={{
+                label: "Go to folders",
+                onPress: () => router.navigate("/folders"),
+              }}
+            />
+          ) : (
+            <GHScrollView
+              horizontal
+              nestedScrollEnabled
+              directionalLockEnabled
+              showsHorizontalScrollIndicator={false}
+              disallowInterruption
+              block={pagerGesture ?? undefined}
+              style={{ marginHorizontal: -spacing[4] }}
+              contentContainerStyle={styles.recentFoldersStrip}
             >
-              <AppText variant="labelLarge" color={theme.colors.primary}>
-                View all
-              </AppText>
-              <MaterialCommunityIcons
-                name="chevron-right"
-                size={16}
-                color={theme.colors.primary}
-              />
-            </ScalePressable>
-          ) : null}
+              {folders.map((folder) => (
+                <RecentFolderCard
+                  key={folder.id}
+                  folder={folder}
+                  onPress={openFolder}
+                />
+              ))}
+            </GHScrollView>
+          )}
         </View>
 
-        {foldersStatus === "loading" ? (
-          <LoadingState compact message="Loading your folders…" />
-        ) : foldersStatus === "error" ? (
-          <ErrorState
-            compact
-            message={foldersError ?? "Could not load your recent folders."}
-            onRetry={() => {
-              void reloadFolders();
-            }}
-          />
-        ) : folders.length === 0 ? (
-          <EmptyState
-            icon="folder-open-outline"
-            title="No folders yet"
-            description="Create a folder from Folders and it will appear here for quick access."
-            action={{
-              label: "Go to folders",
-              onPress: () => router.navigate("/folders"),
-            }}
-          />
-        ) : (
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            style={{ marginHorizontal: -spacing[3] }}
-            contentContainerStyle={styles.recentFoldersStrip}
-          >
-            {folders.map((folder) => (
-              <RecentFolderCard
-                key={folder.id}
-                folder={folder}
-                onPress={openFolder}
-              />
-            ))}
-          </ScrollView>
-        )}
-
-        <View style={styles.sectionHeaderRow}>
-          <View style={styles.sectionTitleRow}>
-            <MaterialCommunityIcons
-              name="bookmark-outline"
-              size={20}
-              color={theme.colors.onSurfaceVariant}
-            />
+        {/* 3. Filterable M3 Expressive Segmented Inbox */}
+        <View style={styles.sectionBlock}>
+          <View style={styles.sectionHeaderRow}>
             <AppText variant="titleMedium" style={styles.sectionTitle}>
               Recently saved
             </AppText>
-          </View>
-          {bookmarks.length > 0 ? (
-            <ScalePressable
-              accessibilityRole="button"
-              accessibilityLabel="View all saved links"
-              onPress={() => router.push("/bookmarks/all")}
-              scaleTo={0.95}
-              style={styles.viewAll}
-            >
-              <AppText variant="labelLarge" color={theme.colors.primary}>
-                View all
-              </AppText>
-              <MaterialCommunityIcons
-                name="chevron-right"
-                size={16}
-                color={theme.colors.primary}
-              />
-            </ScalePressable>
-          ) : null}
-        </View>
-
-        {bookmarksStatus === "loading" ? (
-          <LoadingState compact message="Loading saved links…" />
-        ) : bookmarksStatus === "error" ? (
-          <ErrorState
-            compact
-            message={bookmarksError ?? "Could not load recently saved links."}
-            onRetry={() => {
-              void reloadBookmarks();
-            }}
-          />
-        ) : bookmarks.length === 0 ? (
-          <EmptyState
-            icon="bookmark-plus-outline"
-            title="Nothing saved yet"
-            description="Share any link to Paperclip from your browser or another app, or add one here."
-            action={{
-              label: "Save a link",
-              onPress: () => router.push("/bookmarks/save"),
-            }}
-          />
-        ) : (
-          <View style={styles.list}>
-            {bookmarks.map((bookmark: BookmarkView) => (
-              <Animated.View key={bookmark.id} layout={bookmarkItemLayout}>
-                <BookmarkCard
-                  bookmark={bookmark}
-                  variant="list"
-                  onPress={openBookmark}
-                  onLongPress={setSelectedBookmark}
+            {bookmarks.length > 0 ? (
+              <ScalePressable
+                accessibilityRole="button"
+                accessibilityLabel="View all saved links"
+                onPress={() => router.push("/bookmarks/all")}
+                scaleTo={0.95}
+                style={styles.viewAll}
+              >
+                <AppText variant="labelLarge" color={theme.colors.primary}>
+                  View all
+                </AppText>
+                <MaterialCommunityIcons
+                  name="chevron-right"
+                  size={16}
+                  color={theme.colors.primary}
                 />
-              </Animated.View>
-            ))}
+              </ScalePressable>
+            ) : null}
           </View>
-        )}
+
+          {bookmarks.length > 0 ? (
+            <View style={styles.filterRow}>
+              {FILTER_OPTIONS.map((option) => (
+                <HomeFilterChip
+                  key={option.key}
+                  label={option.label}
+                  selected={inboxFilter === option.key}
+                  onPress={() => setInboxFilter(option.key)}
+                />
+              ))}
+            </View>
+          ) : null}
+
+          {bookmarksStatus === "loading" ? (
+            <LoadingState compact message="Loading saved links…" />
+          ) : bookmarksStatus === "error" ? (
+            <ErrorState
+              compact
+              message={bookmarksError ?? "Could not load recently saved links."}
+              onRetry={() => {
+                void reloadBookmarks();
+              }}
+            />
+          ) : bookmarks.length === 0 ? (
+            <EmptyState
+              icon="bookmark-plus-outline"
+              title="Nothing saved yet"
+              description="Share any link to Paperclip from your browser or another app, or add one here."
+              action={{
+                label: "Save a link",
+                onPress: () => router.push("/bookmarks/save"),
+              }}
+            />
+          ) : filteredBookmarks.length === 0 ? (
+            <View
+              style={[
+                styles.emptyFilterCard,
+                { backgroundColor: theme.colors.surfaceContainer },
+              ]}
+            >
+              <MaterialCommunityIcons
+                name={
+                  inboxFilter === "quick"
+                    ? "lightning-bolt-outline"
+                    : "check-circle-outline"
+                }
+                size={18}
+                color={theme.colors.onSurfaceVariant}
+              />
+              <AppText
+                variant="bodyMedium"
+                color={theme.colors.onSurfaceVariant}
+                style={{ flex: 1 }}
+              >
+                {emptyFilterMessage}
+              </AppText>
+            </View>
+          ) : (
+            <SegmentedListGroup>
+              {filteredBookmarks.map((bookmark, index) => (
+                <Animated.View key={bookmark.id} layout={bookmarkItemLayout}>
+                  <HomeInboxRow
+                    bookmark={bookmark}
+                    index={index}
+                    count={filteredBookmarks.length}
+                    onPress={openBookmark}
+                    onMorePress={setSelectedBookmark}
+                  />
+                </Animated.View>
+              ))}
+            </SegmentedListGroup>
+          )}
+        </View>
       </ScrollView>
 
       <BookmarkActionsDialog
@@ -548,10 +662,10 @@ function RecentFolderCard({
   folder: Folder;
   onPress: (folder: Folder) => void;
 }) {
-  const { theme, isDark, amoled, folderTonal } = useTheme();
+  const { theme, isDark, folderTonal } = useTheme();
   const colorKey = folder.colorKey ?? pickFolderColorKey(folder.id);
-  const tone = folderTone(colorKey, theme.scheme, theme.colors.background);
-  const cardBg = folderTonal ? tone.card : theme.colors.surface;
+  const tone = folderTone(colorKey, theme.scheme, theme.colors.canvas);
+  const cardBg = folderTonal ? tone.card : theme.colors.surfaceContainer;
   const countLabel = `${folder.bookmarkCount ?? 0} saved`;
 
   return (
@@ -560,24 +674,24 @@ function RecentFolderCard({
       accessibilityLabel={`${folder.name}. ${countLabel}.`}
       accessibilityHint="Opens this folder"
       onPress={() => onPress(folder)}
-      scaleTo={0.975}
+      scaleTo={0.96}
+      inkColor={theme.colors.primary}
       style={[
         styles.recentFolderCard,
         {
           backgroundColor: cardBg,
-          borderColor: tone.border,
           shadowColor: isDark ? "#000000" : tone.shadow,
-          shadowOpacity: isDark ? (amoled ? 0 : 0.22) : 0.14,
-          shadowRadius: isDark ? 6 : 9,
+          shadowOpacity: isDark ? 0 : 0.08,
+          shadowRadius: 8,
           shadowOffset: { width: 0, height: 3 },
-          elevation: isDark ? (amoled ? 0 : 1) : 2,
+          elevation: isDark ? 0 : 1,
         },
       ]}
     >
       <PaperFolderIcon
         colorKey={colorKey}
         iconKey={folder.iconKey}
-        size={44}
+        size={42}
       />
       <View style={styles.recentFolderCopy}>
         <AppText
@@ -591,262 +705,11 @@ function RecentFolderCard({
           variant="bodySmall"
           color={theme.colors.onSurfaceVariant}
           numberOfLines={1}
+          style={styles.recentFolderCount}
         >
           {countLabel}
         </AppText>
       </View>
     </ScalePressable>
-  );
-}
-
-function QuickOverviewCard({
-  bookmark,
-  index,
-  scrollX,
-  cardWidth,
-  compactWidth,
-  interval,
-  reduceMotion,
-  onPress,
-}: {
-  bookmark: BookmarkView;
-  index: number;
-  scrollX: SharedValue<number>;
-  cardWidth: number;
-  compactWidth: number;
-  interval: number;
-  reduceMotion: boolean;
-  onPress: (bookmark: Bookmark) => void;
-}) {
-  const { theme } = useTheme();
-  const uri = bookmark.previewImagePath
-    ? resolvePreviewImageUri(bookmark.previewImagePath)
-    : null;
-  const translateStyle = useAnimatedStyle(() => {
-    if (reduceMotion) {
-      return { transform: [{ translateX: 0 }, { scale: 1 }] };
-    }
-    const signedDistance = (scrollX.value - index * interval) / interval;
-    const proximity = Math.min(1, Math.abs(signedDistance));
-    const scale = 1 - (1 - compactWidth / cardWidth) * proximity;
-    const shift =
-      (signedDistance >= 0 ? 1 : -1) *
-      ((cardWidth - cardWidth * scale) / 2);
-    const emphasisScale = interpolate(
-      scrollX.value,
-      [(index - 1) * interval, index * interval, (index + 1) * interval],
-      [0.96, 1, 0.96],
-      Extrapolation.CLAMP
-    );
-    return { transform: [{ translateX: shift }, { scale: emphasisScale }] };
-  });
-  const squishStyle = useAnimatedStyle(() => {
-    if (reduceMotion) {
-      return { transform: [{ scaleX: 1 }] };
-    }
-    const signedDistance = (scrollX.value - index * interval) / interval;
-    const proximity = Math.min(1, Math.abs(signedDistance));
-    const scale = 1 - (1 - compactWidth / cardWidth) * proximity;
-    return { transform: [{ scaleX: scale }] };
-  });
-  const contentStyle = useAnimatedStyle(() => {
-    if (reduceMotion) {
-      return { transform: [{ scaleX: 1 }] };
-    }
-    const signedDistance = (scrollX.value - index * interval) / interval;
-    const proximity = Math.min(1, Math.abs(signedDistance));
-    const scale = 1 - (1 - compactWidth / cardWidth) * proximity;
-    return { transform: [{ scaleX: 1 / scale }] };
-  });
-
-  return (
-    <View style={{ width: cardWidth, height: 240, alignItems: "center" }}>
-      <Animated.View style={[{ width: cardWidth }, translateStyle]}>
-        <Animated.View
-          style={[
-            styles.overviewCard,
-            {
-              width: cardWidth,
-              backgroundColor: theme.colors.surface,
-              borderColor: theme.colors.outlineVariant,
-            },
-            squishStyle,
-          ]}
-        >
-          <Animated.View style={[{ flex: 1 }, contentStyle]}>
-            <ScalePressable
-              accessibilityRole="button"
-              accessibilityLabel={bookmark.title}
-              onPress={() => onPress(bookmark)}
-              scaleTo={0.975}
-              style={{ flex: 1 }}
-            >
-          <OverviewThumbnail
-            key={`${bookmark.id}-${uri ?? "none"}`}
-            bookmarkId={bookmark.id}
-            uri={uri}
-          />
-
-        <View pointerEvents="none" style={styles.overviewShade} />
-
-        <View style={styles.overviewTitle}>
-          <AppText
-            variant="titleLarge"
-            color="#FFFFFF"
-            numberOfLines={3}
-            style={styles.overviewTitleText}
-          >
-            {bookmark.title}
-          </AppText>
-        </View>
-      </ScalePressable>
-          </Animated.View>
-        </Animated.View>
-      </Animated.View>
-    </View>
-  );
-}
-
-function OverviewThumbnail({
-  bookmarkId,
-  uri,
-}: {
-  bookmarkId: string;
-  uri: string | null;
-}) {
-  const { theme } = useTheme();
-  const [imageFailed, setImageFailed] = useState(false);
-  const [imageLoaded, setImageLoaded] = useState(false);
-  const imageOpacity = useSharedValue(0);
-  const placeholderColor = theme.colors.primaryContainer;
-  const placeholderIconColor = theme.colors.primary;
-
-  useEffect(() => {
-    setImageFailed(false);
-    setImageLoaded(false);
-    imageOpacity.value = 0;
-  }, [imageOpacity, uri]);
-
-  useEffect(() => {
-    if (!uri || imageFailed || imageLoaded) {
-      return;
-    }
-    const timeout = setTimeout(() => {
-      setImageFailed(true);
-    }, 10_000);
-    return () => clearTimeout(timeout);
-  }, [imageFailed, imageLoaded, uri]);
-
-  useEffect(() => {
-    imageOpacity.value = withTiming(imageLoaded ? 1 : 0, {
-      duration: 180,
-      easing: Easing.out(Easing.cubic),
-    });
-  }, [imageLoaded, imageOpacity]);
-
-  const imageStyle = useAnimatedStyle(() => ({
-    opacity: imageOpacity.value,
-  }));
-
-  return (
-    <View
-      style={[styles.overviewImage, { backgroundColor: placeholderColor }]}
-    >
-      {!imageLoaded ? (
-        <MaterialCommunityIcons
-          name={imageFailed ? "image-off-outline" : "image-outline"}
-          size={30}
-          color={placeholderIconColor}
-        />
-      ) : null}
-      {uri && !imageFailed ? (
-        <Animated.View
-          pointerEvents="none"
-          style={[
-            {
-              position: "absolute",
-              top: 0,
-              right: 0,
-              bottom: 0,
-              left: 0,
-            },
-            imageStyle,
-          ]}
-        >
-          <Image
-            key={`${bookmarkId}-${uri}`}
-            source={{ uri }}
-            style={{
-              width: "100%",
-              height: "100%",
-            }}
-            contentFit="cover"
-            cachePolicy="memory-disk"
-            recyclingKey={bookmarkId}
-            transition={0}
-            onLoad={() => setImageLoaded(true)}
-            onDisplay={() => setImageLoaded(true)}
-            onError={() => {
-              setImageFailed(true);
-              setImageLoaded(false);
-            }}
-            accessible={false}
-          />
-        </Animated.View>
-      ) : null}
-    </View>
-  );
-}
-
-function OverviewDot({
-  index,
-  scrollX,
-  interval,
-  active,
-  reduceMotion,
-  onPress,
-}: {
-  index: number;
-  scrollX: SharedValue<number>;
-  interval: number;
-  active: boolean;
-  reduceMotion: boolean;
-  onPress: () => void;
-}) {
-  const { theme } = useTheme();
-
-  const style = useAnimatedStyle(() => {
-    if (reduceMotion) {
-      return {
-        width: active ? 20 : 6,
-        opacity: active ? 1 : 0.35,
-        backgroundColor: theme.colors.primary,
-      };
-    }
-    const inputRange = [
-      (index - 1) * interval,
-      index * interval,
-      (index + 1) * interval,
-    ];
-    return {
-      width: interpolate(scrollX.value, inputRange, [6, 20, 6], Extrapolation.CLAMP),
-      opacity: interpolate(scrollX.value, inputRange, [0.35, 1, 0.35], Extrapolation.CLAMP),
-      backgroundColor: theme.colors.primary,
-    };
-  }, [active, index, interval, reduceMotion, theme.colors.primary]);
-
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={
-        active ? "Current article" : "Go to article in carousel"
-      }
-      accessibilityState={{ selected: active }}
-      hitSlop={8}
-      onPress={onPress}
-      style={styles.overviewDotHit}
-    >
-      <Animated.View style={[styles.overviewDot, style]} />
-    </Pressable>
   );
 }

@@ -23,11 +23,14 @@ export function ReaderAudioHost() {
     return null;
   }
 
+  const displayTitle =
+    track.isPrivate && !inReader ? "Private article" : track.title;
+
   return (
     <View pointerEvents="box-none" style={styles.host}>
       <ReaderPlayer
         key={track.id}
-        title={track.title}
+        title={displayTitle}
         paragraphs={track.paragraphs}
         bottomOffset={bottomOffset}
         onClose={clear}

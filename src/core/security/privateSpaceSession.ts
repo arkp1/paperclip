@@ -1,7 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { AppState } from "react-native";
 import * as LocalAuthentication from "expo-local-authentication";
-import * as ScreenCapture from "expo-screen-capture";
 import { Image } from "expo-image";
 
 import {
@@ -20,26 +19,6 @@ import { haptics } from "@/shared/utils/haptics";
 let privateSpaceUnlocked = false;
 let unlockGeneration = 0;
 let authenticationInProgress = false;
-let screenCaptureProtected = false;
-let screenCaptureAllowTimer: ReturnType<typeof setTimeout> | null = null;
-
-function scheduleScreenCaptureAllow(): void {
-  if (screenCaptureAllowTimer) {
-    clearTimeout(screenCaptureAllowTimer);
-  }
-  screenCaptureAllowTimer = setTimeout(() => {
-    screenCaptureAllowTimer = null;
-    if (privateSpaceUnlocked || !screenCaptureProtected) {
-      return;
-    }
-    screenCaptureProtected = false;
-    void ScreenCapture.allowScreenCaptureAsync("paperclip-private").catch(
-      (error: unknown) => {
-        console.warn("Could not re-enable screen capture.", error);
-      }
-    );
-  }, 350);
-}
 const listeners = new Set<() => void>();
 let version = 0;
 let appStateSubscription: { remove: () => void } | null = null;
@@ -59,14 +38,6 @@ function ensureAppStateListener() {
   appStateSubscription = AppState.addEventListener("change", (state) => {
     if (state !== "active" && !authenticationInProgress) {
       lockPrivateSpace();
-      return;
-    }
-    if (
-      state === "active" &&
-      !privateSpaceUnlocked &&
-      screenCaptureProtected
-    ) {
-      scheduleScreenCaptureAllow();
     }
   });
 }
@@ -78,9 +49,6 @@ export function isPrivateSpaceUnlocked(): boolean {
 export function lockPrivateSpace(): void {
   unlockGeneration += 1;
   revokePrivateVaultSession();
-  if (AppState.currentState === "active" && screenCaptureProtected) {
-    scheduleScreenCaptureAllow();
-  }
   if (!privateSpaceUnlocked) {
     void closePrivateVault();
     return;
@@ -200,36 +168,6 @@ export async function unlockPrivateSpace(): Promise<UnlockPrivateSpaceResult> {
     return { success: false, message: "Unlock cancelled." };
   }
 
-  if (screenCaptureAllowTimer) {
-    clearTimeout(screenCaptureAllowTimer);
-    screenCaptureAllowTimer = null;
-  }
-  screenCaptureProtected = true;
-  try {
-    await ScreenCapture.preventScreenCaptureAsync("paperclip-private");
-  } catch (error) {
-    screenCaptureProtected = false;
-    if (attempt === unlockGeneration) {
-      await closePrivateVault();
-    }
-    console.warn("Could not enable app-switcher protection.", error);
-    return {
-      success: false,
-      message:
-        "Private content could not be protected from screenshots or the app switcher. The private session was not opened.",
-    };
-  }
-  if (attempt !== unlockGeneration) {
-    return { success: false, message: "Unlock cancelled." };
-  }
-  if (AppState.currentState !== "active") {
-    screenCaptureProtected = false;
-    await closePrivateVault();
-    await ScreenCapture.allowScreenCaptureAsync("paperclip-private").catch(
-      () => undefined
-    );
-    return { success: false, message: "Unlock cancelled." };
-  }
   privateSpaceUnlocked = true;
   setPrivateVaultVisible(true);
   emit();

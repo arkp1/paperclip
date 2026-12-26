@@ -18,6 +18,7 @@ import Animated, {
 } from "react-native-reanimated";
 
 import { usePrivateSpaceSession } from "@/core/security/privateSpaceSession";
+import { usePrivateScreenCapture } from "@/core/security/usePrivateScreenCapture";
 
 import { BookmarkActionsDialog } from "@/features/bookmarks/components/BookmarkActionsDialog";
 import { useBookmarkDetails } from "@/features/bookmarks/hooks/useBookmarkDetails";
@@ -92,6 +93,8 @@ export function BookmarkDetailsScreen({
   }, [isPrivate, isUnlocked, router]);
 
   const privateLocked = isPrivate && !isUnlocked;
+  const capture = usePrivateScreenCapture(isPrivate || privateLocked);
+  const captureBlocked = isPrivate && !capture.isReady;
   const previewUri = bookmark?.previewImagePath
     ? resolvePreviewImageUri(bookmark.previewImagePath)
     : null;
@@ -126,8 +129,15 @@ export function BookmarkDetailsScreen({
         }
       />
 
-      {privateLocked ? (
+      {captureBlocked && capture.status === "failed" ? (
+        <ErrorState
+          message="Could not protect this private link from screenshots or screen recording."
+          onRetry={capture.retry}
+        />
+      ) : privateLocked ? (
         <LoadingState message="Locking private content…" />
+      ) : captureBlocked ? (
+        <LoadingState message="Securing saved link…" />
       ) : status === "loading" ? (
         <LoadingState message="Opening saved link…" />
       ) : status === "not_found" ? (

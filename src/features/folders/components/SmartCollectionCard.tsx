@@ -1,9 +1,17 @@
-import { StyleSheet, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
+import Animated, {
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+} from "react-native-reanimated";
 
+import {
+  CollectionShapeSurface,
+  type CollectionTileShape,
+} from "@/features/folders/components/CollectionShapeBadge";
+import { useReducedMotion } from "@/shared/hooks/useReducedMotion";
 import { AppText } from "@/shared/ui/AppText";
-import { ScalePressable } from "@/shared/ui/ScalePressable";
 import { MaterialCommunityIcons, type IconName } from "@/shared/ui/icons";
-import { styles } from "@/styles/features/folders/SmartCollectionCard.styles";
 import { useTheme } from "@/theme";
 
 export type SmartCollectionTone =
@@ -15,110 +23,79 @@ export type SmartCollectionTone =
 type SmartCollectionCardProps = {
   icon: IconName;
   title: string;
-  subtitle: string;
-  /** Optional bold display count shown top-right (tabular numerals). */
+  /** Optional count shown as secondary line (`38 links`, tabular numerals). */
   count?: number;
-  /** Optional compact status pill shown top-right (e.g. "Locked" / "Unlocked"). */
+  /** Optional privacy-safe status line (e.g. `Locked` / `Unlocked`). */
   statusLabel?: string;
   tone?: SmartCollectionTone;
+  width: number;
+  height: number;
   onPress: () => void;
 };
 
-type BadgePalette = {
-  background: string;
-  foreground: string;
-  border: string;
-  cardBorder: string;
+type TilePalette = {
+  shape: CollectionTileShape;
+  fill: string;
+  ink: string;
+  paddingHorizontal: number;
+  paddingTop: number;
+  paddingBottom: number;
+  tiltDeg: number;
 };
 
-function getBadgePalette(
+const TILE_SPRING = {
+  damping: 18,
+  stiffness: 320,
+  mass: 0.7,
+} as const;
+
+function getTilePalette(
   tone: SmartCollectionTone,
   isDark: boolean,
-  amoled: boolean,
-  primaryContainer: string,
-  onPrimaryContainer: string
-): BadgePalette {
+  accentContainer: string,
+  onAccentContainer: string
+): TilePalette {
   switch (tone) {
     case "favorites":
-      if (amoled && isDark) {
-        return {
-          background: "#26191E",
-          foreground: "#F0B8C3",
-          border: "rgba(240, 184, 195, 0.2)",
-          cardBorder: "rgba(240, 184, 195, 0.14)",
-        };
-      }
-      if (isDark) {
-        return {
-          background: "#432E36",
-          foreground: "#EBB7C1",
-          border: "rgba(235, 183, 193, 0.2)",
-          cardBorder: "rgba(235, 183, 193, 0.14)",
-        };
-      }
       return {
-        background: "#F6E2E5",
-        foreground: "#9A4A57",
-        border: "rgba(154, 74, 87, 0.16)",
-        cardBorder: "rgba(154, 74, 87, 0.11)",
+        shape: "cookie9",
+        fill: isDark ? "#24181B" : "#F5DDE2",
+        ink: isDark ? "#F2C6CE" : "#6A2C39",
+        paddingHorizontal: 18,
+        paddingTop: 18,
+        paddingBottom: 18,
+        tiltDeg: 1.5,
       };
     case "uncategorized":
-      if (amoled && isDark) {
-        return {
-          background: "#1C1C1F",
-          foreground: "#C4C1C8",
-          border: "rgba(255, 255, 255, 0.12)",
-          cardBorder: "rgba(255, 255, 255, 0.1)",
-        };
-      }
-      if (isDark) {
-        return {
-          background: "#333238",
-          foreground: "#C4C1C8",
-          border: "rgba(255, 255, 255, 0.12)",
-          cardBorder: "rgba(255, 255, 255, 0.1)",
-        };
-      }
       return {
-        background: "#E8E6E3",
-        foreground: "#5A5652",
-        border: "rgba(90, 86, 82, 0.15)",
-        cardBorder: "rgba(90, 86, 82, 0.1)",
+        shape: "gem",
+        fill: isDark ? "#211E18" : "#EEE5D4",
+        ink: isDark ? "#E4D7BE" : "#524229",
+        paddingHorizontal: 16,
+        paddingTop: 18,
+        paddingBottom: 18,
+        tiltDeg: -1.5,
       };
     case "private":
-      if (amoled && isDark) {
-        return {
-          background: "#171C2B",
-          foreground: "#B8C8F0",
-          border: "rgba(184, 200, 240, 0.2)",
-          cardBorder: "rgba(184, 200, 240, 0.14)",
-        };
-      }
-      if (isDark) {
-        return {
-          background: "#2B334D",
-          foreground: "#B8C8F0",
-          border: "rgba(184, 200, 240, 0.2)",
-          cardBorder: "rgba(184, 200, 240, 0.14)",
-        };
-      }
       return {
-        background: "#DEE4F4",
-        foreground: "#3E4E7A",
-        border: "rgba(62, 78, 122, 0.16)",
-        cardBorder: "rgba(62, 78, 122, 0.11)",
+        shape: "ghostish",
+        fill: isDark ? "#191D23" : "#E2E7F0",
+        ink: isDark ? "#CFD7E6" : "#2C3546",
+        paddingHorizontal: 18,
+        paddingTop: 18,
+        paddingBottom: 26,
+        tiltDeg: 0,
       };
     case "accent":
     default:
       return {
-        background: primaryContainer,
-        foreground: onPrimaryContainer,
-        border: isDark
-          ? "rgba(185, 168, 226, 0.2)"
-          : "rgba(104, 83, 184, 0.16)",
-        cardBorder: isDark
-          ? "rgba(185, 168, 226, 0.14)"
-          : "rgba(104, 83, 184, 0.12)",
+        shape: "squircle",
+        fill: accentContainer,
+        ink: onAccentContainer,
+        paddingHorizontal: 18,
+        paddingTop: 16,
+        paddingBottom: 16,
+        tiltDeg: 0,
       };
   }
 }
@@ -126,126 +103,127 @@ function getBadgePalette(
 export function SmartCollectionCard({
   icon,
   title,
-  subtitle,
   count,
   statusLabel,
   tone = "accent",
+  width,
+  height,
   onPress,
 }: SmartCollectionCardProps) {
-  const { theme, isDark, amoled } = useTheme();
-  const badge = getBadgePalette(
+  const { theme, isDark } = useTheme();
+  const reduceMotion = useReducedMotion();
+  const palette = getTilePalette(
     tone,
     isDark,
-    amoled,
-    theme.colors.primaryContainer,
-    theme.colors.onPrimaryContainer
+    theme.colors.accentContainer,
+    theme.colors.onAccentContainer
   );
 
+  const scale = useSharedValue(1);
+  const rotate = useSharedValue(0);
+
+  const animatedStyle = useAnimatedStyle(() => ({
+    transform: [
+      { scale: scale.value },
+      { rotate: `${rotate.value}deg` },
+    ],
+  }));
+
+  const secondaryLabel =
+    typeof count === "number"
+      ? `${count} ${count === 1 ? "link" : "links"}`
+      : statusLabel ?? "";
+
   return (
-    <ScalePressable
-      accessibilityRole="button"
-      accessibilityLabel={`${title}. ${subtitle}.${typeof count === "number" ? ` ${count}.` : ""}`}
-      onPress={onPress}
-      scaleTo={0.975}
-      style={[
-        styles.card,
-        localStyles.card,
-        {
-          backgroundColor: theme.colors.surface,
-          borderColor: badge.cardBorder,
-        },
-      ]}
-    >
-      <View style={localStyles.topRow}>
+    <Animated.View style={[{ width, height }, animatedStyle]}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`${title}.${secondaryLabel ? ` ${secondaryLabel}.` : ""}`}
+        onPress={onPress}
+        onPressIn={() => {
+          if (reduceMotion) {
+            return;
+          }
+          scale.value = withSpring(0.955, TILE_SPRING);
+          if (palette.tiltDeg !== 0) {
+            rotate.value = withSpring(palette.tiltDeg, TILE_SPRING);
+          }
+        }}
+        onPressOut={() => {
+          if (reduceMotion) {
+            return;
+          }
+          scale.value = withSpring(1, TILE_SPRING);
+          if (palette.tiltDeg !== 0) {
+            rotate.value = withSpring(0, TILE_SPRING);
+          }
+        }}
+        style={{ width, height }}
+      >
+        <CollectionShapeSurface
+          shape={palette.shape}
+          width={width}
+          height={height}
+          fill={palette.fill}
+          cutoutColor={theme.colors.background}
+        />
+
         <View
           style={[
-            styles.iconTile,
+            styles.content,
             {
-              backgroundColor: badge.background,
-              borderWidth: 1,
-              borderColor: badge.border,
+              paddingHorizontal: palette.paddingHorizontal,
+              paddingTop: palette.paddingTop,
+              paddingBottom: palette.paddingBottom,
             },
           ]}
         >
-          <MaterialCommunityIcons
-            name={icon}
-            size={19}
-            color={badge.foreground}
-          />
-        </View>
+          <MaterialCommunityIcons name={icon} size={24} color={palette.ink} />
 
-        {typeof count === "number" ? (
           <AppText
-            variant="titleMedium"
-            color={theme.colors.onSurfaceVariant}
-            style={localStyles.countText}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.82}
+            color={palette.ink}
+            style={styles.title}
           >
-            {count}
+            {title}
           </AppText>
-        ) : statusLabel ? (
-          <View
-            style={[
-              localStyles.statusPill,
-              {
-                backgroundColor: badge.background,
-                borderColor: badge.border,
-              },
-            ]}
-          >
-            <AppText
-              variant="labelSmall"
-              color={badge.foreground}
-              numberOfLines={1}
-            >
-              {statusLabel}
-            </AppText>
-          </View>
-        ) : null}
-      </View>
 
-      <View style={styles.copy}>
-        <AppText
-          variant="titleSmall"
-          numberOfLines={1}
-          style={{ fontWeight: "600" }}
-        >
-          {title}
-        </AppText>
-        <AppText
-          variant="bodySmall"
-          color={theme.colors.onSurfaceVariant}
-          numberOfLines={1}
-        >
-          {subtitle}
-        </AppText>
-      </View>
-    </ScalePressable>
+          {secondaryLabel ? (
+            <AppText
+              numberOfLines={1}
+              color={palette.ink}
+              style={styles.meta}
+            >
+              {secondaryLabel}
+            </AppText>
+          ) : null}
+        </View>
+      </Pressable>
+    </Animated.View>
   );
 }
 
-const localStyles = StyleSheet.create({
-  card: {
-    minHeight: 102,
-    justifyContent: "space-between",
-  },
-  topRow: {
-    width: "100%",
-    flexDirection: "row",
+const styles = StyleSheet.create({
+  content: {
+    flex: 1,
     alignItems: "center",
-    justifyContent: "space-between",
-    gap: 8,
+    justifyContent: "center",
+    gap: 5,
   },
-  countText: {
+  title: {
     fontSize: 15,
-    lineHeight: 20,
+    lineHeight: 19,
+    fontWeight: "600",
+    textAlign: "center",
+  },
+  meta: {
+    fontSize: 12.5,
+    lineHeight: 16,
     fontWeight: "500",
     fontVariant: ["tabular-nums"],
-  },
-  statusPill: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 999,
-    borderWidth: 1,
+    opacity: 0.78,
+    textAlign: "center",
   },
 });
-

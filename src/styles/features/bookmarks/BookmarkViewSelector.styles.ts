@@ -1,11 +1,11 @@
 import { StyleSheet } from "react-native";
 
-import { spacing } from "@/theme";
+import { shapes, spacing } from "@/theme";
 
 export const styles = StyleSheet.create({
   container: {
-    paddingHorizontal: spacing[6],
-    paddingBottom: spacing[3],
+    paddingHorizontal: spacing[4],
+    paddingBottom: spacing[2],
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
@@ -16,28 +16,28 @@ export const styles = StyleSheet.create({
   },
   summary: {
     flex: 1,
+    fontVariant: ["tabular-nums"],
   },
   group: {
     position: "relative",
     flexDirection: "row",
     alignItems: "center",
-    padding: 4,
-    borderRadius: 999,
-    borderWidth: StyleSheet.hairlineWidth,
-    gap: 4,
+    padding: 3,
+    borderRadius: shapes.pillRadius,
+    gap: 2,
   },
   indicator: {
     position: "absolute",
-    top: 4,
-    left: 4,
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    top: 3,
+    left: 3,
+    width: 38,
+    height: 38,
+    borderRadius: 19,
   },
   option: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 38,
+    height: 38,
+    borderRadius: 19,
     alignItems: "center",
     justifyContent: "center",
     zIndex: 1,

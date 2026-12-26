@@ -59,7 +59,7 @@ import { TextField } from "@/shared/ui/TextField";
 import { dismissKeyboard } from "@/shared/utils/dismissKeyboard";
 import { MaterialCommunityIcons, type IconName } from "@/shared/ui/icons";
 import { styles } from "@/styles/features/bookmarks/BookmarkActionsDialog.styles";
-import { motion, spacing, springs, useTheme } from "@/theme";
+import { getSegmentedItemRadius, motion, spacing, springs, useTheme } from "@/theme";
 
 type Mode = "actions" | "edit" | "move" | "delete";
 
@@ -862,14 +862,14 @@ export function BookmarkActionsDialog({
   const isActionsMode = mode === "actions";
   const isAmoled = amoled && isDark;
   const sheetBorderColor = isAmoled
-    ? "rgba(255, 255, 255, 0.08)"
-    : theme.colors.popupBorder;
-  const dividerColor = isAmoled
-    ? "rgba(255, 255, 255, 0.08)"
-    : theme.colors.outlineVariant;
-  const tileBackground = theme.colors.primaryContainer;
-  const tileForeground = theme.colors.onPrimaryContainer;
-  const tileBorder = isAmoled ? "rgba(255, 255, 255, 0.08)" : "transparent";
+    ? "rgba(255, 255, 255, 0.1)"
+    : "transparent";
+  const tileBackground = theme.colors.accentContainer;
+  const tileForeground = theme.colors.onAccentContainer;
+  const tileBorder = "transparent";
+  const rowSurface = theme.colors.surfaceContainer;
+  const actionCount = showDetails ? 4 : 3;
+  let actionIdx = 0;
   const favoriteActiveBg = isAmoled
     ? "#2A1B21"
     : isDark
@@ -953,8 +953,9 @@ export function BookmarkActionsDialog({
               {
                 maxHeight: maxSheetHeight,
                 paddingBottom: bottomPadding,
-                backgroundColor: theme.colors.popup,
+                backgroundColor: theme.colors.surfaceContainerHigh,
                 borderColor: sheetBorderColor,
+                borderTopWidth: isAmoled ? 1 : 0,
                 borderTopLeftRadius: theme.shapes.sheet,
                 borderTopRightRadius: theme.shapes.sheet,
               },
@@ -963,7 +964,16 @@ export function BookmarkActionsDialog({
           >
             <GestureDetector gesture={drag}>
               <View collapsable={false} style={styles.handleHit}>
-                <View style={styles.handle} />
+                <View
+                  style={[
+                    styles.handle,
+                    {
+                      backgroundColor: isDark
+                        ? "rgba(255, 255, 255, 0.24)"
+                        : "rgba(40, 36, 49, 0.22)",
+                    },
+                  ]}
+                />
               </View>
             </GestureDetector>
 
@@ -1139,13 +1149,14 @@ export function BookmarkActionsDialog({
                           variant="titleMedium"
                           numberOfLines={1}
                           ellipsizeMode="tail"
+                          style={{ fontWeight: "700" }}
                         >
                           {headerTitle}
                         </AppText>
                         {showHeaderDomain ? (
                           <AppText
                             variant="bodySmall"
-                            color={theme.colors.popupMuted}
+                            color={theme.colors.onSurfaceVariant}
                             numberOfLines={1}
                             ellipsizeMode="tail"
                           >
@@ -1153,13 +1164,6 @@ export function BookmarkActionsDialog({
                           </AppText>
                         ) : null}
                       </View>
-
-                      <View
-                        style={[
-                          styles.divider,
-                          { backgroundColor: dividerColor },
-                        ]}
-                      />
 
                       <View style={styles.quickRow}>
                         <CopyActionTile
@@ -1213,19 +1217,17 @@ export function BookmarkActionsDialog({
                         />
                       </View>
 
-                      <View
-                        style={[
-                          styles.divider,
-                          { backgroundColor: dividerColor },
-                        ]}
-                      />
-
                       <View style={styles.actionGroup}>
                         {showDetails ? (
                           <ActionRow
                             icon="information-outline"
                             label="View details"
                             trailing="chevron"
+                            style={[
+                              styles.segmentedActionRow,
+                              { backgroundColor: rowSurface },
+                              getSegmentedItemRadius(actionIdx++, actionCount),
+                            ]}
                             onPress={() => {
                               closeAll();
                               router.push({
@@ -1238,12 +1240,22 @@ export function BookmarkActionsDialog({
                         <ActionRow
                           icon="pencil-outline"
                           label="Edit title & note"
+                          style={[
+                            styles.segmentedActionRow,
+                            { backgroundColor: rowSurface },
+                            getSegmentedItemRadius(actionIdx++, actionCount),
+                          ]}
                           onPress={startEdit}
                         />
                         <ActionRow
                           icon="folder-move-outline"
                           label="Move to folder"
                           trailing="chevron"
+                          style={[
+                            styles.segmentedActionRow,
+                            { backgroundColor: rowSurface },
+                            getSegmentedItemRadius(actionIdx++, actionCount),
+                          ]}
                           onPress={() => {
                             void openMove();
                           }}
@@ -1256,23 +1268,25 @@ export function BookmarkActionsDialog({
                               : "Refresh preview"
                           }
                           disabled={refreshing}
+                          style={[
+                            styles.segmentedActionRow,
+                            { backgroundColor: rowSurface },
+                            getSegmentedItemRadius(actionIdx++, actionCount),
+                          ]}
                           onPress={() => {
                             void refreshPreview();
                           }}
                         />
                       </View>
 
-                      <View
-                        style={[
-                          styles.divider,
-                          { backgroundColor: dividerColor },
-                        ]}
-                      />
-
                       <ActionRow
                         icon="delete-outline"
                         label="Delete link"
                         destructive
+                        style={[
+                          styles.deleteActionRow,
+                          { backgroundColor: theme.colors.errorContainer },
+                        ]}
                         onPress={() => {
                           setError(null);
                           confirmDelete();
@@ -1314,7 +1328,7 @@ export function BookmarkActionsDialog({
                             }
                           }}
                           maxLength={300}
-                          containerColor={theme.colors.popup}
+                          containerColor={theme.colors.surfaceContainerHigh}
                           editable={visible && !saving && mode === "edit"}
                         />
                         <TextField
@@ -1323,7 +1337,7 @@ export function BookmarkActionsDialog({
                           label="Note"
                           value={editNote}
                           onChangeText={setEditNote}
-                          containerColor={theme.colors.popup}
+                          containerColor={theme.colors.surfaceContainerHigh}
                           multiline
                           editable={visible && !saving && mode === "edit"}
                         />

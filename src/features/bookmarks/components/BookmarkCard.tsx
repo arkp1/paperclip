@@ -4,6 +4,7 @@ import { View, type ImageStyle, type StyleProp } from "react-native";
 
 import { resolvePreviewImageUri } from "@/core/files/previewFileStore";
 import type { Bookmark, BookmarkView } from "@/features/bookmarks/types";
+import { estimateReadMinutes } from "@/features/bookmarks/utils/bookmarkFilters";
 import { AppText } from "@/shared/ui/AppText";
 import { HighlightedText } from "@/shared/ui/HighlightedText";
 import { ReadingProgressBar } from "@/shared/ui/ReadingProgressBar";
@@ -11,7 +12,7 @@ import { ScalePressable } from "@/shared/ui/ScalePressable";
 import { MaterialCommunityIcons } from "@/shared/ui/icons";
 import { formatRelativeTime } from "@/shared/utils/formatRelativeTime";
 import { styles } from "@/styles/features/bookmarks/BookmarkCard.styles";
-import { useTheme } from "@/theme";
+import { useTheme, type SegmentedItemRadius } from "@/theme";
 
 type BookmarkCardProps = {
   bookmark: Bookmark | BookmarkView;
@@ -20,6 +21,8 @@ type BookmarkCardProps = {
   onLongPress?: (bookmark: Bookmark | BookmarkView) => void;
   onMorePress?: (bookmark: Bookmark | BookmarkView) => void;
   highlightQuery?: string;
+  /** Optional M3 Expressive segmented corner radii for stacked list rows. */
+  segmentedRadius?: SegmentedItemRadius;
 };
 
 function BookmarkCardComponent({
@@ -29,11 +32,14 @@ function BookmarkCardComponent({
   onLongPress,
   onMorePress,
   highlightQuery,
+  segmentedRadius,
 }: BookmarkCardProps) {
   const { theme } = useTheme();
   const domain = getDisplayDomain(bookmark);
   const folderName = "folderName" in bookmark ? bookmark.folderName : null;
   const savedAt = formatRelativeTime(bookmark.createdAt);
+  const readMinutes = estimateReadMinutes(bookmark.wordCount);
+  const readLabel = readMinutes != null ? `${readMinutes}m` : null;
   const rawTitle = bookmark.title.trim();
   const isDuplicateDomainTitle = isTitleMissingOrDomain(
     rawTitle,
@@ -43,14 +49,15 @@ function BookmarkCardComponent({
   const displayTitle = isDuplicateDomainTitle ? domain : rawTitle;
   const isList = variant === "list";
   const isGrid = variant === "grid";
+  const isCards = variant === "cards";
   const hasActions = Boolean(onLongPress || onMorePress);
   const metaText = isGrid
-    ? isDuplicateDomainTitle
-      ? savedAt
-      : domain
+    ? [isDuplicateDomainTitle ? savedAt : domain, readLabel]
+        .filter(Boolean)
+        .join(" · ")
     : isDuplicateDomainTitle
-      ? [folderName, savedAt].filter(Boolean).join(" · ")
-      : [domain, savedAt].filter(Boolean).join(" · ");
+      ? [folderName, savedAt, readLabel].filter(Boolean).join(" · ")
+      : [domain, savedAt, readLabel].filter(Boolean).join(" · ");
   const matchContext = getMatchContext(
     bookmark,
     displayTitle,
@@ -101,25 +108,28 @@ function BookmarkCardComponent({
       onPress={handlePress}
       onLongPress={handleLongPress}
       delayLongPress={350}
-      scaleTo={0.975}
+      scaleTo={isList ? 0.985 : 0.98}
+      inkColor={theme.colors.onSurfaceVariant}
       style={[
         isList
           ? styles.listCard
-          : variant === "cards"
+          : isCards
             ? styles.cardsCard
             : styles.gridCard,
+        isList && segmentedRadius ? segmentedRadius : null,
         {
-          backgroundColor: theme.colors.surface,
-          borderColor: theme.colors.outlineVariant,
+          backgroundColor: theme.colors.surfaceContainer,
         },
       ]}
     >
       <BookmarkPreview
         bookmark={bookmark}
+        domain={domain}
+        isList={isList}
         style={
           isList
             ? previewStyles.list
-            : variant === "cards"
+            : isCards
               ? previewStyles.cards
               : previewStyles.grid
         }
@@ -129,7 +139,7 @@ function BookmarkCardComponent({
         style={
           isList
             ? styles.listContent
-            : variant === "cards"
+            : isCards
               ? styles.cardsContent
               : styles.gridContent
         }
@@ -137,26 +147,40 @@ function BookmarkCardComponent({
         <HighlightedText
           text={displayTitle}
           query={highlightQuery ?? ""}
-          variant="titleSmall"
-          numberOfLines={isGrid ? 3 : 2}
+          variant={isCards ? "titleMedium" : "titleSmall"}
+          numberOfLines={isGrid ? 2 : 2}
           style={
             isGrid
-              ? [styles.titleBlock, styles.gridTitle]
+              ? styles.gridTitle
               : isList
-                ? undefined
+                ? styles.listTitle
                 : styles.titleBlock
           }
         />
 
-        <View style={isGrid ? styles.cardFooter : isList ? styles.listMetaStack : undefined}>
+        <View
+          style={
+            isGrid
+              ? styles.cardFooter
+              : isCards
+                ? styles.cardsFooter
+                : styles.listMetaStack
+          }
+        >
           {metaText ? (
-            <View style={[styles.metaRow, !isList && hasActions ? styles.metaRowWithAction : null]}>
+            <View
+              style={[
+                styles.metaRow,
+                !isList && hasActions ? styles.metaRowWithAction : null,
+              ]}
+            >
               <HighlightedText
                 text={metaText}
                 query={highlightQuery ?? ""}
                 variant="bodySmall"
                 color={theme.colors.onSurfaceVariant}
                 numberOfLines={1}
+                style={styles.metaText}
               />
             </View>
           ) : null}
@@ -175,7 +199,7 @@ function BookmarkCardComponent({
           <ReadingProgressBar
             progress={readingProgress}
             style={[
-              isList ? undefined : styles.progressBar,
+              isList ? styles.progressBar : styles.progressBar,
               !isList && hasActions ? styles.progressBarWithAction : null,
             ]}
           />
@@ -188,17 +212,13 @@ function BookmarkCardComponent({
           accessibilityLabel={`More actions for ${displayTitle}`}
           onPress={openActions}
           hitSlop={isList ? 10 : 8}
-          scaleTo={0.93}
-          style={[
-            isList ? styles.listMoreButton : styles.moreButton,
-            {
-              backgroundColor: theme.colors.surface,
-            },
-          ]}
+          scaleTo={0.92}
+          inkColor={theme.colors.onSurfaceVariant}
+          style={isList ? styles.listMoreButton : styles.moreButton}
         >
           <MaterialCommunityIcons
             name="dots-vertical"
-            size={18}
+            size={19}
             color={theme.colors.onSurfaceVariant}
           />
         </ScalePressable>
@@ -211,43 +231,84 @@ export const BookmarkCard = memo(BookmarkCardComponent);
 
 type BookmarkPreviewProps = {
   bookmark: Bookmark | BookmarkView;
+  domain: string;
+  isList: boolean;
   style: StyleProp<ImageStyle>;
 };
 
-function BookmarkPreview({ bookmark, style }: BookmarkPreviewProps) {
+function getMonogram(domain: string): string {
+  const cleaned = domain.replace(/^www\./, "").trim();
+  return (cleaned[0] ?? "P").toUpperCase();
+}
+
+function BookmarkPreview({
+  bookmark,
+  domain,
+  isList,
+  style,
+}: BookmarkPreviewProps) {
   const uri = bookmark.previewImagePath
     ? resolvePreviewImageUri(bookmark.previewImagePath)
     : null;
 
   if (uri) {
     return (
-      <Image
-        key={uri}
-        source={{ uri }}
-        style={style}
-        contentFit="cover"
-        cachePolicy="memory-disk"
-        recyclingKey={bookmark.id}
-        accessible={false}
-      />
+      <View style={[style, styles.photoBacking]}>
+        <Image
+          key={uri}
+          source={{ uri }}
+          style={{ width: "100%", height: "100%" }}
+          contentFit="cover"
+          cachePolicy="memory-disk"
+          recyclingKey={bookmark.id}
+          accessible={false}
+        />
+      </View>
     );
   }
 
   return (
     <View style={style}>
-      <FallbackArtwork />
+      <FallbackArtwork domain={domain} isList={isList} />
     </View>
   );
 }
 
-function FallbackArtwork() {
+function FallbackArtwork({
+  domain,
+  isList,
+}: {
+  domain: string;
+  isList: boolean;
+}) {
   const { theme } = useTheme();
+
+  if (isList) {
+    return (
+      <View
+        style={[
+          styles.fallback,
+          { backgroundColor: theme.colors.accentContainer },
+        ]}
+        accessible={false}
+        importantForAccessibility="no-hide-descendants"
+      >
+        <AppText
+          variant="titleLarge"
+          color={theme.colors.onAccentContainer}
+          style={styles.monogramText}
+        >
+          {getMonogram(domain)}
+        </AppText>
+      </View>
+    );
+  }
 
   return (
     <View
       style={[
         styles.fallback,
-        { backgroundColor: theme.colors.primaryContainer },
+        { backgroundColor: theme.colors.surfaceContainerHigh },
       ]}
       accessible={false}
       importantForAccessibility="no-hide-descendants"
@@ -255,7 +316,7 @@ function FallbackArtwork() {
       <MaterialCommunityIcons
         name="link-variant"
         size={26}
-        color={theme.colors.primary}
+        color={theme.colors.onSurfaceVariant}
       />
     </View>
   );
@@ -333,7 +394,7 @@ function getDisplayDomain(bookmark: Bookmark | BookmarkView): string {
 }
 
 const previewStyles = {
-  grid: { width: "100%", aspectRatio: 16 / 9 },
-  cards: { width: "100%", aspectRatio: 2.15 },
-  list: { width: 72, height: 72, borderRadius: 14, overflow: "hidden" },
+  grid: { width: "100%", aspectRatio: 16 / 9, overflow: "hidden" },
+  cards: { width: "100%", aspectRatio: 2.1, overflow: "hidden" },
+  list: { width: 60, height: 60, borderRadius: 14, overflow: "hidden" },
 } satisfies Record<string, ImageStyle>;

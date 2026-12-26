@@ -49,9 +49,8 @@ export const styles = StyleSheet.create({
   },
   quickTile: {
     flex: 1,
-    minHeight: 72,
-    borderRadius: 18,
-    borderWidth: StyleSheet.hairlineWidth,
+    minHeight: 74,
+    borderRadius: 20,
     alignItems: "center",
     justifyContent: "center",
     paddingVertical: spacing[3],
@@ -60,6 +59,17 @@ export const styles = StyleSheet.create({
   },
   actionGroup: {
     gap: 2,
+    marginTop: spacing[2],
+  },
+  deleteActionRow: {
+    marginTop: spacing[3],
+    borderRadius: 22,
+    paddingHorizontal: spacing[4],
+    minHeight: 52,
+  },
+  segmentedActionRow: {
+    paddingHorizontal: spacing[4],
+    minHeight: 52,
   },
   errorText: {
     paddingHorizontal: spacing[2],

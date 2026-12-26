@@ -2,6 +2,7 @@ import { usePathname, useRouter } from "expo-router";
 import {
   Gesture,
   GestureDetector,
+  type PanGesture,
 } from "react-native-gesture-handler";
 import {
   createContext,
@@ -51,6 +52,12 @@ export const TabSwipeControlContext = createContext<TabSwipeControl | null>(
   null
 );
 
+export const TabSwipeInteractionLockContext =
+  createContext<SharedValue<number> | null>(null);
+
+export const TabSwipePagerGestureContext =
+  createContext<PanGesture | null>(null);
+
 /**
  * Wraps horizontal scrollers that must take priority over page swipes.
  */
@@ -65,9 +72,15 @@ export function useTabSwipeGuardGesture(): TabSwipeGuard {
  * recogniser from acting while a carousel owns the touch sequence.
  */
 export function useTabSwipeInteractionLock(): SharedValue<number> {
+  const directLock = useContext(TabSwipeInteractionLockContext);
   const context = useContext(TabSwipeGuardContext);
   const fallbackLock = useSharedValue(0);
-  return context?.interactionLock ?? fallbackLock;
+  return directLock ?? context?.interactionLock ?? fallbackLock;
+}
+
+/** The parent v3 pan gesture so nested horizontal scrollers can block it natively. */
+export function useTabSwipePagerGesture(): PanGesture | null {
+  return useContext(TabSwipePagerGestureContext);
 }
 
 /** The parent page-swipe gesture, used by native scrollers to block it. */

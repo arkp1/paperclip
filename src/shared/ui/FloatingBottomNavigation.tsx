@@ -26,7 +26,7 @@ import {
   styles,
 } from "@/styles/shared/ui/FloatingBottomNavigation.styles";
 import { LIST_LAYOUT_DURATION } from "@/shared/motion/presets";
-import { motion, spacing, springs, useTheme } from "@/theme";
+import { motion, spacing, useTheme } from "@/theme";
 
 const CAPSULE_BOTTOM_GAP = spacing[5];
 const MIN_BOTTOM_INSET = spacing[4];
@@ -61,13 +61,19 @@ export function useFloatingNavigationInset(): number {
   );
 }
 
+const TAB_PILL_SPRING = {
+  damping: 22,
+  stiffness: 280,
+  mass: 0.7,
+} as const;
+
 export function FloatingBottomNavigation({
   state,
   descriptors,
   emitter,
   navigateToTab,
 }: BottomTabBarProps) {
-  const { theme } = useTheme();
+  const { theme, isDark, amoled } = useTheme();
   const { colors } = theme;
   const insets = useSafeAreaInsets();
   const [layouts, setLayouts] = useState<TabLayout[]>([]);
@@ -98,8 +104,8 @@ export function FloatingBottomNavigation({
         return;
       }
 
-      pillX.value = withSpring(layout.x - 2, springs.tabPill);
-      pillWidth.value = withSpring(layout.width + 4, springs.tabPill);
+      pillX.value = withSpring(layout.x - 2, TAB_PILL_SPRING);
+      pillWidth.value = withSpring(layout.width + 4, TAB_PILL_SPRING);
     },
     [pillWidth, pillX, reduceMotion]
   );
@@ -197,8 +203,13 @@ export function FloatingBottomNavigation({
           style={[
             styles.capsule,
             {
-              backgroundColor: colors.surface,
-              borderColor: colors.outlineVariant,
+              backgroundColor: colors.surfaceContainerHigh,
+              borderWidth: isDark ? 0.5 : 0,
+              borderColor: amoled
+                ? "rgba(255, 255, 255, 0.12)"
+                : "rgba(255, 255, 255, 0.08)",
+              shadowOpacity: isDark ? 0 : 0.12,
+              elevation: isDark ? (amoled ? 0 : 2) : 6,
             },
           ]}
         >
@@ -207,7 +218,7 @@ export function FloatingBottomNavigation({
           style={[
             styles.selectionPill,
             {
-              backgroundColor: colors.primaryContainer,
+              backgroundColor: colors.accentContainer,
             },
             pillStyle,
           ]}
@@ -278,7 +289,7 @@ function TabItem({
           duration: motion.reduceMotionFade,
           easing: Easing.out(Easing.cubic),
         })
-      : withSpring(isFocused ? 1 : 0, springs.tabPill);
+      : withSpring(isFocused ? 1 : 0, TAB_PILL_SPRING);
   }, [isFocused, progress, reduceMotion]);
 
   const iconStyle = useAnimatedStyle(() => ({
@@ -292,7 +303,7 @@ function TabItem({
     color: interpolateColor(
       progress.value,
       [0, 1],
-      [colors.onSurfaceVariant, colors.onPrimaryContainer]
+      [colors.onSurfaceVariant, colors.onAccentContainer]
     ),
   }));
 
@@ -328,7 +339,7 @@ function TabItem({
           <Animated.View style={labelStyle}>
             <AppText
               variant="labelMedium"
-              color={colors.onPrimaryContainer}
+              color={colors.onAccentContainer}
               numberOfLines={1}
               style={styles.itemLabelText}
             >

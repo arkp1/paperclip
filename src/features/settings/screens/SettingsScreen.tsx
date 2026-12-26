@@ -20,11 +20,13 @@ import { MaterialHost } from "@/shared/ui/MaterialHost";
 import { ScalePressable } from "@/shared/ui/ScalePressable";
 import { Screen } from "@/shared/ui/Screen";
 import { SegmentedControl } from "@/shared/ui/SegmentedControl";
+import { SegmentedListGroup } from "@/shared/ui/SegmentedList";
 import { TopAppBar } from "@/shared/ui/TopAppBar";
 import { styles } from "@/styles/features/settings/SettingsScreen.styles";
 import {
   accentOptions,
   accentSwatch,
+  getSegmentedItemRadius,
   useTheme,
   type AccentKey,
 } from "@/theme";
@@ -63,7 +65,6 @@ const ACCENT_SWATCH_OPTIONS: ColorSwatchOption<AccentKey>[] = accentOptions.map(
 export function SettingsScreen() {
   const {
     theme,
-    isDark,
     mode,
     setMode,
     accent,
@@ -158,20 +159,12 @@ export function SettingsScreen() {
       .catch(() => setOpenLinks("reader"));
   }, []);
 
-  const isAmoled = amoled && isDark;
-  const cardBorderColor = isAmoled
-    ? "rgba(255, 255, 255, 0.11)"
-    : theme.colors.outlineVariant;
-  const dividerColor = isAmoled
-    ? "rgba(255, 255, 255, 0.11)"
-    : theme.colors.outlineVariant;
-  const destructiveTextColor = isDark ? "#EC9C93" : "#B8423A";
-  const destructiveBgColor = isDark
-    ? "rgba(184, 66, 58, 0.16)"
-    : "rgba(184, 66, 58, 0.09)";
-  const destructiveBorderColor = isDark
-    ? "rgba(236, 156, 147, 0.28)"
-    : "rgba(184, 66, 58, 0.28)";
+  const surfaceFill = theme.colors.surfaceContainer;
+  const badgeNeutralBg = theme.colors.surfaceContainerHigh;
+  const badgeAccentBg = theme.colors.accentContainer;
+  const badgeAccentFg = theme.colors.onAccentContainer;
+  const destructiveBgColor = theme.colors.errorContainer;
+  const destructiveTextColor = theme.colors.onErrorContainer;
 
   return (
     <Screen>
@@ -187,28 +180,45 @@ export function SettingsScreen() {
           styles.content,
           { paddingBottom: contentBottomPadding },
         ]}
+        showsVerticalScrollIndicator={false}
       >
         <View style={styles.section}>
-          <AppText variant="eyebrow" color={theme.colors.primary}>
+          <AppText
+            variant="eyebrow"
+            color={theme.colors.primary}
+            style={styles.eyebrow}
+          >
             Appearance
           </AppText>
 
-          <View style={[styles.group, { borderColor: cardBorderColor }]}>
+          <SegmentedListGroup>
             <View
               style={[
+                styles.segmentCard,
                 styles.themeSection,
-                styles.rowBorder,
-                { borderBottomColor: dividerColor },
+                { backgroundColor: surfaceFill },
+                getSegmentedItemRadius(0, 4),
               ]}
             >
-              <View style={styles.themeCopy}>
-                <AppText variant="bodyLarge">Theme</AppText>
-                <AppText
-                  variant="bodySmall"
-                  color={theme.colors.onSurfaceVariant}
+              <View style={styles.rowHeader}>
+                <View
+                  style={[styles.iconBadge, { backgroundColor: badgeAccentBg }]}
                 >
-                  Light, dark, or follow the system.
-                </AppText>
+                  <MaterialCommunityIcons
+                    name="theme-light-dark"
+                    size={20}
+                    color={badgeAccentFg}
+                  />
+                </View>
+                <View style={styles.themeCopy}>
+                  <AppText variant="bodyLarge">Theme</AppText>
+                  <AppText
+                    variant="bodySmall"
+                    color={theme.colors.onSurfaceVariant}
+                  >
+                    Light, dark, or follow the system.
+                  </AppText>
+                </View>
               </View>
 
               <SegmentedControl
@@ -220,36 +230,59 @@ export function SettingsScreen() {
 
             <View
               style={[
+                styles.segmentCard,
                 styles.themeSection,
-                styles.rowBorder,
-                { borderBottomColor: dividerColor },
+                { backgroundColor: surfaceFill },
+                getSegmentedItemRadius(1, 4),
               ]}
             >
-              <View style={styles.themeCopy}>
-                <AppText variant="bodyLarge">Accent</AppText>
-                <AppText
-                  variant="bodySmall"
-                  color={theme.colors.onSurfaceVariant}
+              <View style={styles.rowHeader}>
+                <View
+                  style={[styles.iconBadge, { backgroundColor: badgeAccentBg }]}
                 >
-                  Pick an accent color.
-                </AppText>
+                  <MaterialCommunityIcons
+                    name="palette-outline"
+                    size={20}
+                    color={badgeAccentFg}
+                  />
+                </View>
+                <View style={styles.themeCopy}>
+                  <AppText variant="bodyLarge">Accent</AppText>
+                  <AppText
+                    variant="bodySmall"
+                    color={theme.colors.onSurfaceVariant}
+                  >
+                    Pick an accent color.
+                  </AppText>
+                </View>
               </View>
 
               <ColorSwatchGrid
                 options={ACCENT_SWATCH_OPTIONS}
                 selectedKey={accent}
                 onSelect={setAccent}
-                swatchSize={38}
+                swatchSize={36}
+                selectedBorderColor={theme.colors.primary}
               />
             </View>
 
             <View
               style={[
+                styles.segmentCard,
                 styles.row,
-                styles.rowBorder,
-                { borderBottomColor: dividerColor },
+                { backgroundColor: surfaceFill },
+                getSegmentedItemRadius(2, 4),
               ]}
             >
+              <View
+                style={[styles.iconBadge, { backgroundColor: badgeNeutralBg }]}
+              >
+                <MaterialCommunityIcons
+                  name="contrast-circle"
+                  size={20}
+                  color={theme.colors.onSurfaceVariant}
+                />
+              </View>
               <View style={styles.rowCopy}>
                 <AppText variant="bodyLarge">AMOLED black</AppText>
                 <AppText
@@ -272,7 +305,23 @@ export function SettingsScreen() {
               </MaterialHost>
             </View>
 
-            <View style={styles.row}>
+            <View
+              style={[
+                styles.segmentCard,
+                styles.row,
+                { backgroundColor: surfaceFill },
+                getSegmentedItemRadius(3, 4),
+              ]}
+            >
+              <View
+                style={[styles.iconBadge, { backgroundColor: badgeNeutralBg }]}
+              >
+                <MaterialCommunityIcons
+                  name="folder-outline"
+                  size={20}
+                  color={theme.colors.onSurfaceVariant}
+                />
+              </View>
               <View style={styles.rowCopy}>
                 <AppText variant="bodyLarge">Folder accent</AppText>
                 <AppText
@@ -292,75 +341,97 @@ export function SettingsScreen() {
                 />
               </MaterialHost>
             </View>
-          </View>
+          </SegmentedListGroup>
         </View>
 
         <View style={styles.section}>
-          <AppText variant="eyebrow" color={theme.colors.primary}>
+          <AppText
+            variant="eyebrow"
+            color={theme.colors.primary}
+            style={styles.eyebrow}
+          >
             Reading
           </AppText>
 
-          <View
-            style={[
-              styles.group,
-              styles.themeSection,
-              { borderColor: cardBorderColor },
-            ]}
-          >
-            <View style={styles.themeCopy}>
-              <AppText variant="bodyLarge">Open links in</AppText>
-              <AppText
-                variant="bodySmall"
-                color={theme.colors.onSurfaceVariant}
-              >
-                Private links always use the protected reader.
-              </AppText>
-            </View>
+          <SegmentedListGroup>
+            <View
+              style={[
+                styles.segmentCard,
+                styles.themeSection,
+                { backgroundColor: surfaceFill },
+                getSegmentedItemRadius(0, 1),
+              ]}
+            >
+              <View style={styles.rowHeader}>
+                <View
+                  style={[styles.iconBadge, { backgroundColor: badgeAccentBg }]}
+                >
+                  <MaterialCommunityIcons
+                    name="book-open-page-variant-outline"
+                    size={20}
+                    color={badgeAccentFg}
+                  />
+                </View>
+                <View style={styles.themeCopy}>
+                  <AppText variant="bodyLarge">Open links in</AppText>
+                  <AppText
+                    variant="bodySmall"
+                    color={theme.colors.onSurfaceVariant}
+                  >
+                    Private links always use the protected reader.
+                  </AppText>
+                </View>
+              </View>
 
-            <SegmentedControl
-              options={OPEN_LINK_OPTIONS}
-              value={openLinks}
-              onChange={(option) => {
-                const previous = openLinks;
-                setOpenLinks(option);
-                void setSetting("reader_open_links", option).catch(() => {
-                  setOpenLinks(previous);
-                });
-              }}
-            />
-          </View>
+              <SegmentedControl
+                options={OPEN_LINK_OPTIONS}
+                value={openLinks}
+                onChange={(option) => {
+                  const previous = openLinks;
+                  setOpenLinks(option);
+                  void setSetting("reader_open_links", option).catch(() => {
+                    setOpenLinks(previous);
+                  });
+                }}
+              />
+            </View>
+          </SegmentedListGroup>
         </View>
 
         <View style={styles.section}>
-          <AppText variant="eyebrow" color={theme.colors.primary}>
+          <AppText
+            variant="eyebrow"
+            color={theme.colors.primary}
+            style={styles.eyebrow}
+          >
             Privacy &amp; security
           </AppText>
 
-          <View style={styles.infoNotes}>
-            <InfoNote
+          <SegmentedListGroup>
+            <InfoNoteRow
               icon="shield-lock-outline"
               text="Locked folders: lock folders from their menu. Private data stays in a secured vault."
+              radius={getSegmentedItemRadius(0, 2)}
             />
-            <InfoNote
+            <InfoNoteRow
               icon="lock-outline"
               text="Session lock: private folders lock when you leave the app."
+              radius={getSegmentedItemRadius(1, 2)}
             />
-          </View>
+          </SegmentedListGroup>
 
           <ScalePressable
             accessibilityRole="button"
             accessibilityLabel="Reset private vault"
-            scaleTo={0.985}
+            scaleTo={0.98}
+            inkColor={destructiveTextColor}
             onPress={() => {
               setResetErrorMessage(null);
               setResetDialogPhase("confirm");
             }}
             style={[
               styles.destructiveButton,
-              {
-                backgroundColor: destructiveBgColor,
-                borderColor: destructiveBorderColor,
-              },
+              { backgroundColor: destructiveBgColor },
             ]}
           >
             <MaterialCommunityIcons
@@ -368,23 +439,37 @@ export function SettingsScreen() {
               size={18}
               color={destructiveTextColor}
             />
-            <AppText variant="labelLarge" color={destructiveTextColor}>
+            <AppText
+              variant="labelLarge"
+              color={destructiveTextColor}
+              style={{ fontWeight: "700" }}
+            >
               Reset private vault
             </AppText>
           </ScalePressable>
         </View>
 
         <View style={styles.section}>
-          <AppText variant="eyebrow" color={theme.colors.primary}>
+          <AppText
+            variant="eyebrow"
+            color={theme.colors.primary}
+            style={styles.eyebrow}
+          >
             Your data
           </AppText>
 
-          <View style={[styles.group, { borderColor: cardBorderColor }]}>
+          <SegmentedListGroup>
             <ScalePressable
               onPress={() => router.push("/backup")}
-              scaleTo={0.99}
+              scaleTo={0.985}
+              inkColor={theme.colors.onAccentContainer}
               accessibilityRole="button"
               accessibilityLabel="Import and export. Back up or restore your public library."
+              style={[
+                styles.segmentCard,
+                { backgroundColor: surfaceFill },
+                getSegmentedItemRadius(0, 2),
+              ]}
             >
               <InfoRow
                 icon="database-outline"
@@ -393,26 +478,40 @@ export function SettingsScreen() {
                 action
               />
             </ScalePressable>
-          </View>
 
-          <InfoNote
-            icon="information-outline"
-            text="Local-first storage: your library stays on this device."
-          />
+            <InfoNoteRow
+              icon="information-outline"
+              text="Local-first storage: your library stays on this device."
+              radius={getSegmentedItemRadius(1, 2)}
+            />
+          </SegmentedListGroup>
         </View>
 
         <View style={styles.section}>
-          <AppText variant="eyebrow" color={theme.colors.primary}>
+          <AppText
+            variant="eyebrow"
+            color={theme.colors.primary}
+            style={styles.eyebrow}
+          >
             About
           </AppText>
 
-          <View style={[styles.group, { borderColor: cardBorderColor }]}>
-            <InfoRow
-              icon="paperclip"
-              title={`Paperclip ${version}`}
-              description="A local-first library for links worth keeping."
-            />
-          </View>
+          <SegmentedListGroup>
+            <View
+              style={[
+                styles.segmentCard,
+                { backgroundColor: surfaceFill },
+                getSegmentedItemRadius(0, 1),
+              ]}
+            >
+              <InfoRow
+                icon="paperclip"
+                title={`Paperclip ${version}`}
+                description="A local-first library for links worth keeping."
+                accent
+              />
+            </View>
+          </SegmentedListGroup>
         </View>
       </ScrollView>
 
@@ -482,10 +581,18 @@ type InfoRowProps = {
   title: string;
   description: string;
   action?: boolean;
+  accent?: boolean;
 };
 
-function InfoRow({ icon, title, description, action = false }: InfoRowProps) {
+function InfoRow({
+  icon,
+  title,
+  description,
+  action = false,
+  accent = false,
+}: InfoRowProps) {
   const { theme } = useTheme();
+  const useAccent = action || accent;
 
   return (
     <View
@@ -493,14 +600,38 @@ function InfoRow({ icon, title, description, action = false }: InfoRowProps) {
       accessible
       accessibilityLabel={`${title}. ${description}`}
     >
-      <MaterialCommunityIcons
-        name={icon}
-        size={22}
-        color={action ? theme.colors.primary : theme.colors.onSurfaceVariant}
-      />
+      <View
+        style={[
+          styles.iconBadge,
+          {
+            backgroundColor: useAccent
+              ? theme.colors.accentContainer
+              : theme.colors.surfaceContainerHigh,
+          },
+        ]}
+      >
+        <MaterialCommunityIcons
+          name={icon}
+          size={20}
+          color={
+            useAccent
+              ? theme.colors.onAccentContainer
+              : theme.colors.onSurfaceVariant
+          }
+        />
+      </View>
       <View style={styles.rowCopy}>
-        <AppText variant="bodyLarge">{title}</AppText>
-        <AppText variant="bodySmall" color={theme.colors.onSurfaceVariant}>
+        <AppText
+          variant="bodyLarge"
+          style={action ? { fontVariant: ["tabular-nums"] } : undefined}
+        >
+          {title}
+        </AppText>
+        <AppText
+          variant="bodySmall"
+          color={theme.colors.onSurfaceVariant}
+          style={{ fontVariant: ["tabular-nums"] }}
+        >
           {description}
         </AppText>
       </View>
@@ -515,26 +646,40 @@ function InfoRow({ icon, title, description, action = false }: InfoRowProps) {
   );
 }
 
-type InfoNoteProps = {
+type InfoNoteRowProps = {
   icon: IconName;
   text: string;
+  radius: ReturnType<typeof getSegmentedItemRadius>;
 };
 
-function InfoNote({ icon, text }: InfoNoteProps) {
+function InfoNoteRow({ icon, text, radius }: InfoNoteRowProps) {
   const { theme } = useTheme();
 
   return (
-    <View style={styles.infoNoteRow}>
-      <MaterialCommunityIcons
-        name={icon}
-        size={15}
-        color={theme.colors.onSurfaceVariant}
-        style={styles.infoNoteIcon}
-      />
+    <View
+      style={[
+        styles.segmentCard,
+        styles.row,
+        { backgroundColor: theme.colors.surfaceContainer },
+        radius,
+      ]}
+    >
+      <View
+        style={[
+          styles.noteBadge,
+          { backgroundColor: theme.colors.surfaceContainerHigh },
+        ]}
+      >
+        <MaterialCommunityIcons
+          name={icon}
+          size={16}
+          color={theme.colors.onSurfaceVariant}
+        />
+      </View>
       <AppText
         variant="bodySmall"
         color={theme.colors.onSurfaceVariant}
-        style={styles.infoNoteText}
+        style={styles.noteText}
       >
         {text}
       </AppText>

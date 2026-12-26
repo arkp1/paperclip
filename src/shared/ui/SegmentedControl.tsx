@@ -1,19 +1,26 @@
-import { useEffect, useState } from "react";
-import { Text, View, type StyleProp, type ViewStyle } from "react-native";
+import { useEffect } from "react";
+import { StyleSheet, View, type StyleProp, type ViewStyle } from "react-native";
 import Animated, {
   Easing,
-  interpolateColor,
   useAnimatedStyle,
   useSharedValue,
+  withSpring,
   withTiming,
 } from "react-native-reanimated";
 
 import { useReducedMotion } from "@/shared/hooks/useReducedMotion";
+import { AppText } from "@/shared/ui/AppText";
 import { ScalePressable } from "@/shared/ui/ScalePressable";
-import { typography, useTheme } from "@/theme";
+import { haptics } from "@/shared/utils/haptics";
+import { shapes, useTheme } from "@/theme";
 
-const AnimatedText = Animated.createAnimatedComponent(Text);
-const MOTION_MS = 240;
+const MORPH_SPRING = {
+  damping: 22,
+  stiffness: 280,
+  mass: 0.7,
+} as const;
+
+const PILL_RADIUS = 21;
 
 export type SegmentedOption<T extends string> = {
   value: T;
@@ -29,8 +36,9 @@ type SegmentedControlProps<T extends string> = {
 };
 
 /**
- * Shared M3E segmented control with one animated selection surface. The surface
- * translates only; labels are rendered independently above it.
+ * Material 3 Expressive shape-morphing pill selector:
+ * - Unselected: full pill (`999px` / `21px`) on `surfaceContainerHigh`
+ * - Selected: rounded square (`12px`) on `accentContainer` / `onAccentContainer`
  */
 export function SegmentedControl<T extends string>({
   options,
@@ -38,153 +46,122 @@ export function SegmentedControl<T extends string>({
   onChange,
   style,
 }: SegmentedControlProps<T>) {
-  const { theme } = useTheme();
-  const reduceMotion = useReducedMotion();
-  const selectedIndex = Math.max(
-    0,
-    options.findIndex((option) => option.value === value)
-  );
-  const [visualIndex, setVisualIndex] = useState(selectedIndex);
-  const [segmentWidth, setSegmentWidth] = useState(0);
-  const position = useSharedValue(selectedIndex);
-
-  useEffect(() => {
-    setVisualIndex(selectedIndex);
-  }, [selectedIndex]);
-
-  useEffect(() => {
-    position.value = reduceMotion
-      ? visualIndex
-      : withTiming(visualIndex, {
-          duration: MOTION_MS,
-          easing: Easing.bezier(0.2, 0, 0, 1),
-        });
-  }, [position, reduceMotion, visualIndex]);
-
-  const pillStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: position.value * (segmentWidth + 2) }],
-  }));
-
   return (
-    <View
-      style={[
-        styles.segmented,
-        {
-          backgroundColor: theme.colors.surfaceContainer,
-          borderColor: theme.colors.outlineVariant,
-        },
-        style,
-      ]}
-      onLayout={(event) => {
-        const available = event.nativeEvent.layout.width - 6 - 2 * (options.length - 1);
-        setSegmentWidth(Math.max(0, available / options.length));
-      }}
-    >
-      {segmentWidth > 0 ? (
-        <Animated.View
-          pointerEvents="none"
-          style={[
-            styles.selection,
-            {
-              width: segmentWidth,
-              backgroundColor: theme.colors.primaryContainer,
-            },
-            pillStyle,
-          ]}
-        />
-      ) : null}
-
-      {options.map((option, index) => (
-        <ScalePressable
+    <View style={[styles.group, style]}>
+      {options.map((option) => (
+        <MorphingPillSegment
           key={option.value}
-          accessibilityRole="radio"
+          label={option.label}
           accessibilityLabel={option.accessibilityLabel ?? option.label}
-          accessibilityState={{ checked: index === visualIndex }}
+          selected={option.value === value}
           onPress={() => {
-            setVisualIndex(index);
+            haptics.selection();
             onChange(option.value);
           }}
-          scaleTo={0.97}
-          style={styles.segment}
-        >
-          <SegmentLabel
-            label={option.label}
-            selected={index === visualIndex}
-          />
-        </ScalePressable>
+        />
       ))}
     </View>
   );
 }
 
-function SegmentLabel({
+function MorphingPillSegment({
   label,
+  accessibilityLabel,
   selected,
+  onPress,
 }: {
   label: string;
+  accessibilityLabel: string;
   selected: boolean;
+  onPress: () => void;
 }) {
   const { theme } = useTheme();
   const reduceMotion = useReducedMotion();
-  const progress = useSharedValue(selected ? 1 : 0);
+  const radius = useSharedValue<number>(
+    selected ? shapes.chipSelectedRadius : PILL_RADIUS
+  );
 
   useEffect(() => {
-    progress.value = reduceMotion
-      ? selected
-        ? 1
-        : 0
-      : withTiming(selected ? 1 : 0, {
-          duration: MOTION_MS,
-          easing: Easing.bezier(0.2, 0, 0, 1),
-        });
-  }, [progress, reduceMotion, selected]);
+    const target = selected ? shapes.chipSelectedRadius : PILL_RADIUS;
+    if (reduceMotion) {
+      radius.value = withTiming(target, {
+        duration: 100,
+        easing: Easing.out(Easing.cubic),
+      });
+      return;
+    }
+    radius.value = withSpring(target, MORPH_SPRING);
+  }, [radius, reduceMotion, selected]);
 
-  const textStyle = useAnimatedStyle(() => ({
-    color: interpolateColor(
-      progress.value,
-      [0, 1],
-      [theme.colors.onSurfaceVariant, theme.colors.onPrimaryContainer]
-    ),
+  const shapeStyle = useAnimatedStyle(() => ({
+    borderRadius: radius.value,
   }));
 
   return (
-    <AnimatedText
-      numberOfLines={1}
+    <Animated.View
       style={[
-        typography.labelLarge,
-        { fontFamily: "GoogleSansFlex-Regular" },
-        textStyle,
+        styles.segmentOuter,
+        {
+          backgroundColor: selected
+            ? theme.colors.accentContainer
+            : theme.colors.surfaceContainerHigh,
+        },
+        shapeStyle,
       ]}
     >
-      {label}
-    </AnimatedText>
+      <ScalePressable
+        accessibilityRole="radio"
+        accessibilityLabel={accessibilityLabel}
+        accessibilityState={{ checked: selected }}
+        onPress={onPress}
+        scaleTo={0.96}
+        inkColor={
+          selected
+            ? theme.colors.onAccentContainer
+            : theme.colors.onSurfaceVariant
+        }
+        style={styles.segmentInner}
+      >
+        <AppText
+          variant="labelLarge"
+          numberOfLines={1}
+          color={
+            selected
+              ? theme.colors.onAccentContainer
+              : theme.colors.onSurfaceVariant
+          }
+          style={selected ? styles.labelSelected : styles.label}
+        >
+          {label}
+        </AppText>
+      </ScalePressable>
+    </Animated.View>
   );
 }
 
-const styles = {
-  segmented: {
-    width: "100%" as const,
-    flexDirection: "row" as const,
-    gap: 2,
-    padding: 3,
-    borderRadius: 999,
-    borderWidth: 1,
-    overflow: "hidden" as const,
+const styles = StyleSheet.create({
+  group: {
+    width: "100%",
+    flexDirection: "row",
+    gap: 8,
   },
-  selection: {
-    position: "absolute" as const,
-    top: 3,
-    bottom: 3,
-    left: 3,
-    borderRadius: 999,
-  },
-  segment: {
+  segmentOuter: {
     flex: 1,
-    minHeight: 40,
-    alignItems: "center" as const,
-    justifyContent: "center" as const,
-    borderRadius: 999,
-    paddingHorizontal: 8,
-    zIndex: 1,
+    minHeight: 42,
+    overflow: "hidden",
   },
-};
+  segmentInner: {
+    flex: 1,
+    minHeight: 42,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 10,
+    borderRadius: shapes.chipSelectedRadius,
+  },
+  label: {
+    fontWeight: "500",
+  },
+  labelSelected: {
+    fontWeight: "700",
+  },
+});

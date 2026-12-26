@@ -8,6 +8,10 @@ export const styles = StyleSheet.create({
     justifyContent: "center",
     gap: spacing[3],
     padding: spacing[6],
+    backgroundColor: "transparent",
+    borderWidth: 0,
+    elevation: 0,
+    shadowOpacity: 0,
   },
   full: {
     flex: 1,

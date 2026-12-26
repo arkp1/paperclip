@@ -485,11 +485,12 @@ export function FolderNameSheet({
             {
               maxHeight: maxSheetHeight,
               paddingBottom: bottomPadding,
-              backgroundColor: theme.colors.popup,
+              backgroundColor: theme.colors.surfaceContainerHigh,
               borderColor:
                 amoled && isDark
-                  ? "rgba(255, 255, 255, 0.08)"
-                  : theme.colors.popupBorder,
+                  ? "rgba(255, 255, 255, 0.1)"
+                  : "transparent",
+              borderTopWidth: amoled && isDark ? 1 : 0,
               borderTopLeftRadius: theme.shapes.sheet,
               borderTopRightRadius: theme.shapes.sheet,
             },
@@ -498,7 +499,16 @@ export function FolderNameSheet({
         >
           <GestureDetector gesture={drag}>
             <View collapsable={false} style={styles.handleHit}>
-              <View style={styles.handle} />
+              <View
+                style={[
+                  styles.handle,
+                  {
+                    backgroundColor: isDark
+                      ? "rgba(255, 255, 255, 0.24)"
+                      : "rgba(40, 36, 49, 0.22)",
+                  },
+                ]}
+              />
             </View>
           </GestureDetector>
           <ScrollView
@@ -516,8 +526,10 @@ export function FolderNameSheet({
                 />
               </Animated.View>
               <View style={{ flex: 1, gap: 2 }}>
-                <AppText variant="titleLarge">New folder</AppText>
-                <AppText variant="bodySmall" color={theme.colors.popupMuted}>
+                <AppText variant="titleLarge" style={{ fontWeight: "700" }}>
+                  New folder
+                </AppText>
+                <AppText variant="bodySmall" color={theme.colors.onSurfaceVariant}>
                   Give it a short name, color, and icon.
                 </AppText>
               </View>
@@ -535,7 +547,7 @@ export function FolderNameSheet({
                 }
               }}
               placeholder="For example, Reading list"
-              containerColor={theme.colors.popup}
+              containerColor={theme.colors.surfaceContainerHigh}
               maxLength={40}
               error={error}
               editable={visible && !submitting}
@@ -545,7 +557,7 @@ export function FolderNameSheet({
             />
 
             <View style={styles.colorSection}>
-              <AppText variant="bodySmall" color={theme.colors.popupMuted}>
+              <AppText variant="bodySmall" color={theme.colors.onSurfaceVariant}>
                 Folder color
               </AppText>
               <ColorSwatchGrid
@@ -557,24 +569,25 @@ export function FolderNameSheet({
             </View>
 
             <View style={styles.colorSection}>
-              <AppText variant="bodySmall" color={theme.colors.popupMuted}>
+              <AppText variant="bodySmall" color={theme.colors.onSurfaceVariant}>
                 Folder icon
               </AppText>
               <FolderIconPicker
                 selectedKey={iconKey}
                 onSelect={setIconKey}
+                bleedHorizontal={spacing[5]}
               />
             </View>
 
             <View
               style={[
                 styles.privateRow,
-                { borderColor: theme.colors.popupBorder },
+                { backgroundColor: theme.colors.surfaceContainer },
               ]}
             >
               <View style={styles.privateCopy}>
                 <AppText variant="bodyLarge">Private folder</AppText>
-                <AppText variant="bodySmall" color={theme.colors.popupMuted}>
+                <AppText variant="bodySmall" color={theme.colors.onSurfaceVariant}>
                   Locked behind biometrics or your device PIN.
                 </AppText>
               </View>
@@ -650,8 +663,8 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: spacing[3],
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderRadius: 22,
+    paddingHorizontal: spacing[4],
     paddingVertical: spacing[3],
   },
   privateCopy: {

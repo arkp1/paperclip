@@ -42,7 +42,7 @@ export function OverflowMenu({
   onClose,
   children,
 }: OverflowMenuProps) {
-  const { theme } = useTheme();
+  const { theme, isDark, amoled } = useTheme();
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
   const reduceMotion = useReducedMotion();
@@ -154,9 +154,14 @@ export function OverflowMenu({
             right,
             width: menuWidth,
             maxHeight,
-            borderRadius: theme.shapes.menu,
-            backgroundColor: theme.colors.popup,
-            borderColor: theme.colors.popupBorder,
+            borderRadius: 20,
+            backgroundColor: theme.colors.surfaceContainerHigh,
+            borderColor:
+              amoled && isDark
+                ? "rgba(255, 255, 255, 0.1)"
+                : "transparent",
+            borderWidth: amoled && isDark ? 1 : 0,
+            elevation: amoled ? 8 : 14,
           },
           surfaceStyle,
         ]}

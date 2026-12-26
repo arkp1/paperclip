@@ -445,20 +445,47 @@ export function AppDialog({
             <View
               pointerEvents="box-none"
               style={[
-                styles.backdrop,
-                {
-                  paddingTop: Math.max(insets.top, spacing[6]),
-                  paddingBottom: Math.max(insets.bottom, spacing[6]),
-                },
+                presentation === "bottom"
+                  ? styles.backdropBottom
+                  : styles.backdrop,
+                presentation === "bottom"
+                  ? { paddingTop: Math.max(insets.top, spacing[6]) }
+                  : {
+                      paddingTop: Math.max(insets.top, spacing[6]),
+                      paddingBottom: Math.max(insets.bottom, spacing[6]),
+                    },
               ]}
             >
               <Animated.View
                 style={[
                   styles.card,
+                  presentation === "bottom" ? styles.sheetCard : null,
                   {
-                    backgroundColor: colors.popup,
-                    borderColor: colors.popupBorder,
-                    borderRadius: shapes.dialog,
+                    backgroundColor: colors.surfaceContainerHigh,
+                    borderColor:
+                      amoled && isDark
+                        ? "rgba(255, 255, 255, 0.1)"
+                        : "transparent",
+                    borderWidth:
+                      presentation === "bottom"
+                        ? 0
+                        : amoled && isDark
+                          ? 1
+                          : 0,
+                    borderTopWidth:
+                      presentation === "bottom" && amoled && isDark ? 1 : undefined,
+                    borderTopLeftRadius:
+                      presentation === "bottom" ? shapes.sheet : shapes.dialog,
+                    borderTopRightRadius:
+                      presentation === "bottom" ? shapes.sheet : shapes.dialog,
+                    borderBottomLeftRadius:
+                      presentation === "bottom" ? 0 : shapes.dialog,
+                    borderBottomRightRadius:
+                      presentation === "bottom" ? 0 : shapes.dialog,
+                    paddingBottom:
+                      presentation === "bottom"
+                        ? Math.max(insets.bottom + spacing[2], spacing[5])
+                        : spacing[5],
                     shadowColor,
                     shadowOpacity,
                     elevation: amoled ? 8 : 18,
@@ -467,6 +494,24 @@ export function AppDialog({
                 ]}
                 accessibilityViewIsModal
               >
+                {presentation === "bottom" ? (
+                  <View
+                    style={styles.handleRow}
+                    accessible={false}
+                    importantForAccessibility="no-hide-descendants"
+                  >
+                    <View
+                      style={[
+                        styles.handle,
+                        {
+                          backgroundColor: isDark
+                            ? "rgba(255, 255, 255, 0.24)"
+                            : "rgba(40, 36, 49, 0.22)",
+                        },
+                      ]}
+                    />
+                  </View>
+                ) : null}
                 {display.headerIcon || resolvedIcon || display.title || display.description ? (
                   <View style={styles.header}>
                     {display.headerIcon ? (

@@ -252,17 +252,17 @@ export function SaveLinkScreen({
   const isAmoled = amoled && isDark;
   // Match outlined input cutout/label background exactly to the parent surface.
   const fieldContainerColor = embedded
-    ? theme.colors.popup
+    ? theme.colors.surfaceContainerHigh
     : theme.colors.background;
   const cardBorderColor = isAmoled
     ? "rgba(255, 255, 255, 0.11)"
     : theme.colors.outlineVariant;
-  const cardSurfaceColor = isAmoled
+  const cardSurfaceColor = embedded
     ? theme.colors.surfaceContainer
-    : theme.colors.surface;
-  const helperColor = embedded
-    ? theme.colors.popupMuted
-    : theme.colors.onSurfaceVariant;
+    : isAmoled
+      ? theme.colors.surfaceContainer
+      : theme.colors.surface;
+  const helperColor = theme.colors.onSurfaceVariant;
 
   const handlePaste = () => {
     void Clipboard.getStringAsync()
@@ -501,7 +501,9 @@ export function SaveLinkScreen({
                 styles.previewCard,
                 {
                   backgroundColor: cardSurfaceColor,
-                  borderColor: cardBorderColor,
+                  borderColor: embedded ? "transparent" : cardBorderColor,
+                  borderWidth: embedded ? 0 : 1,
+                  borderRadius: embedded ? 20 : 16,
                 },
               ]}
             >
@@ -580,7 +582,9 @@ export function SaveLinkScreen({
                 styles.folderRow,
                 {
                   backgroundColor: cardSurfaceColor,
-                  borderColor: cardBorderColor,
+                  borderColor: embedded ? "transparent" : cardBorderColor,
+                  borderWidth: embedded ? 0 : 1,
+                  borderRadius: embedded ? 22 : 20,
                 },
               ]}
             >

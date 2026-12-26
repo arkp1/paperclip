@@ -1,9 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { RefreshControl, View } from "react-native";
+import { RefreshControl, useWindowDimensions, View } from "react-native";
 import Animated, { Easing, LinearTransition } from "react-native-reanimated";
-
-import { appAlert as Alert } from "@/shared/ui/appAlert";
-import { appSnackbar } from "@/shared/ui/appSnackbar";
 import { useRouter } from "expo-router";
 
 import { useCollectionCounts } from "@/features/bookmarks/hooks/useCollectionCounts";
@@ -29,27 +26,33 @@ import {
   usePrivateSpaceSession,
 } from "@/core/security/privateSpaceSession";
 import type { Folder, FolderDeleteStrategy } from "@/features/folders/types";
-import type { FolderColorKey } from "@/theme";
 import { AppText } from "@/shared/ui/AppText";
+import { appAlert as Alert } from "@/shared/ui/appAlert";
+import { appSnackbar } from "@/shared/ui/appSnackbar";
 import { EmptyState } from "@/shared/ui/EmptyState";
 import { ErrorState } from "@/shared/ui/ErrorState";
 import { useFloatingNavigationInset } from "@/shared/ui/FloatingBottomNavigation";
 import type { MenuAnchor } from "@/shared/ui/MenuAnchor";
 import { LoadingState } from "@/shared/ui/LoadingState";
+import { ScalePressable } from "@/shared/ui/ScalePressable";
 import { Screen } from "@/shared/ui/Screen";
-import { TopAppBar } from "@/shared/ui/TopAppBar";
+import { MaterialCommunityIcons } from "@/shared/ui/icons";
 import { useReducedMotion } from "@/shared/hooks/useReducedMotion";
 import { LIST_LAYOUT_DURATION } from "@/shared/motion/presets";
 import { haptics } from "@/shared/utils/haptics";
 import { styles } from "@/styles/features/folders/FoldersScreen.styles";
-import { useTheme } from "@/theme";
+import { spacing, useTheme, type FolderColorKey } from "@/theme";
 
 export function FoldersScreen() {
   const { theme } = useTheme();
+  const { width: windowWidth } = useWindowDimensions();
   const reduceMotion = useReducedMotion();
   const router = useRouter();
   const bottomInset = useFloatingNavigationInset();
   const { isUnlocked } = usePrivateSpaceSession();
+
+  const tileWidth = Math.floor((windowWidth - spacing[4] * 2 - 12) / 2);
+  const tileHeight = Math.max(152, Math.min(168, Math.round(tileWidth * 0.94)));
 
   const {
     folders,
@@ -127,7 +130,6 @@ export function FoldersScreen() {
       } else {
         await createFolder({ name, colorKey, iconKey });
       }
-      // Refresh the list and confirm only after the sheet and IME close.
       pendingPrivateCountRefresh.current =
         pendingPrivateCountRefresh.current || isPrivate;
       if (createRefreshTimer.current) {
@@ -163,7 +165,6 @@ export function FoldersScreen() {
       await renameFolderRecord(renameFolder.id, name);
       await setFolderColor(renameFolder.id, colorKey);
       await setFolderIcon(renameFolder.id, iconKey);
-      // Update the card only after the dialog and IME have finished closing.
       if (renameRefreshTimer.current) {
         clearTimeout(renameRefreshTimer.current);
       }
@@ -223,21 +224,86 @@ export function FoldersScreen() {
     []
   );
 
+  // Build 2-column rows cleanly so odd folder counts stay balanced.
+  const folderRows = useMemo(() => {
+    const rows: Folder[][] = [];
+    for (let index = 0; index < folders.length; index += 2) {
+      rows.push(folders.slice(index, index + 2));
+    }
+    return rows;
+  }, [folders]);
+
   return (
     <Screen>
-      <TopAppBar title="Folders" icon="folder-outline" />
+      {/* Expressive Header */}
+      <View style={styles.titleBar}>
+        <View style={styles.titleRow}>
+          <AppText
+            variant="headlineMedium"
+            accessibilityRole="header"
+            style={styles.screenTitle}
+          >
+            Folders
+          </AppText>
+          <View
+            style={[
+              styles.countPill,
+              { backgroundColor: theme.colors.surfaceContainer },
+            ]}
+          >
+            <AppText
+              variant="labelMedium"
+              color={theme.colors.onSurfaceVariant}
+              style={styles.countPillText}
+            >
+              {folders.length}
+            </AppText>
+          </View>
+        </View>
+
+        <ScalePressable
+          accessibilityRole="button"
+          accessibilityLabel="New folder"
+          onPress={() => {
+            haptics.light();
+            setCreateVisible(true);
+          }}
+          scaleTo={0.95}
+          inkColor={theme.colors.onAccentContainer}
+          style={[
+            styles.newButton,
+            { backgroundColor: theme.colors.accentContainer },
+          ]}
+        >
+          <MaterialCommunityIcons
+            name="plus"
+            size={16}
+            color={theme.colors.onAccentContainer}
+          />
+          <AppText
+            variant="labelLarge"
+            color={theme.colors.onAccentContainer}
+            style={styles.newButtonLabel}
+          >
+            New
+          </AppText>
+        </ScalePressable>
+      </View>
 
       <Animated.FlatList
-        data={folders}
+        data={folderRows}
         scrollEventThrottle={16}
-        keyExtractor={(folder) => folder.id}
+        keyExtractor={(row) => row[0]?.id ?? "folder-row"}
         itemLayoutAnimation={itemLayoutAnimation}
         initialNumToRender={8}
         maxToRenderPerBatch={8}
         windowSize={7}
         updateCellsBatchingPeriod={50}
         removeClippedSubviews={false}
-        contentContainerStyle={[styles.listContent, { paddingBottom: bottomInset }]}
+        contentContainerStyle={[
+          styles.listContent,
+          { paddingBottom: bottomInset },
+        ]}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
@@ -250,50 +316,45 @@ export function FoldersScreen() {
         }
         ListHeaderComponent={
           <View style={styles.header}>
-            <View style={styles.smartGrid}>
-              <View style={styles.smartGridItem}>
+            {/* 2×2 Full-Tile M3 Expressive Shape-Coded Shortcuts */}
+            <View style={styles.shortcutsGrid}>
+              <View style={styles.shortcutsRow}>
                 <SmartCollectionCard
                   icon="bookmark-multiple-outline"
                   title="All bookmarks"
-                  subtitle="Every saved link"
                   count={allCount}
                   tone="accent"
+                  width={tileWidth}
+                  height={tileHeight}
                   onPress={() => router.push("/bookmarks/all")}
                 />
-              </View>
-              <View style={styles.smartGridItem}>
                 <SmartCollectionCard
                   icon="heart-outline"
                   title="Favorites"
-                  subtitle="Pinned links"
                   count={favoriteCount}
                   tone="favorites"
+                  width={tileWidth}
+                  height={tileHeight}
                   onPress={() => router.push("/bookmarks/favourites")}
                 />
               </View>
-              <View style={styles.smartGridItem}>
+              <View style={styles.shortcutsRow}>
                 <SmartCollectionCard
                   icon="inbox-outline"
                   title="Uncategorized"
-                  subtitle="Needs a folder"
                   count={uncategorizedCount}
                   tone="uncategorized"
+                  width={tileWidth}
+                  height={tileHeight}
                   onPress={() => router.push("/bookmarks/uncategorized")}
                 />
-              </View>
-              <View style={styles.smartGridItem}>
                 <SmartCollectionCard
                   icon={isUnlocked ? "lock-open-outline" : "lock-outline"}
                   title="Private"
-                  subtitle={
-                    privateFolderCount === null
-                      ? "Vault protected"
-                      : `${privateFolderCount} ${
-                          privateFolderCount === 1 ? "folder" : "folders"
-                        }`
-                  }
                   statusLabel={isUnlocked ? "Unlocked" : "Locked"}
                   tone="private"
+                  width={tileWidth}
+                  height={tileHeight}
                   onPress={() =>
                     router.push({
                       pathname: "/folders/private",
@@ -305,8 +366,14 @@ export function FoldersScreen() {
             </View>
 
             <View style={styles.sectionHeader}>
-              <AppText variant="titleLarge">Your folders</AppText>
-              <AppText variant="bodySmall" color={theme.colors.onSurfaceVariant}>
+              <AppText variant="titleMedium" style={styles.sectionTitle}>
+                Your folders
+              </AppText>
+              <AppText
+                variant="bodySmall"
+                color={theme.colors.onSurfaceVariant}
+                style={styles.sectionCount}
+              >
                 {folders.length} {folders.length === 1 ? "folder" : "folders"}
               </AppText>
             </View>
@@ -328,16 +395,26 @@ export function FoldersScreen() {
               icon="folder-plus-outline"
               title="No folders yet"
               description="Folders keep saved links together. Create one to get started."
-              action={{ label: "Create folder", onPress: () => setCreateVisible(true) }}
+              action={{
+                label: "Create folder",
+                onPress: () => setCreateVisible(true),
+              }}
             />
           )
         }
-        renderItem={({ item }) => (
-          <FolderCard
-            folder={item}
-            onPress={openFolder}
-            onMore={openFolderActions}
-          />
+        renderItem={({ item: row }) => (
+          <View style={[{ flexDirection: "row" }, styles.gridRow]}>
+            {row.map((folder) => (
+              <View key={folder.id} style={styles.gridCell}>
+                <FolderCard
+                  folder={folder}
+                  onPress={openFolder}
+                  onMore={openFolderActions}
+                />
+              </View>
+            ))}
+            {row.length === 1 ? <View style={styles.gridSpacer} /> : null}
+          </View>
         )}
       />
 

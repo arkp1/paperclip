@@ -12,6 +12,11 @@ import {
   formatBookmarkSortLabel,
 } from "@/features/bookmarks/components/BookmarkSortDialog";
 import { BookmarkViewSelector } from "@/features/bookmarks/components/BookmarkViewSelector";
+import {
+  BOOKMARK_LIST_FILTERS,
+  filterBookmarkList,
+  type BookmarkListFilter,
+} from "@/features/bookmarks/utils/bookmarkFilters";
 import { openBookmarkDestination } from "@/features/bookmarks/utils/openBookmarkDestination";
 import type { Bookmark, BookmarkViewMode } from "@/features/bookmarks/types";
 import { BOOKMARK_VIEW_MODES } from "@/features/bookmarks/types";
@@ -24,6 +29,7 @@ import {
   unlockPrivateSpace,
   usePrivateSpaceSession,
 } from "@/core/security/privateSpaceSession";
+import { usePrivateScreenCapture } from "@/core/security/usePrivateScreenCapture";
 import { DeleteFolderDialog } from "@/features/folders/components/DeleteFolderDialog";
 import { FolderActionsDialog } from "@/features/folders/components/FolderActionsDialog";
 import { FolderNameDialog } from "@/features/folders/components/FolderNameDialog";
@@ -41,22 +47,27 @@ import { describeFolderError } from "@/features/folders/errors";
 import { useFolderDetails } from "@/features/folders/hooks/useFolderDetails";
 import type { FolderDeleteStrategy } from "@/features/folders/types";
 import { AnimatedLayoutChange } from "@/shared/ui/AnimatedLayoutChange";
+import { AppText } from "@/shared/ui/AppText";
 import { EmptyState } from "@/shared/ui/EmptyState";
 import { ErrorState } from "@/shared/ui/ErrorState";
+import { ExpressiveFilterChip } from "@/shared/ui/ExpressiveFilterChip";
 import { useFloatingNavigationInset } from "@/shared/ui/FloatingBottomNavigation";
 import { IconButton } from "@/shared/ui/IconButton";
 import { LoadingState } from "@/shared/ui/LoadingState";
 import { Screen } from "@/shared/ui/Screen";
 import { TopAppBar } from "@/shared/ui/TopAppBar";
+import { MaterialCommunityIcons } from "@/shared/ui/icons";
 import { useReducedMotion } from "@/shared/hooks/useReducedMotion";
 import { LIST_LAYOUT_DURATION } from "@/shared/motion/presets";
 import { styles } from "@/styles/features/folders/FolderDetailsScreen.styles";
+import { getSegmentedItemRadius, useTheme } from "@/theme";
 
 type FolderDetailsScreenProps = {
   folderId: string;
 };
 
 export function FolderDetailsScreen({ folderId }: FolderDetailsScreenProps) {
+  const { theme } = useTheme();
   const router = useRouter();
   const reduceMotion = useReducedMotion();
   const bottomInset = useFloatingNavigationInset();
@@ -79,6 +90,7 @@ export function FolderDetailsScreen({ folderId }: FolderDetailsScreenProps) {
   const [selectedBookmark, setSelectedBookmark] = useState<Bookmark | null>(null);
   const { viewMode, setViewMode } = useBookmarkViewMode();
   const [viewDirection, setViewDirection] = useState<1 | -1>(1);
+  const [listFilter, setListFilter] = useState<BookmarkListFilter>("all");
   const [refreshing, setRefreshing] = useState(false);
   const [layoutReady, setLayoutReady] = useState(false);
   const { isUnlocked } = usePrivateSpaceSession();
@@ -99,6 +111,10 @@ export function FolderDetailsScreen({ folderId }: FolderDetailsScreenProps) {
     [layoutReady, reduceMotion]
   );
   const isLockedPrivate = Boolean(folder?.isPrivate && !isUnlocked);
+  const capture = usePrivateScreenCapture(
+    Boolean(folder?.isPrivate) || isLockedPrivate
+  );
+  const captureBlocked = Boolean(folder?.isPrivate) && !capture.isReady;
   const pendingDismiss = useRef(false);
   const dismissed = useRef(false);
   const isFocused = useRef(false);
@@ -116,16 +132,21 @@ export function FolderDetailsScreen({ folderId }: FolderDetailsScreenProps) {
     navigateBack(router);
   }, [router]);
 
+  const filteredBookmarks = useMemo(
+    () => filterBookmarkList(bookmarks, listFilter),
+    [bookmarks, listFilter]
+  );
+
   const rows = useMemo(() => {
     if (viewMode !== "grid") {
-      return bookmarks.map((bookmark) => [bookmark]);
+      return filteredBookmarks.map((bookmark) => [bookmark]);
     }
     const next: Bookmark[][] = [];
-    for (let index = 0; index < bookmarks.length; index += 2) {
-      next.push(bookmarks.slice(index, index + 2));
+    for (let index = 0; index < filteredBookmarks.length; index += 2) {
+      next.push(filteredBookmarks.slice(index, index + 2));
     }
     return next;
-  }, [bookmarks, viewMode]);
+  }, [filteredBookmarks, viewMode]);
 
   useEffect(() => {
     if (folder?.isPrivate) {
@@ -304,15 +325,34 @@ export function FolderDetailsScreen({ folderId }: FolderDetailsScreenProps) {
       />
 
       {folder && status === "ready" && !isLockedPrivate && bookmarks.length > 0 ? (
-        <BookmarkViewSelector
-          viewMode={viewMode}
-          onChange={handleViewModeChange}
-          summary={`${bookmarks.length} saved · ${formatBookmarkSortLabel(sortMode)}`}
-        />
+        <>
+          <BookmarkViewSelector
+            viewMode={viewMode}
+            onChange={handleViewModeChange}
+            summary={`${bookmarks.length} saved · ${formatBookmarkSortLabel(sortMode)}`}
+          />
+          <View style={styles.filterRow}>
+            {BOOKMARK_LIST_FILTERS.map((option) => (
+              <ExpressiveFilterChip
+                key={option.key}
+                label={option.label}
+                selected={listFilter === option.key}
+                onPress={() => setListFilter(option.key)}
+              />
+            ))}
+          </View>
+        </>
       ) : null}
 
-      {status === "loading" || isLockedPrivate ? (
-        <LoadingState message="Opening folder…" />
+      {captureBlocked && capture.status === "failed" ? (
+        <ErrorState
+          message="Could not protect this private folder from screenshots or screen recording."
+          onRetry={capture.retry}
+        />
+      ) : status === "loading" || isLockedPrivate || captureBlocked ? (
+        <LoadingState
+          message={captureBlocked ? "Securing folder…" : "Opening folder…"}
+        />
       ) : status === "not_found" || status === "error" ? (
         <ErrorState
           message={
@@ -330,7 +370,7 @@ export function FolderDetailsScreen({ folderId }: FolderDetailsScreenProps) {
         />
       ) : (
         <AnimatedLayoutChange
-          transitionKey={`${viewMode}-${sortMode}`}
+          transitionKey={`${viewMode}-${sortMode}-${listFilter}`}
           direction={viewDirection}
         >
         <Animated.FlatList
@@ -350,7 +390,12 @@ export function FolderDetailsScreen({ folderId }: FolderDetailsScreenProps) {
               }}
             />
           }
-          contentContainerStyle={[styles.listContent, { paddingBottom: bottomInset }]}
+          contentContainerStyle={[
+            viewMode === "list"
+              ? styles.listContentSegmented
+              : styles.listContent,
+            { paddingBottom: bottomInset },
+          ]}
           ListEmptyComponent={
             bookmarksStatus === "loading" ? (
               <LoadingState compact message="Loading links…" />
@@ -374,6 +419,32 @@ export function FolderDetailsScreen({ folderId }: FolderDetailsScreenProps) {
                   void reloadBookmarks();
                 }}
               />
+            ) : bookmarks.length > 0 && listFilter !== "all" ? (
+              <View
+                style={[
+                  styles.emptyFilterCard,
+                  { backgroundColor: theme.colors.surfaceContainer },
+                ]}
+              >
+                <MaterialCommunityIcons
+                  name={
+                    listFilter === "quick"
+                      ? "lightning-bolt-outline"
+                      : "check-circle-outline"
+                  }
+                  size={18}
+                  color={theme.colors.onSurfaceVariant}
+                />
+                <AppText
+                  variant="bodyMedium"
+                  color={theme.colors.onSurfaceVariant}
+                  style={{ flex: 1 }}
+                >
+                  {listFilter === "quick"
+                    ? "No quick reads under 5 minutes here yet."
+                    : "All caught up — nothing unread here."}
+                </AppText>
+              </View>
             ) : (
               <EmptyState
                 icon="link-variant"
@@ -382,7 +453,7 @@ export function FolderDetailsScreen({ folderId }: FolderDetailsScreenProps) {
               />
             )
           }
-          renderItem={({ item: row }) =>
+          renderItem={({ item: row, index }) =>
             viewMode === "grid" ? (
               <View style={[styles.column, styles.gridRow]}>
                 {row.map((bookmark) => (
@@ -392,6 +463,7 @@ export function FolderDetailsScreen({ folderId }: FolderDetailsScreenProps) {
                       variant="grid"
                       onPress={openBookmark}
                       onLongPress={setSelectedBookmark}
+                      onMorePress={setSelectedBookmark}
                     />
                   </View>
                 ))}
@@ -400,8 +472,14 @@ export function FolderDetailsScreen({ folderId }: FolderDetailsScreenProps) {
               <BookmarkCard
                 bookmark={row[0]}
                 variant={viewMode === "cards" ? "cards" : "list"}
+                segmentedRadius={
+                  viewMode === "list"
+                    ? getSegmentedItemRadius(index, rows.length)
+                    : undefined
+                }
                 onPress={openBookmark}
                 onLongPress={setSelectedBookmark}
+                onMorePress={setSelectedBookmark}
               />
             )
           }

@@ -21,6 +21,10 @@ export {
 } from "./accents";
 export { motion, springs } from "./motion";
 export { shapes } from "./shapes";
+export {
+  getSegmentedItemRadius,
+  type SegmentedItemRadius,
+} from "./segmentedList";
 export { spacing } from "./spacing";
 export { typography, type TypographyVariant } from "./typography";
 export { ThemeProvider, useTheme } from "./ThemeProvider";
