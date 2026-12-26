@@ -599,6 +599,11 @@ export function ReaderScreen({ bookmarkId }: ReaderScreenProps) {
         if (active) {
           setAnnotations(next);
           setAnnotationsStatus("ready");
+          if (webViewReadyRef.current) {
+            webViewRef.current?.injectJavaScript(
+              buildReaderApplyHighlightsScript(next)
+            );
+          }
         }
       })
       .catch((error: unknown) => {
@@ -612,9 +617,10 @@ export function ReaderScreen({ bookmarkId }: ReaderScreenProps) {
     };
   }, [bookmarkId, annotationsReloadToken]);
 
-  // Reset state & hydrate progress on bookmark change
+  const isCrashReloadRef = useRef(false);
+
+  // Reset state on bookmark change (must NOT run on progress-only retries).
   useEffect(() => {
-    let active = true;
     if (saveTimer.current) {
       clearTimeout(saveTimer.current);
       saveTimer.current = null;
@@ -622,6 +628,7 @@ export function ReaderScreen({ bookmarkId }: ReaderScreenProps) {
     latestProgress.current = null;
     lastSavedProgress.current = -1;
     savedProgressRef.current = null;
+    isCrashReloadRef.current = false;
     webViewReadyRef.current = false;
     webViewOpacity.value = 0;
     setWebViewCrashed(false);
@@ -647,7 +654,11 @@ export function ReaderScreen({ bookmarkId }: ReaderScreenProps) {
     chromeVisibleRef.current = true;
     fullscreenRef.current = false;
     setFullscreen(false);
+  }, [bookmarkId, clearPendingSelection, webViewOpacity]);
 
+  // Hydrate reading progress (safe to retry independently without resetting annotations).
+  useEffect(() => {
+    let active = true;
     void loadReadingProgress(bookmarkId)
       .then((progress) => {
         if (!active) {
@@ -678,7 +689,7 @@ export function ReaderScreen({ bookmarkId }: ReaderScreenProps) {
     return () => {
       active = false;
     };
-  }, [bookmarkId, clearPendingSelection, progressReloadToken, webViewOpacity]);
+  }, [bookmarkId, progressReloadToken]);
 
   // Save reading progress on exit
   useEffect(() => {
@@ -762,7 +773,11 @@ export function ReaderScreen({ bookmarkId }: ReaderScreenProps) {
     ) {
       return htmlSeedRef.current.html;
     }
-    const saved = savedProgressRef.current;
+    const saved =
+      isCrashReloadRef.current && latestProgress.current
+        ? latestProgress.current
+        : savedProgressRef.current;
+    isCrashReloadRef.current = false;
     const html = buildReaderDocumentHtml({
       title: bookmark.title,
       domain: bookmark.domain ?? "",
@@ -983,6 +998,11 @@ export function ReaderScreen({ bookmarkId }: ReaderScreenProps) {
               safeBottom: insets.bottom,
             })
           );
+          if (annotationsRef.current.length > 0) {
+            webViewRef.current?.injectJavaScript(
+              buildReaderApplyHighlightsScript(annotationsRef.current)
+            );
+          }
           if (annotateMode) {
             webViewRef.current?.injectJavaScript(
               buildReaderAnnotateModeScript(true)
@@ -1255,7 +1275,8 @@ export function ReaderScreen({ bookmarkId }: ReaderScreenProps) {
 
     haptics.selection();
     setLastHighlightColor(color);
-    const next = annotationsRef.current.map((item) =>
+    const previousAnnotations = annotationsRef.current;
+    const next = previousAnnotations.map((item) =>
       item.id === target.id ? { ...item, color } : item
     );
     setAnnotations(next);
@@ -1269,9 +1290,9 @@ export function ReaderScreen({ bookmarkId }: ReaderScreenProps) {
       await saveAnnotations(bookmarkId, next);
     } catch (error) {
       console.warn("[annotation-recolor]", error);
-      setAnnotations(annotationsRef.current);
+      setAnnotations(previousAnnotations);
       webViewRef.current?.injectJavaScript(
-        buildReaderApplyHighlightsScript(annotationsRef.current)
+        buildReaderApplyHighlightsScript(previousAnnotations)
       );
       Alert.alert("Highlight not updated", "Could not save the new color.");
     } finally {
@@ -1870,6 +1891,7 @@ export function ReaderScreen({ bookmarkId }: ReaderScreenProps) {
               label="Reload article"
               variant="filled"
               onPress={() => {
+                isCrashReloadRef.current = true;
                 htmlSeedRef.current = null;
                 setWebViewCrashed(false);
                 setWebViewReloadToken((n) => n + 1);

@@ -551,11 +551,14 @@ export async function saveWebViewExtractedArticle(
     ? safeImageUrl(payload.leadImage, baseUrl)
     : null;
   if (safeLead && !blocks.some((block) => block.type === "image")) {
+    const isVideo =
+      payload.leadMediaType === "video" || isVideoMediaUrl(safeLead);
     blocks = [
       {
         type: "image",
         src: safeLead,
         alt: payload.title?.trim() || bookmark.title || "Article image",
+        ...(isVideo ? { mediaType: "video" as const } : {}),
       },
       ...blocks,
     ];
@@ -672,14 +675,17 @@ async function fetchArticle(url: string): Promise<CachedArticle> {
     }
 
     if (!blocks.some((block) => block.type === "image")) {
-      const heroUrl = extractHeroMediaMeta(html, finalUrl);
-      if (heroUrl) {
+      const heroMedia = extractHeroMediaMeta(html, finalUrl);
+      if (heroMedia) {
         blocks = [
           {
             type: "image",
-            src: heroUrl,
+            src: heroMedia.url,
             alt: "Article image",
-            ...(isVideoMediaUrl(heroUrl) ? { mediaType: "video" as const } : {}),
+            ...(heroMedia.mediaType === "video" ||
+            isVideoMediaUrl(heroMedia.url)
+              ? { mediaType: "video" as const }
+              : {}),
           },
           ...blocks,
         ];
@@ -834,20 +840,42 @@ function extractBlocks(html: string, baseUrl: string): ArticleBlock[] {
     .map((entry) => entry.block);
 }
 
-function extractHeroMediaMeta(html: string, baseUrl: string): string | null {
-  const candidates = [
-    /<meta[^>]*property=["']og:video:secure_url["'][^>]*content=["']([^"']+)["']/i,
-    /<meta[^>]*property=["']og:video["'][^>]*content=["']([^"']+)["']/i,
-    /<meta[^>]*property=["']og:image:secure_url["'][^>]*content=["']([^"']+)["']/i,
-    /<meta[^>]*property=["']og:image["'][^>]*content=["']([^"']+)["']/i,
-    /<meta[^>]*name=["']twitter:image["'][^>]*content=["']([^"']+)["']/i,
+function extractHeroMediaMeta(
+  html: string,
+  baseUrl: string
+): { url: string; mediaType?: "video" } | null {
+  const candidates: { pattern: RegExp; mediaType?: "video" }[] = [
+    {
+      pattern:
+        /<meta[^>]*property=["']og:video:secure_url["'][^>]*content=["']([^"']+)["']/i,
+      mediaType: "video",
+    },
+    {
+      pattern:
+        /<meta[^>]*property=["']og:video["'][^>]*content=["']([^"']+)["']/i,
+      mediaType: "video",
+    },
+    {
+      pattern:
+        /<meta[^>]*property=["']og:image:secure_url["'][^>]*content=["']([^"']+)["']/i,
+    },
+    {
+      pattern:
+        /<meta[^>]*property=["']og:image["'][^>]*content=["']([^"']+)["']/i,
+    },
+    {
+      pattern:
+        /<meta[^>]*name=["']twitter:image["'][^>]*content=["']([^"']+)["']/i,
+    },
   ];
-  for (const pattern of candidates) {
-    const raw = html.match(pattern)?.[1];
+  for (const candidate of candidates) {
+    const raw = html.match(candidate.pattern)?.[1];
     if (raw) {
       const safe = safeImageUrl(raw, baseUrl);
       if (safe) {
-        return safe;
+        return candidate.mediaType
+          ? { url: safe, mediaType: candidate.mediaType }
+          : { url: safe };
       }
     }
   }

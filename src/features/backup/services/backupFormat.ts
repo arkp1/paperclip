@@ -1,5 +1,10 @@
 export const BACKUP_FORMAT = "paperclip-backup";
 export const BACKUP_VERSION = 1;
+export const BACKUP_HIGHLIGHTS_VERSION = 2;
+export const SUPPORTED_BACKUP_VERSIONS = new Set([
+  BACKUP_VERSION,
+  BACKUP_HIGHLIGHTS_VERSION,
+]);
 export const MAX_BACKUP_CHARACTERS = 50_000_000;
 export const MAX_IMAGE_BASE64_CHARACTERS = 12_000_000;
 export const MAX_TOTAL_IMAGE_BYTES = 25_000_000;
@@ -22,7 +27,7 @@ export type BackupImage = {
 
 export type BackupDocument = {
   format: typeof BACKUP_FORMAT;
-  version: typeof BACKUP_VERSION;
+  version: typeof BACKUP_VERSION | typeof BACKUP_HIGHLIGHTS_VERSION;
   exportedAt: string;
   scope: "public";
   folders: Record<string, unknown>[];
@@ -80,6 +85,59 @@ export function isBackupImage(value: unknown): value is BackupImage {
   );
 }
 
+function isValidOffsetPair(
+  start: unknown,
+  end: unknown
+): boolean {
+  const hasStart = start !== undefined;
+  const hasEnd = end !== undefined;
+  if (!hasStart && !hasEnd) {
+    return true;
+  }
+  return (
+    typeof start === "number" &&
+    typeof end === "number" &&
+    Number.isInteger(start) &&
+    Number.isInteger(end) &&
+    start >= 0 &&
+    end > start
+  );
+}
+
+/**
+ * Matches ReaderScreen's `isAnnotation` contract so a backup never writes a
+ * highlight array that the Reader would reject in full on open.
+ */
+export function isValidReaderAnnotation(
+  value: unknown
+): value is Record<string, unknown> {
+  if (!isRecord(value)) {
+    return false;
+  }
+  const color = value.color;
+  const validColor =
+    color === "yellow" ||
+    color === "green" ||
+    color === "blue" ||
+    color === "pink";
+  const validSelectedText =
+    value.selectedText === undefined || typeof value.selectedText === "string";
+  const validQuote =
+    value.quote === undefined || typeof value.quote === "string";
+  return (
+    typeof value.id === "string" &&
+    typeof value.blockKey === "string" &&
+    validColor &&
+    typeof value.note === "string" &&
+    typeof value.createdAt === "number" &&
+    Number.isFinite(value.createdAt) &&
+    isValidOffsetPair(value.startOffset, value.endOffset) &&
+    isValidOffsetPair(value.globalStartOffset, value.globalEndOffset) &&
+    validSelectedText &&
+    validQuote
+  );
+}
+
 function validateAnnotations(
   raw: unknown
 ): Record<string, Record<string, unknown>[]> | undefined {
@@ -95,7 +153,7 @@ function validateAnnotations(
     if (!SAFE_ID_PATTERN.test(bookmarkId) || !Array.isArray(value)) {
       throw new Error("This backup contains invalid records.");
     }
-    const entries = value.filter(isRecord);
+    const entries = value.filter(isValidReaderAnnotation);
     if (entries.length !== value.length) {
       throw new Error("This backup contains invalid records.");
     }
@@ -108,7 +166,11 @@ export function validateBackup(value: unknown): BackupDocument {
   if (!isRecord(value)) {
     throw new Error("This file is not a Paperclip backup.");
   }
-  if (value.format !== BACKUP_FORMAT || value.version !== BACKUP_VERSION) {
+  if (
+    value.format !== BACKUP_FORMAT ||
+    (value.version !== BACKUP_VERSION &&
+      value.version !== BACKUP_HIGHLIGHTS_VERSION)
+  ) {
     throw new Error("This backup version is not supported.");
   }
   if (value.scope !== "public") {
@@ -135,7 +197,7 @@ export function validateBackup(value: unknown): BackupDocument {
 
   return {
     format: BACKUP_FORMAT,
-    version: BACKUP_VERSION,
+    version: value.version,
     exportedAt: typeof value.exportedAt === "string" ? value.exportedAt : "",
     scope: "public",
     folders,
@@ -280,9 +342,22 @@ export function encodeUtf8(input: string): Uint8Array {
 }
 
 export function isPickerCancelledError(error: unknown): boolean {
+  const code =
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    typeof (error as { code?: unknown }).code === "string"
+      ? (error as { code: string }).code
+      : "";
+  if (
+    /PICKER_CANCELL?ED|FilePickingCancelled/i.test(code)
+  ) {
+    return true;
+  }
+
   const message =
     error instanceof Error ? error.message : typeof error === "string" ? error : "";
-  return /file picker was cancelled|picker was canceled|picker cancelled|picker canceled/i.test(
+  return /file picker was cancell?ed|file picking was cancell?ed|picker cancell?ed/i.test(
     message
   );
 }

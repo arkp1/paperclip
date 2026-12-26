@@ -14,6 +14,7 @@ export type WebViewExtractionPayload = {
   textContent: string | null;
   excerpt: string | null;
   leadImage: string | null;
+  leadMediaType?: "image" | "video";
   wordCount: number;
   url: string;
   reason?: string;
@@ -397,26 +398,44 @@ export function buildExtractionScript(options: ExtractionScriptOptions): string 
 
   function runExtraction() {
     try {
-      var leadImage = readMeta([
-        'meta[property="og:video:secure_url"]',
-        'meta[property="og:video"]',
-        'meta[property="og:image"]',
-        'meta[property="og:image:secure_url"]',
-        'meta[name="twitter:image"]',
-        'meta[name="twitter:player:stream"]',
-      ]);
-      if (!leadImage) {
+      var leadMedia = null;
+      var leadCandidates = [
+        { selector: 'meta[property="og:video:secure_url"]', type: "video" },
+        { selector: 'meta[property="og:video"]', type: "video" },
+        { selector: 'meta[name="twitter:player:stream"]', type: "video" },
+        { selector: 'meta[property="og:image"]', type: "image" },
+        { selector: 'meta[property="og:image:secure_url"]', type: "image" },
+        { selector: 'meta[name="twitter:image"]', type: "image" },
+      ];
+      for (var lc = 0; lc < leadCandidates.length; lc++) {
+        var metaEl = document.querySelector(leadCandidates[lc].selector);
+        var metaContent = metaEl ? metaEl.getAttribute("content") : null;
+        if (metaContent && metaContent.trim()) {
+          leadMedia = { url: metaContent.trim(), mediaType: leadCandidates[lc].type };
+          break;
+        }
+      }
+      if (!leadMedia) {
         var heroVideo = document.querySelector("article video, main video, header video");
         if (heroVideo) {
           var hvSource = heroVideo.querySelector && heroVideo.querySelector("source");
-          leadImage =
+          var hvSrc =
             heroVideo.getAttribute("src") ||
             heroVideo.getAttribute("data-src") ||
             (hvSource && (hvSource.getAttribute("src") || hvSource.getAttribute("data-src"))) ||
-            heroVideo.getAttribute("poster") ||
             null;
+          if (hvSrc) {
+            leadMedia = { url: hvSrc, mediaType: "video" };
+          } else {
+            var hvPoster = heroVideo.getAttribute("poster");
+            if (hvPoster) {
+              leadMedia = { url: hvPoster, mediaType: "image" };
+            }
+          }
         }
       }
+      var leadImage = leadMedia ? leadMedia.url : null;
+      var leadMediaType = leadMedia ? leadMedia.mediaType : undefined;
       var metaTitle = readMeta([
         'meta[property="og:title"]',
         'meta[name="twitter:title"]',
@@ -493,6 +512,7 @@ export function buildExtractionScript(options: ExtractionScriptOptions): string 
           textContent: null,
           excerpt: null,
           leadImage: leadImage,
+          leadMediaType: leadMediaType,
           wordCount: best ? best.wordCount : 0,
           url: location.href,
           reason: "insufficient_text",
@@ -512,6 +532,7 @@ export function buildExtractionScript(options: ExtractionScriptOptions): string 
           .join("\\n\\n"),
         excerpt: best.excerpt ? cleanPunctuation(best.excerpt) : null,
         leadImage: best.leadImage || null,
+        leadMediaType: leadMediaType || undefined,
         wordCount: best.wordCount,
         url: location.href,
       });

@@ -1,3 +1,4 @@
+import { Platform } from "react-native";
 import { Directory, File, FileMode, Paths } from "expo-file-system";
 
 import { getDatabase } from "@/core/database/database";
@@ -14,6 +15,7 @@ import {
 } from "@/shared/utils/url";
 import {
   BACKUP_FORMAT,
+  BACKUP_HIGHLIGHTS_VERSION,
   BACKUP_VERSION,
   IMAGE_EXTENSIONS,
   MAX_BACKUP_CHARACTERS,
@@ -23,7 +25,7 @@ import {
   createBackupFileBaseName,
   encodeUtf8,
   isPickerCancelledError,
-  isRecord,
+  isValidReaderAnnotation,
   iterateBackupJsonChunks,
   sliceStringSafely,
   validateBackup,
@@ -160,7 +162,13 @@ export async function exportLibraryBackup(): Promise<BackupSummary | null> {
       try {
         const parsed: unknown = JSON.parse(row.value);
         if (Array.isArray(parsed) && parsed.length > 0) {
-          const validEntries = parsed.filter(isRecord);
+          const validEntries = parsed.filter(isValidReaderAnnotation);
+          if (validEntries.length !== parsed.length) {
+            console.warn(
+              "[backup-export]",
+              `Skipped ${parsed.length - validEntries.length} malformed annotation(s) for ${bookmarkId}.`
+            );
+          }
           if (validEntries.length > 0) {
             annotations[bookmarkId] = validEntries;
           }
@@ -175,21 +183,32 @@ export async function exportLibraryBackup(): Promise<BackupSummary | null> {
     }
   }
 
+  const hasAnnotations = Object.keys(annotations).length > 0;
   const document: BackupDocument = {
     format: BACKUP_FORMAT,
-    version: BACKUP_VERSION,
+    version: hasAnnotations ? BACKUP_HIGHLIGHTS_VERSION : BACKUP_VERSION,
     exportedAt: new Date().toISOString(),
     scope: "public",
     folders: folderRows,
     bookmarks: bookmarkRows,
     images,
-    ...(Object.keys(annotations).length > 0 ? { annotations } : {}),
+    ...(hasAnnotations ? { annotations } : {}),
   };
 
-  // Pass the base name without extension: Android DocumentFile.createFile()
-  // derives the `.json` extension from the MIME type.
+  let totalCharacters = 0;
+  for (const fragment of iterateBackupJsonChunks(document)) {
+    totalCharacters += fragment.length;
+    if (totalCharacters > MAX_BACKUP_CHARACTERS) {
+      throw new Error("This backup is too large to import.");
+    }
+  }
+
+  // Android DocumentFile.createFile() derives `.json` from the MIME type;
+  // iOS uses the supplied filename verbatim and ignores the MIME argument.
   const fileBaseName = createBackupFileBaseName();
-  const targetFile = directory.createFile(fileBaseName, "application/json");
+  const exportFileName =
+    Platform.OS === "ios" ? `${fileBaseName}.json` : fileBaseName;
+  const targetFile = directory.createFile(exportFileName, "application/json");
   const bytesWritten = await writeBackupDocumentToFile(targetFile, document);
   console.info(
     "[backup-export]",
@@ -221,13 +240,16 @@ async function writeBackupDocumentToFile(
         bytesWritten += bytes.byteLength;
       }
     }
+    const handleToClose = handle;
+    handle = null;
+    handleToClose.close();
     return bytesWritten;
   } catch (streamError) {
     if (handle) {
       try {
         handle.close();
       } catch {
-        // Ignore close errors while handling write failure.
+        // Ignore secondary close errors while handling an earlier failure.
       }
       handle = null;
     }
@@ -246,7 +268,7 @@ async function writeBackupDocumentToFile(
           fullJson += fragment;
         }
         targetFile.write(fullJson);
-        return fullJson.length;
+        return encodeUtf8(fullJson).byteLength;
       } catch (fallbackError) {
         cleanupPartialFile(targetFile);
         throw fallbackError;
@@ -255,18 +277,6 @@ async function writeBackupDocumentToFile(
 
     cleanupPartialFile(targetFile);
     throw streamError;
-  } finally {
-    if (handle) {
-      try {
-        handle.close();
-      } catch (closeError) {
-        console.warn(
-          "[backup-export]",
-          "Could not close backup file handle.",
-          closeError
-        );
-      }
-    }
   }
 }
 

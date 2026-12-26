@@ -329,7 +329,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   swatchTarget: {
-    width: 38,
+    width: 32,
     height: 44,
     alignItems: "center",
     justifyContent: "center",
@@ -356,7 +356,7 @@ const styles = StyleSheet.create({
   actions: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 6,
+    gap: 4,
   },
   primaryButton: {
     flexDirection: "row",
@@ -373,17 +373,17 @@ const styles = StyleSheet.create({
     fontWeight: "600",
   },
   iconAction: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",
   },
   closeButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     alignItems: "center",
     justifyContent: "center",
   },

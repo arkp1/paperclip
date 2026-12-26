@@ -960,6 +960,18 @@ export function buildReaderDocumentHtml(
     }
   }
 
+  function findByAttrValue(selector, attr, value) {
+    var target = String(value);
+    var els = bodyRoot.querySelectorAll(selector);
+    var out = [];
+    for (var i = 0; i < els.length; i++) {
+      if (els[i].getAttribute(attr) === target) {
+        out.push(els[i]);
+      }
+    }
+    return out;
+  }
+
   function applySearch(query, activeIndex, scrollToActive) {
     unwrapMarks('mark.pc-search-hit');
     currentSearchQuery = (query || '').trim();
@@ -970,30 +982,32 @@ export function buildReaderDocumentHtml(
       return;
     }
     var needle = currentSearchQuery.toLowerCase();
-    var nodes = getTextNodes(bodyRoot);
-    var hits = [];
-    for (var i = 0; i < nodes.length; i++) {
-      var node = nodes[i];
-      var val = node.nodeValue || '';
-      var lower = val.toLowerCase();
+    var blockEls = Array.prototype.slice.call(bodyRoot.querySelectorAll('[data-block-key]'));
+    if (blockEls.length === 0) {
+      blockEls = [bodyRoot];
+    }
+    var hitRanges = [];
+    for (var b = 0; b < blockEls.length; b++) {
+      var blockEl = blockEls[b];
+      var blockText = getPlainText(blockEl);
+      var lower = blockText.toLowerCase();
       var from = 0;
       var found;
       while ((found = lower.indexOf(needle, from)) >= 0) {
-        hits.push({ node: node, start: found, end: found + needle.length });
+        hitRanges.push({
+          blockEl: blockEl,
+          start: found,
+          end: found + needle.length
+        });
         from = found + needle.length;
       }
     }
-    for (var j = hits.length - 1; j >= 0; j--) {
-      var hit = hits[j];
-      var t = hit.node;
-      if (!t.parentNode) continue;
-      if (hit.end < (t.nodeValue || '').length) t.splitText(hit.end);
-      if (hit.start > 0) t = t.splitText(hit.start);
-      var mark = document.createElement('mark');
-      mark.className = 'pc-search-hit';
-      mark.setAttribute('data-hit-index', String(j));
-      t.parentNode.replaceChild(mark, t);
-      mark.appendChild(t);
+    for (var j = hitRanges.length - 1; j >= 0; j--) {
+      var range = hitRanges[j];
+      wrapRangeInRoot(range.blockEl, range.start, range.end, {
+        'class': 'pc-search-hit',
+        'data-hit-index': String(j)
+      });
     }
     currentSearchHits = Array.prototype.slice.call(bodyRoot.querySelectorAll('mark.pc-search-hit'));
     if (currentSearchHits.length > 0) {
@@ -1127,7 +1141,13 @@ export function buildReaderDocumentHtml(
       measurePagination();
       var targetPage = 0;
       if (mode === 'pages' && pageIdx > 0) {
-        targetPage = clamp(pageIdx, 0, totalPages - 1);
+        var implied = totalPages > 0 ? (pageIdx + 1) / totalPages : 0;
+        var layoutMatches =
+          !(progress > 0 && progress <= 1) ||
+          Math.abs(implied - progress) <= (1 / Math.max(1, totalPages)) + 0.01;
+        targetPage = layoutMatches
+          ? clamp(pageIdx, 0, totalPages - 1)
+          : clamp(Math.floor(Math.min(1, progress) * totalPages - 0.0001), 0, totalPages - 1);
       } else if (progress > 0) {
         targetPage = clamp(Math.floor(Math.min(1, progress) * totalPages - 0.0001), 0, totalPages - 1);
       }
@@ -1572,11 +1592,11 @@ export function buildReaderDocumentHtml(
   };
 
   window.__paperclipRecolorHighlight = function (id, color) {
-    var marks = bodyRoot.querySelectorAll('mark.pc-hl[data-hl-id="' + String(id).replace(/"/g, '\\"') + '"]');
+    var marks = findByAttrValue('mark.pc-hl', 'data-hl-id', id);
     for (var i = 0; i < marks.length; i++) {
       marks[i].setAttribute('data-color', color);
     }
-    var notes = bodyRoot.querySelectorAll('.pc-note[data-note-for="' + String(id).replace(/"/g, '\\"') + '"]');
+    var notes = findByAttrValue('.pc-note', 'data-note-for', id);
     for (var j = 0; j < notes.length; j++) {
       notes[j].setAttribute('data-color', color);
     }
@@ -1588,9 +1608,18 @@ export function buildReaderDocumentHtml(
   };
 
   window.__paperclipRemoveHighlight = function (id) {
-    var esc = String(id).replace(/"/g, '\\"');
-    unwrapMarks('mark.pc-hl[data-hl-id="' + esc + '"]');
-    var notes = bodyRoot.querySelectorAll('.pc-note[data-note-for="' + esc + '"]');
+    var marks = findByAttrValue('mark.pc-hl', 'data-hl-id', id);
+    for (var m = marks.length - 1; m >= 0; m--) {
+      var el = marks[m];
+      var parent = el.parentNode;
+      if (!parent) continue;
+      while (el.firstChild) {
+        parent.insertBefore(el.firstChild, el);
+      }
+      parent.removeChild(el);
+      parent.normalize();
+    }
+    var notes = findByAttrValue('.pc-note', 'data-note-for', id);
     for (var i = 0; i < notes.length; i++) {
       if (notes[i].parentNode) notes[i].parentNode.removeChild(notes[i]);
     }

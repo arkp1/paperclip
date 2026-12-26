@@ -7,12 +7,14 @@ import { fileURLToPath } from "node:url";
 
 import {
   BACKUP_FORMAT,
+  BACKUP_HIGHLIGHTS_VERSION,
   BACKUP_VERSION,
   WRITE_CHUNK_CHARS,
   createBackupFileBaseName,
   encodeUtf8,
   formatExportError,
   isPickerCancelledError,
+  isValidReaderAnnotation,
   iterateBackupJsonChunks,
   sliceStringSafely,
   validateBackup,
@@ -173,15 +175,16 @@ function exportPublicFromDb(db, imagesByBookmarkId) {
     annotations[id] = JSON.parse(row.value);
   }
 
+  const hasAnnotations = Object.keys(annotations).length > 0;
   return {
     format: BACKUP_FORMAT,
-    version: BACKUP_VERSION,
+    version: hasAnnotations ? BACKUP_HIGHLIGHTS_VERSION : BACKUP_VERSION,
     exportedAt: "2026-12-26T15:30:00.000Z",
     scope: "public",
     folders,
     bookmarks,
     images,
-    ...(Object.keys(annotations).length > 0 ? { annotations } : {}),
+    ...(hasAnnotations ? { annotations } : {}),
   };
 }
 
@@ -474,7 +477,7 @@ test("validateBackup rejects invalid payloads before mutating SQLite", () => {
     /not supported/
   );
   assert.throws(
-    () => validateBackup({ format: BACKUP_FORMAT, version: 2 }),
+    () => validateBackup({ format: BACKUP_FORMAT, version: 3 }),
     /not supported/
   );
   assert.throws(
@@ -504,7 +507,7 @@ test("validateBackup rejects invalid payloads before mutating SQLite", () => {
     () =>
       validateBackup({
         format: BACKUP_FORMAT,
-        version: 1,
+        version: 2,
         scope: "public",
         folders: [],
         bookmarks: [],
@@ -512,6 +515,36 @@ test("validateBackup rejects invalid payloads before mutating SQLite", () => {
       }),
     /invalid records/
   );
+  // Reject malformed ReaderAnnotation entries (e.g. [valid, {}], unpaired offsets, bad color)
+  const validAnn = {
+    id: "h1",
+    blockKey: "p1",
+    color: "yellow",
+    note: "ok",
+    createdAt: 100,
+    startOffset: 0,
+    endOffset: 4,
+    quote: "text",
+  };
+  assert.equal(isValidReaderAnnotation(validAnn), true);
+  assert.throws(
+    () =>
+      validateBackup({
+        format: BACKUP_FORMAT,
+        version: 2,
+        scope: "public",
+        folders: [],
+        bookmarks: [],
+        annotations: { b1: [validAnn, {}] },
+      }),
+    /invalid records/
+  );
+  assert.equal(
+    isValidReaderAnnotation({ ...validAnn, endOffset: undefined }),
+    false
+  );
+  assert.equal(isValidReaderAnnotation({ ...validAnn, color: "purple" }), false);
+  assert.equal(isValidReaderAnnotation({ ...validAnn, quote: 123 }), false);
 });
 
 test("large payload safety: multi-MB backup streams in bounded UTF-8 chunks without splitting surrogate pairs", () => {
@@ -563,6 +596,14 @@ test("export filename, cancellation detection, and error formatting", () => {
 
   assert.equal(
     isPickerCancelledError(new Error("The file picker was cancelled by the user")),
+    true
+  );
+  assert.equal(
+    isPickerCancelledError(new Error("File picking was cancelled by the user")),
+    true
+  );
+  assert.equal(
+    isPickerCancelledError(Object.assign(new Error("cancelled"), { code: "ERR_PICKER_CANCELLED" })),
     true
   );
   assert.equal(isPickerCancelledError(new Error("Permission denied")), false);
