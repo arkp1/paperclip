@@ -1,28 +1,82 @@
 import { StyleSheet } from "react-native";
 
-import { spacing } from "@/theme";
+import { shapes, spacing } from "@/theme";
 
 export const styles = StyleSheet.create({
   listContent: {
-    paddingHorizontal: spacing[6],
+    paddingHorizontal: spacing[4],
     paddingTop: spacing[2],
-    gap: spacing[3],
+    gap: 10,
   },
   header: {
-    gap: spacing[5],
+    gap: 20,
     marginBottom: spacing[1],
   },
-  smartGrid: {
+  shortcutsGrid: {
+    gap: 12,
+  },
+  shortcutsRow: {
     flexDirection: "row",
-    flexWrap: "wrap",
+    gap: 12,
+  },
+  titleBar: {
+    paddingHorizontal: spacing[4],
+    paddingTop: spacing[4],
+    paddingBottom: spacing[2],
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
     gap: spacing[3],
   },
-  smartGridItem: {
-    width: "48%",
+  titleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing[2],
+  },
+  screenTitle: {
+    fontWeight: "700",
+    letterSpacing: -0.4,
+  },
+  countPill: {
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+    borderRadius: shapes.pillRadius,
+  },
+  countPillText: {
+    fontVariant: ["tabular-nums"],
+    fontWeight: "700",
+  },
+  newButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: shapes.pillRadius,
+  },
+  newButtonLabel: {
+    fontWeight: "700",
   },
   sectionHeader: {
     flexDirection: "row",
-    alignItems: "baseline",
+    alignItems: "center",
     justifyContent: "space-between",
+    paddingHorizontal: spacing[1],
+  },
+  sectionTitle: {
+    fontWeight: "700",
+    letterSpacing: -0.2,
+  },
+  sectionCount: {
+    fontVariant: ["tabular-nums"],
+  },
+  gridRow: {
+    gap: 10,
+  },
+  gridCell: {
+    flex: 1,
+  },
+  gridSpacer: {
+    flex: 1,
   },
 });

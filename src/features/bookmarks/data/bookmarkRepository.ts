@@ -61,6 +61,7 @@ type BookmarkRow = {
   createdAt: number;
   updatedAt: number;
   readingProgress: string | null;
+  wordCount: number | null;
 };
 
 type BookmarkListRow = BookmarkRow & {
@@ -97,6 +98,7 @@ SELECT
   b.created_at AS createdAt,
   b.updated_at AS updatedAt,
   (SELECT value FROM app_settings WHERE key = 'reader_progress:' || b.id) AS readingProgress,
+  (SELECT word_count FROM article_contents WHERE bookmark_id = b.id) AS wordCount,
   f.name AS folderName
 FROM bookmarks b
 LEFT JOIN folders f ON f.id = b.folder_id
@@ -147,6 +149,7 @@ function mapBookmarkRow(row: BookmarkRow): Bookmark {
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
     readingProgress: parseReadingProgress(row.readingProgress),
+    wordCount: typeof row.wordCount === "number" ? row.wordCount : null,
   };
 }
 

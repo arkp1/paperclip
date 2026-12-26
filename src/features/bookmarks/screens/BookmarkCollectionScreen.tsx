@@ -10,6 +10,11 @@ import {
   formatBookmarkSortLabel,
 } from "@/features/bookmarks/components/BookmarkSortDialog";
 import { BookmarkViewSelector } from "@/features/bookmarks/components/BookmarkViewSelector";
+import {
+  BOOKMARK_LIST_FILTERS,
+  filterBookmarkList,
+  type BookmarkListFilter,
+} from "@/features/bookmarks/utils/bookmarkFilters";
 import { openBookmarkDestination } from "@/features/bookmarks/utils/openBookmarkDestination";
 import { useReaderAudioInset } from "@/features/reader/audio/ReaderAudioProvider";
 import { useBookmarkSortMode } from "@/features/bookmarks/hooks/useBookmarkSortMode";
@@ -25,15 +30,18 @@ import type {
 import { BOOKMARK_VIEW_MODES } from "@/features/bookmarks/types";
 import { navigateBack } from "@/shared/navigation/navigateBack";
 import { AnimatedLayoutChange } from "@/shared/ui/AnimatedLayoutChange";
+import { AppText } from "@/shared/ui/AppText";
 import { EmptyState } from "@/shared/ui/EmptyState";
 import { ErrorState } from "@/shared/ui/ErrorState";
+import { ExpressiveFilterChip } from "@/shared/ui/ExpressiveFilterChip";
 import { IconButton } from "@/shared/ui/IconButton";
 import type { MenuAnchor } from "@/shared/ui/MenuAnchor";
 import { LoadingState } from "@/shared/ui/LoadingState";
 import { Screen } from "@/shared/ui/Screen";
 import { TopAppBar } from "@/shared/ui/TopAppBar";
+import { MaterialCommunityIcons } from "@/shared/ui/icons";
 import { styles } from "@/styles/features/bookmarks/BookmarkCollectionScreen.styles";
-import { spacing } from "@/theme";
+import { getSegmentedItemRadius, spacing, useTheme } from "@/theme";
 
 type BookmarkCollectionScreenProps = {
   collection: BookmarkCollection;
@@ -41,6 +49,7 @@ type BookmarkCollectionScreenProps = {
 };
 
 export function BookmarkCollectionScreen({ collection, title }: BookmarkCollectionScreenProps) {
+  const { theme } = useTheme();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const audioInset = useReaderAudioInset();
@@ -54,17 +63,22 @@ export function BookmarkCollectionScreen({ collection, title }: BookmarkCollecti
   const [sortAnchor, setSortAnchor] = useState<MenuAnchor | null>(null);
   const { viewMode, setViewMode } = useBookmarkViewMode();
   const [viewDirection, setViewDirection] = useState<1 | -1>(1);
+  const [listFilter, setListFilter] = useState<BookmarkListFilter>("all");
   const [refreshing, setRefreshing] = useState(false);
+  const filteredBookmarks = useMemo(
+    () => filterBookmarkList(bookmarks, listFilter),
+    [bookmarks, listFilter]
+  );
   const rows = useMemo(() => {
     if (viewMode !== "grid") {
-      return bookmarks.map((bookmark) => [bookmark]);
+      return filteredBookmarks.map((bookmark) => [bookmark]);
     }
     const next: BookmarkView[][] = [];
-    for (let index = 0; index < bookmarks.length; index += 2) {
-      next.push(bookmarks.slice(index, index + 2));
+    for (let index = 0; index < filteredBookmarks.length; index += 2) {
+      next.push(filteredBookmarks.slice(index, index + 2));
     }
     return next;
-  }, [bookmarks, viewMode]);
+  }, [filteredBookmarks, viewMode]);
 
   const handleRefresh = useCallback(async () => {
     setRefreshing(true);
@@ -134,15 +148,27 @@ export function BookmarkCollectionScreen({ collection, title }: BookmarkCollecti
       />
 
       {status === "ready" && bookmarks.length > 0 ? (
-        <BookmarkViewSelector
-          viewMode={viewMode}
-          onChange={handleViewModeChange}
-          summary={`${total > 0 ? total : bookmarks.length} saved · ${formatBookmarkSortLabel(sortMode)}`}
-        />
+        <>
+          <BookmarkViewSelector
+            viewMode={viewMode}
+            onChange={handleViewModeChange}
+            summary={`${total > 0 ? total : bookmarks.length} saved · ${formatBookmarkSortLabel(sortMode)}`}
+          />
+          <View style={styles.filterRow}>
+            {BOOKMARK_LIST_FILTERS.map((option) => (
+              <ExpressiveFilterChip
+                key={option.key}
+                label={option.label}
+                selected={listFilter === option.key}
+                onPress={() => setListFilter(option.key)}
+              />
+            ))}
+          </View>
+        </>
       ) : null}
 
       <AnimatedLayoutChange
-        transitionKey={`${viewMode}-${sortMode}`}
+        transitionKey={`${viewMode}-${sortMode}-${listFilter}`}
         direction={viewDirection}
       >
       <FlatList
@@ -171,7 +197,9 @@ export function BookmarkCollectionScreen({ collection, title }: BookmarkCollecti
           />
         }
         contentContainerStyle={[
-          styles.listContent,
+          viewMode === "list"
+            ? styles.listContentSegmented
+            : styles.listContent,
           { paddingBottom: insets.bottom + spacing[6] + audioInset },
         ]}
         ListEmptyComponent={
@@ -185,6 +213,32 @@ export function BookmarkCollectionScreen({ collection, title }: BookmarkCollecti
                 void reload();
               }}
             />
+          ) : bookmarks.length > 0 && listFilter !== "all" ? (
+            <View
+              style={[
+                styles.emptyFilterCard,
+                { backgroundColor: theme.colors.surfaceContainer },
+              ]}
+            >
+              <MaterialCommunityIcons
+                name={
+                  listFilter === "quick"
+                    ? "lightning-bolt-outline"
+                    : "check-circle-outline"
+                }
+                size={18}
+                color={theme.colors.onSurfaceVariant}
+              />
+              <AppText
+                variant="bodyMedium"
+                color={theme.colors.onSurfaceVariant}
+                style={{ flex: 1 }}
+              >
+                {listFilter === "quick"
+                  ? "No quick reads under 5 minutes here yet."
+                  : "All caught up — nothing unread here."}
+              </AppText>
+            </View>
           ) : (
             <EmptyState
               icon={collectionIcon}
@@ -193,7 +247,7 @@ export function BookmarkCollectionScreen({ collection, title }: BookmarkCollecti
             />
           )
         }
-        renderItem={({ item: row }) =>
+        renderItem={({ item: row, index }) =>
           viewMode === "grid" ? (
             <View style={[styles.column, styles.gridRow]}>
               {row.map((bookmark) => (
@@ -203,6 +257,7 @@ export function BookmarkCollectionScreen({ collection, title }: BookmarkCollecti
                     variant="grid"
                     onPress={openBookmark}
                     onLongPress={setSelectedBookmark}
+                    onMorePress={setSelectedBookmark}
                   />
                 </View>
               ))}
@@ -211,8 +266,14 @@ export function BookmarkCollectionScreen({ collection, title }: BookmarkCollecti
             <BookmarkCard
               bookmark={row[0]}
               variant={viewMode === "cards" ? "cards" : "list"}
+              segmentedRadius={
+                viewMode === "list"
+                  ? getSegmentedItemRadius(index, rows.length)
+                  : undefined
+              }
               onPress={openBookmark}
               onLongPress={setSelectedBookmark}
+              onMorePress={setSelectedBookmark}
             />
           )
         }

@@ -1,26 +1,39 @@
 import { StyleSheet } from "react-native";
 
-import { spacing } from "@/theme";
+import { shapes, spacing } from "@/theme";
 
 export const styles = StyleSheet.create({
   card: {
     width: "100%",
-    minHeight: 78,
-    borderRadius: 16,
-    borderWidth: 1,
+    minHeight: 120,
+    borderRadius: shapes.cardRadius,
     paddingHorizontal: spacing[3],
     paddingVertical: spacing[3],
-    flexDirection: "row",
-    alignItems: "center",
+    justifyContent: "space-between",
     gap: spacing[3],
-    shadowColor: "#1A1625",
-    shadowOpacity: 0.06,
-    shadowRadius: 7,
-    shadowOffset: { width: 0, height: 3 },
-    elevation: 2,
   },
-  pressed: {
-    opacity: 0.85,
+  topRow: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    justifyContent: "space-between",
+  },
+  moreButton: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    alignItems: "center",
+    justifyContent: "center",
+    marginTop: -4,
+    marginRight: -6,
+  },
+  copy: {
+    gap: 2,
+  },
+  name: {
+    fontWeight: "600",
+  },
+  count: {
+    fontVariant: ["tabular-nums"],
   },
   iconTile: {
     width: 42,
@@ -28,10 +41,6 @@ export const styles = StyleSheet.create({
     borderRadius: 14,
     alignItems: "center",
     justifyContent: "center",
-  },
-  copy: {
-    flex: 1,
-    gap: 1,
   },
   metaRow: {
     flexDirection: "row",

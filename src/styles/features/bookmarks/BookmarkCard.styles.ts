@@ -1,47 +1,28 @@
 import { StyleSheet } from "react-native";
 
-import { spacing } from "@/theme";
+import { shapes, spacing } from "@/theme";
 
 export const styles = StyleSheet.create({
   gridCard: {
     flex: 1,
     width: "100%",
-    borderRadius: 20,
-    borderWidth: 1,
+    borderRadius: shapes.cardRadius,
     overflow: "hidden",
-    shadowColor: "#1A1625",
-    shadowOpacity: 0.06,
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 2,
   },
   cardsCard: {
     width: "100%",
-    borderRadius: 20,
-    borderWidth: 1,
+    borderRadius: shapes.cardRadius,
     overflow: "hidden",
-    shadowColor: "#1A1625",
-    shadowOpacity: 0.06,
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 2,
   },
   listCard: {
     flexDirection: "row",
     alignItems: "center",
     gap: spacing[3],
-    padding: spacing[3],
-    borderRadius: 16,
-    borderWidth: 1,
+    paddingVertical: spacing[3],
+    paddingLeft: spacing[3],
+    paddingRight: spacing[2],
+    borderRadius: shapes.cardRadius,
     overflow: "hidden",
-    shadowColor: "#1A1625",
-    shadowOpacity: 0.05,
-    shadowRadius: 6,
-    shadowOffset: { width: 0, height: 3 },
-    elevation: 1,
-  },
-  pressed: {
-    opacity: 0.86,
   },
   gridContent: {
     flex: 1,
@@ -50,15 +31,15 @@ export const styles = StyleSheet.create({
   },
   cardsContent: {
     padding: spacing[4],
-    gap: spacing[1],
+    gap: 5,
   },
   listContent: {
     flex: 1,
     justifyContent: "center",
-    gap: spacing[1],
+    gap: 3,
   },
   listMetaStack: {
-    gap: spacing[1],
+    gap: 3,
   },
   metaRow: {
     flexDirection: "row",
@@ -67,25 +48,38 @@ export const styles = StyleSheet.create({
   metaRowWithAction: {
     paddingRight: 32,
   },
+  metaText: {
+    fontVariant: ["tabular-nums"],
+  },
   matchContext: {
     marginTop: 1,
     opacity: 0.85,
   },
   titleBlock: {
-    minHeight: 40,
+    fontWeight: "600",
+    lineHeight: 20,
   },
   gridTitle: {
     fontSize: 14,
     lineHeight: 19,
+    fontWeight: "600",
+  },
+  listTitle: {
+    fontWeight: "600",
+    lineHeight: 19,
   },
   cardFooter: {
     marginTop: "auto",
-    gap: spacing[1],
+    gap: 6,
+  },
+  cardsFooter: {
+    marginTop: 2,
+    gap: 6,
   },
   moreButton: {
     position: "absolute",
-    bottom: spacing[1],
-    right: spacing[1],
+    bottom: spacing[2],
+    right: spacing[2],
     width: 32,
     height: 32,
     borderRadius: 16,
@@ -94,22 +88,30 @@ export const styles = StyleSheet.create({
     zIndex: 3,
   },
   listMoreButton: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     alignItems: "center",
     justifyContent: "center",
     alignSelf: "center",
   },
   progressBar: {
-    marginTop: spacing[1],
+    marginTop: 4,
   },
   progressBarWithAction: {
-    marginRight: 32,
+    marginRight: 34,
   },
   fallback: {
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
+  },
+  monogramText: {
+    fontWeight: "700",
+    fontSize: 22,
+    lineHeight: 26,
+  },
+  photoBacking: {
+    backgroundColor: "#161616",
   },
 });

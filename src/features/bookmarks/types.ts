@@ -23,6 +23,7 @@ export type Bookmark = {
   createdAt: number;
   updatedAt: number;
   readingProgress?: number | null;
+  wordCount?: number | null;
 };
 
 export type BookmarkView = Bookmark & {

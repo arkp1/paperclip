@@ -4,7 +4,7 @@ import { TextInput, View } from "react-native";
 import { ScalePressable } from "@/shared/ui/ScalePressable";
 import { MaterialCommunityIcons } from "@/shared/ui/icons";
 import { styles } from "@/styles/shared/ui/SearchField.styles";
-import { useTheme } from "@/theme";
+import { shapes, useTheme } from "@/theme";
 
 type SearchFieldProps = {
   value: string;
@@ -14,9 +14,9 @@ type SearchFieldProps = {
 };
 
 /**
- * Pill-shaped search input with an inline clear button. Focus is requested
- * after the screen transition so the Android keyboard opens reliably, and
- * clearing keeps the input focused.
+ * M3 Expressive full-pill search input (`surfaceContainerHigh`) with 44×44
+ * clear tap target. Focus is requested after the screen transition so the
+ * Android keyboard opens reliably without flashing.
  */
 export function SearchField({
   value,
@@ -24,7 +24,7 @@ export function SearchField({
   placeholder = "Search your library",
   autoFocus = false,
 }: SearchFieldProps) {
-  const { theme, isDark, amoled } = useTheme();
+  const { theme } = useTheme();
   const inputRef = useRef<ComponentRef<typeof TextInput>>(null);
   const [focused, setFocused] = useState(false);
 
@@ -43,15 +43,6 @@ export function SearchField({
   }, [autoFocus]);
 
   const hasValue = value.length > 0;
-  const isAmoled = amoled && isDark;
-  const backgroundColor = isAmoled
-    ? theme.colors.surfaceContainer
-    : theme.colors.surfaceContainerLow;
-  const borderColor = focused
-    ? theme.colors.primary
-    : isAmoled
-      ? "rgba(255, 255, 255, 0.11)"
-      : theme.colors.outlineVariant;
 
   return (
     <View
@@ -59,9 +50,10 @@ export function SearchField({
         styles.container,
         hasValue ? styles.containerWithClear : null,
         {
-          backgroundColor,
-          borderColor,
-          borderRadius: theme.shapes.input,
+          backgroundColor: theme.colors.surfaceContainerHigh,
+          borderRadius: shapes.pillRadius,
+          borderWidth: focused ? 1.5 : 0,
+          borderColor: focused ? theme.colors.primary : "transparent",
         },
       ]}
     >
@@ -92,22 +84,26 @@ export function SearchField({
         <ScalePressable
           accessibilityRole="button"
           accessibilityLabel="Clear search"
-          hitSlop={6}
           onPress={() => {
             onChangeText("");
             inputRef.current?.focus();
           }}
-          scaleTo={0.88}
-          style={[
-            styles.clearButton,
-            { backgroundColor: theme.colors.surfaceContainerHigh },
-          ]}
+          scaleTo={0.9}
+          inkColor={theme.colors.onSurfaceVariant}
+          style={styles.clearButton}
         >
-          <MaterialCommunityIcons
-            name="close"
-            size={16}
-            color={theme.colors.onSurfaceVariant}
-          />
+          <View
+            style={[
+              styles.clearInner,
+              { backgroundColor: theme.colors.surfaceContainer },
+            ]}
+          >
+            <MaterialCommunityIcons
+              name="close"
+              size={16}
+              color={theme.colors.onSurfaceVariant}
+            />
+          </View>
         </ScalePressable>
       ) : null}
     </View>

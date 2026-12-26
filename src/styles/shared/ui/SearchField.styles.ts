@@ -1,19 +1,18 @@
 import { StyleSheet } from "react-native";
 
-import { spacing } from "@/theme";
+import { shapes, spacing } from "@/theme";
 
 export const styles = StyleSheet.create({
   container: {
     flexDirection: "row",
     alignItems: "center",
     minHeight: 48,
-    borderWidth: 1,
     paddingLeft: spacing[4],
     paddingRight: spacing[4],
     gap: spacing[2],
   },
   containerWithClear: {
-    paddingRight: spacing[2],
+    paddingRight: 4,
   },
   input: {
     flex: 1,
@@ -24,6 +23,13 @@ export const styles = StyleSheet.create({
     lineHeight: 20,
   },
   clearButton: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  clearInner: {
     width: 28,
     height: 28,
     borderRadius: 14,
