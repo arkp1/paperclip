@@ -8,7 +8,7 @@ import { estimateReadMinutes } from "@/features/bookmarks/utils/bookmarkFilters"
 import { AppText } from "@/shared/ui/AppText";
 import { HighlightedText } from "@/shared/ui/HighlightedText";
 import { ReadingProgressBar } from "@/shared/ui/ReadingProgressBar";
-import { ScalePressable } from "@/shared/ui/ScalePressable";
+import { ExpressivePressable } from "@/shared/ui/ExpressivePressable";
 import { MaterialCommunityIcons } from "@/shared/ui/icons";
 import { formatRelativeTime } from "@/shared/utils/formatRelativeTime";
 import { styles } from "@/styles/features/bookmarks/BookmarkCard.styles";
@@ -86,7 +86,7 @@ function BookmarkCardComponent({
   };
 
   return (
-    <ScalePressable
+    <ExpressivePressable
       accessibilityRole="button"
       accessibilityLabel={`${displayTitle}.${metaText ? ` ${metaText}.` : ""}${
         bookmark.isFavorite ? " Favorite." : ""
@@ -108,8 +108,6 @@ function BookmarkCardComponent({
       onPress={handlePress}
       onLongPress={handleLongPress}
       delayLongPress={350}
-      scaleTo={isList ? 0.985 : 0.98}
-      inkColor={theme.colors.onSurfaceVariant}
       style={[
         isList
           ? styles.listCard
@@ -207,13 +205,13 @@ function BookmarkCardComponent({
       </View>
 
       {hasActions ? (
-        <ScalePressable
+        <ExpressivePressable
           accessibilityRole="button"
           accessibilityLabel={`More actions for ${displayTitle}`}
           onPress={openActions}
           hitSlop={isList ? 10 : 8}
-          scaleTo={0.92}
-          inkColor={theme.colors.onSurfaceVariant}
+          rippleVariant="borderless"
+          rippleRadius={20}
           style={isList ? styles.listMoreButton : styles.moreButton}
         >
           <MaterialCommunityIcons
@@ -221,9 +219,9 @@ function BookmarkCardComponent({
             size={19}
             color={theme.colors.onSurfaceVariant}
           />
-        </ScalePressable>
+        </ExpressivePressable>
       ) : null}
-    </ScalePressable>
+    </ExpressivePressable>
   );
 }
 

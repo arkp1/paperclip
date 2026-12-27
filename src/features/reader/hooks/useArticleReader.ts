@@ -54,7 +54,7 @@ function withoutRepeatedTitle(
  * offscreen WebView + Readability extraction before falling back to an error
  * state with an interactive Web View escape hatch.
  */
-export function useArticleReader(bookmarkId: string) {
+export function useArticleReader(bookmarkId: string, ready = true) {
   const [state, setState] = useState<ReaderState>({
     bookmark: null,
     blocks: [],
@@ -226,8 +226,11 @@ export function useArticleReader(bookmarkId: string) {
 
   useFocusEffect(
     useCallback(() => {
+      if (!ready) {
+        return;
+      }
       void load(false);
-    }, [load])
+    }, [load, ready])
   );
 
   return {

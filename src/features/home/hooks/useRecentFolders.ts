@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useFocusEffect } from "expo-router";
 
+import { getLibraryRevision } from "@/core/database/libraryRevision";
+import { scheduleAfterTransition } from "@/shared/utils/scheduleAfterTransition";
 import { getRecentFolders } from "@/features/folders/data/folderRepository";
 import type { Folder } from "@/features/folders/types";
 import { RECENT_FOLDER_LIMIT } from "@/features/home/constants";
@@ -19,10 +21,13 @@ export function useRecentFolders() {
     errorMessage: null,
   });
   const [refreshing, setRefreshing] = useState(false);
+  const loadedRevisionRef = useRef(-1);
 
   const load = useCallback(async () => {
+    const startRevision = getLibraryRevision();
     try {
       const folders = await getRecentFolders(RECENT_FOLDER_LIMIT);
+      loadedRevisionRef.current = startRevision;
       setState({ folders, status: "ready", errorMessage: null });
     } catch (error) {
       console.warn("Could not load recent folders.", error);
@@ -34,20 +39,38 @@ export function useRecentFolders() {
     }
   }, []);
 
+  const scheduleLoadIfStale = useCallback(() => {
+    if (loadedRevisionRef.current === getLibraryRevision()) {
+      return undefined;
+    }
+    const task = scheduleAfterTransition(() => {
+      if (loadedRevisionRef.current !== getLibraryRevision()) {
+        void load();
+      }
+    }, 240);
+    return () => task.cancel();
+  }, [load]);
+
   useFocusEffect(
     useCallback(() => {
-      void load();
-    }, [load])
+      if (loadedRevisionRef.current === -1) {
+        void load();
+        return undefined;
+      }
+      return scheduleLoadIfStale();
+    }, [load, scheduleLoadIfStale])
   );
 
   const tabActive = usePagerTabActive();
   const wasTabActiveRef = useRef(tabActive);
   useEffect(() => {
+    let cancel: (() => void) | undefined;
     if (tabActive && !wasTabActiveRef.current) {
-      void load();
+      cancel = scheduleLoadIfStale();
     }
     wasTabActiveRef.current = tabActive;
-  }, [load, tabActive]);
+    return cancel;
+  }, [scheduleLoadIfStale, tabActive]);
 
   const refresh = useCallback(async () => {
     setRefreshing(true);

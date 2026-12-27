@@ -21,13 +21,29 @@ export type AppSettingKey =
   | `reader_progress:${string}`
   | `reader_annotations:${string}`;
 
+let cachedOpenLinksPreference: "reader" | "browser" | null = null;
+
+/**
+ * Returns the cached `reader_open_links` preference when already loaded, or
+ * `null` if it hasn't been read from SQLite yet. Allows article taps to
+ * navigate on frame 0 without awaiting SQLite when the default reader mode
+ * is active.
+ */
+export function getCachedReaderOpenLinks(): "reader" | "browser" | null {
+  return cachedOpenLinksPreference;
+}
+
 export async function getSetting(key: AppSettingKey): Promise<string | null> {
   const database = await getDatabase();
   const row = await database.getFirstAsync<{ value: string }>(
     "SELECT value FROM app_settings WHERE key = ?",
     key
   );
-  return row?.value ?? null;
+  const value = row?.value ?? null;
+  if (key === "reader_open_links") {
+    cachedOpenLinksPreference = value === "browser" ? "browser" : "reader";
+  }
+  return value;
 }
 
 export async function setSetting(key: AppSettingKey, value: string): Promise<void> {
@@ -40,4 +56,7 @@ export async function setSetting(key: AppSettingKey, value: string): Promise<voi
     value,
     Date.now()
   );
+  if (key === "reader_open_links") {
+    cachedOpenLinksPreference = value === "browser" ? "browser" : "reader";
+  }
 }

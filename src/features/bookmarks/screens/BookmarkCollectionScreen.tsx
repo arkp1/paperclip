@@ -126,6 +126,44 @@ export function BookmarkCollectionScreen({ collection, title }: BookmarkCollecti
         ? "Long-press a saved link and choose Add to favorites."
         : "Every saved link already belongs to a folder.";
 
+  const rowKeyExtractor = useCallback(
+    (row: BookmarkView[]) => row[0]?.id ?? "empty-row",
+    []
+  );
+
+  const renderRow = useCallback(
+    ({ item: row, index }: { item: BookmarkView[]; index: number }) =>
+      viewMode === "grid" ? (
+        <View style={[styles.column, styles.gridRow]}>
+          {row.map((bookmark) => (
+            <View key={bookmark.id} style={styles.gridItem}>
+              <BookmarkCard
+                bookmark={bookmark}
+                variant="grid"
+                onPress={openBookmark}
+                onLongPress={setSelectedBookmark}
+                onMorePress={setSelectedBookmark}
+              />
+            </View>
+          ))}
+        </View>
+      ) : (
+        <BookmarkCard
+          bookmark={row[0]}
+          variant={viewMode === "cards" ? "cards" : "list"}
+          segmentedRadius={
+            viewMode === "list"
+              ? getSegmentedItemRadius(index, rows.length)
+              : undefined
+          }
+          onPress={openBookmark}
+          onLongPress={setSelectedBookmark}
+          onMorePress={setSelectedBookmark}
+        />
+      ),
+    [openBookmark, rows.length, viewMode]
+  );
+
   return (
     <Screen>
       <TopAppBar
@@ -173,7 +211,7 @@ export function BookmarkCollectionScreen({ collection, title }: BookmarkCollecti
       >
       <FlatList
         data={rows}
-        keyExtractor={(row) => row[0]?.id ?? "empty-row"}
+        keyExtractor={rowKeyExtractor}
         initialNumToRender={8}
         maxToRenderPerBatch={8}
         windowSize={7}
@@ -247,36 +285,7 @@ export function BookmarkCollectionScreen({ collection, title }: BookmarkCollecti
             />
           )
         }
-        renderItem={({ item: row, index }) =>
-          viewMode === "grid" ? (
-            <View style={[styles.column, styles.gridRow]}>
-              {row.map((bookmark) => (
-                <View key={bookmark.id} style={styles.gridItem}>
-                  <BookmarkCard
-                    bookmark={bookmark}
-                    variant="grid"
-                    onPress={openBookmark}
-                    onLongPress={setSelectedBookmark}
-                    onMorePress={setSelectedBookmark}
-                  />
-                </View>
-              ))}
-            </View>
-          ) : (
-            <BookmarkCard
-              bookmark={row[0]}
-              variant={viewMode === "cards" ? "cards" : "list"}
-              segmentedRadius={
-                viewMode === "list"
-                  ? getSegmentedItemRadius(index, rows.length)
-                  : undefined
-              }
-              onPress={openBookmark}
-              onLongPress={setSelectedBookmark}
-              onMorePress={setSelectedBookmark}
-            />
-          )
-        }
+        renderItem={renderRow}
       />
       </AnimatedLayoutChange>
 

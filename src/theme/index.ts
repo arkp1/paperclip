@@ -5,6 +5,7 @@ export {
   type ThemeScheme,
 } from "./themes";
 export {
+  DARK_SURFACE_BASE,
   brandColors,
   defaultFolderColorKey,
   folderColors,
@@ -12,10 +13,20 @@ export {
   pickFolderColorKey,
   type FolderColorKey,
 } from "./colors";
+export {
+  getContainerRippleColor,
+  getSurfaceRippleColor,
+  hexLightness,
+  hexToRgba,
+  isAmoledColor,
+  mixHex,
+  parseHex,
+} from "./colorMath";
 export { folderTone, type FolderTone } from "./folderTones";
 export {
   accentOptions,
   accentSwatch,
+  buildTintedDarkSurfaces,
   isAccentKey,
   type AccentKey,
 } from "./accents";

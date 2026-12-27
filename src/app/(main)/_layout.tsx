@@ -1,5 +1,5 @@
 import { Tabs, usePathname, useRouter } from "expo-router";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { BackHandler, Easing, View } from "react-native";
 
 import { requestCreateFolder } from "@/features/folders/createFolderEvents";
@@ -41,6 +41,24 @@ function SwipeMainShell() {
   const [saveVisible, setSaveVisible] = useState(false);
   const fabMode =
     activeIndex === 2 ? "hidden" : activeIndex === 1 ? "create" : "save";
+  const fabModeRef = useRef(fabMode);
+  fabModeRef.current = fabMode;
+
+  const handleOpenSearch = useCallback(() => {
+    router.push("/search");
+  }, [router]);
+
+  const handleFabPress = useCallback(() => {
+    if (fabModeRef.current === "create") {
+      requestCreateFolder();
+    } else {
+      setSaveVisible(true);
+    }
+  }, []);
+
+  const handleCloseSave = useCallback(() => {
+    setSaveVisible(false);
+  }, []);
 
   useEffect(() => {
     const subscription = BackHandler.addEventListener(
@@ -72,25 +90,17 @@ function SwipeMainShell() {
       />
 
       {activeIndex <= 1 ? (
-        <FloatingSearchButton onPress={() => router.push("/search")} />
+        <FloatingSearchButton onPress={handleOpenSearch} />
       ) : null}
 
       <FloatingSaveButton
         mode={fabMode}
-        onPress={() => {
-          if (fabMode === "create") {
-            requestCreateFolder();
-          } else {
-            setSaveVisible(true);
-          }
-        }}
+        onPress={handleFabPress}
       />
       <SaveLinkSheet
         visible={saveVisible}
-        onClose={() => setSaveVisible(false)}
-        onSaved={() => {
-          setSaveVisible(false);
-        }}
+        onClose={handleCloseSave}
+        onSaved={handleCloseSave}
       />
     </View>
   );

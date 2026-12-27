@@ -1,4 +1,4 @@
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 import Animated, { Easing, FadeInDown, FadeOutDown } from "react-native-reanimated";
 
 import type { ReaderBackground } from "@/features/reader/hooks/useReaderPreferences";
@@ -7,6 +7,7 @@ import {
   highlightTints,
   type HighlightColor,
 } from "@/features/reader/services/annotationService";
+import { ExpressivePressable } from "@/shared/ui/ExpressivePressable";
 import { MaterialCommunityIcons } from "@/shared/ui/icons";
 
 type ReaderHighlightToolbarProps = {
@@ -149,17 +150,16 @@ export function ReaderHighlightToolbar({
             const selected = key === activeColor;
             const swatch = highlightTints[key];
             return (
-              <Pressable
+              <ExpressivePressable
                 key={key}
                 accessibilityRole="radio"
                 accessibilityLabel={`${key} highlight color`}
                 accessibilityState={{ checked: selected }}
                 hitSlop={6}
                 onPress={() => onSelectColor(key)}
-                style={({ pressed }) => [
-                  styles.swatchTarget,
-                  { opacity: pressed ? 0.72 : 1 },
-                ]}
+                rippleVariant="circular"
+                rippleColor={palette.text}
+                style={styles.swatchTarget}
               >
                 <View
                   style={[
@@ -179,7 +179,7 @@ export function ReaderHighlightToolbar({
                     ]}
                   />
                 </View>
-              </Pressable>
+              </ExpressivePressable>
             );
           })}
         </View>
@@ -190,17 +190,18 @@ export function ReaderHighlightToolbar({
 
         <View style={styles.actions}>
           {mode === "selection" ? (
-            <Pressable
+            <ExpressivePressable
               accessibilityRole="button"
               accessibilityLabel={`Highlight selected text in ${activeColor}`}
               hitSlop={4}
               onPress={onHighlight}
-              style={({ pressed }) => [
+              rippleVariant="circular"
+              onContainerColor={palette.activeTextOnTint}
+              style={[
                 styles.primaryButton,
                 {
                   backgroundColor: activeTint.background,
                   borderColor: activeTint.border,
-                  opacity: pressed ? 0.8 : 1,
                 },
               ]}
             >
@@ -217,20 +218,21 @@ export function ReaderHighlightToolbar({
               >
                 Highlight
               </Text>
-            </Pressable>
+            </ExpressivePressable>
           ) : null}
 
-          <Pressable
+          <ExpressivePressable
             accessibilityRole="button"
             accessibilityLabel={copied ? "Copied text" : "Copy text"}
             hitSlop={4}
             onPress={onCopy}
-            style={({ pressed }) => [
+            rippleVariant="circular"
+            onContainerColor={palette.text}
+            style={[
               styles.iconAction,
               {
                 backgroundColor: palette.buttonBg,
                 borderColor: palette.buttonBorder,
-                opacity: pressed ? 0.75 : 1,
               },
             ]}
           >
@@ -239,20 +241,21 @@ export function ReaderHighlightToolbar({
               size={18}
               color={palette.text}
             />
-          </Pressable>
+          </ExpressivePressable>
 
           {mode === "edit" && onEditNote ? (
-            <Pressable
+            <ExpressivePressable
               accessibilityRole="button"
               accessibilityLabel="Edit highlight note"
               hitSlop={4}
               onPress={onEditNote}
-              style={({ pressed }) => [
+              rippleVariant="circular"
+              onContainerColor={palette.text}
+              style={[
                 styles.iconAction,
                 {
                   backgroundColor: palette.buttonBg,
                   borderColor: palette.buttonBorder,
-                  opacity: pressed ? 0.75 : 1,
                 },
               ]}
             >
@@ -261,21 +264,22 @@ export function ReaderHighlightToolbar({
                 size={18}
                 color={palette.text}
               />
-            </Pressable>
+            </ExpressivePressable>
           ) : null}
 
           {mode === "edit" && onRemove ? (
-            <Pressable
+            <ExpressivePressable
               accessibilityRole="button"
               accessibilityLabel="Remove highlight"
               hitSlop={4}
               onPress={onRemove}
-              style={({ pressed }) => [
+              rippleVariant="circular"
+              onContainerColor={palette.danger}
+              style={[
                 styles.iconAction,
                 {
                   backgroundColor: palette.dangerBg,
                   borderColor: "transparent",
-                  opacity: pressed ? 0.75 : 1,
                 },
               ]}
             >
@@ -284,27 +288,24 @@ export function ReaderHighlightToolbar({
                 size={18}
                 color={palette.danger}
               />
-            </Pressable>
+            </ExpressivePressable>
           ) : null}
 
-          <Pressable
+          <ExpressivePressable
             accessibilityRole="button"
             accessibilityLabel="Close highlight bar"
             hitSlop={4}
             onPress={onDismiss}
-            style={({ pressed }) => [
-              styles.closeButton,
-              {
-                backgroundColor: pressed ? palette.buttonBg : "transparent",
-              },
-            ]}
+            rippleVariant="circular"
+            onContainerColor={palette.muted}
+            style={styles.closeButton}
           >
             <MaterialCommunityIcons
               name="close"
               size={20}
               color={palette.muted}
             />
-          </Pressable>
+          </ExpressivePressable>
         </View>
       </View>
     </Animated.View>

@@ -257,6 +257,44 @@ export function FolderDetailsScreen({ folderId }: FolderDetailsScreenProps) {
     [router]
   );
 
+  const rowKeyExtractor = useCallback(
+    (row: Bookmark[]) => row[0]?.id ?? "empty-row",
+    []
+  );
+
+  const renderRow = useCallback(
+    ({ item: row, index }: { item: Bookmark[]; index: number }) =>
+      viewMode === "grid" ? (
+        <View style={[styles.column, styles.gridRow]}>
+          {row.map((bookmark) => (
+            <View key={bookmark.id} style={styles.gridItem}>
+              <BookmarkCard
+                bookmark={bookmark}
+                variant="grid"
+                onPress={openBookmark}
+                onLongPress={setSelectedBookmark}
+                onMorePress={setSelectedBookmark}
+              />
+            </View>
+          ))}
+        </View>
+      ) : (
+        <BookmarkCard
+          bookmark={row[0]}
+          variant={viewMode === "cards" ? "cards" : "list"}
+          segmentedRadius={
+            viewMode === "list"
+              ? getSegmentedItemRadius(index, rows.length)
+              : undefined
+          }
+          onPress={openBookmark}
+          onLongPress={setSelectedBookmark}
+          onMorePress={setSelectedBookmark}
+        />
+      ),
+    [openBookmark, rows.length, viewMode]
+  );
+
   const handleRename = async (
     name: string,
     colorKey: FolderColorKey,
@@ -375,7 +413,7 @@ export function FolderDetailsScreen({ folderId }: FolderDetailsScreenProps) {
         >
         <Animated.FlatList
           data={rows}
-          keyExtractor={(row) => row[0]?.id ?? "empty-row"}
+          keyExtractor={rowKeyExtractor}
           itemLayoutAnimation={itemLayoutAnimation}
           initialNumToRender={8}
           maxToRenderPerBatch={8}
@@ -453,36 +491,7 @@ export function FolderDetailsScreen({ folderId }: FolderDetailsScreenProps) {
               />
             )
           }
-          renderItem={({ item: row, index }) =>
-            viewMode === "grid" ? (
-              <View style={[styles.column, styles.gridRow]}>
-                {row.map((bookmark) => (
-                  <View key={bookmark.id} style={styles.gridItem}>
-                    <BookmarkCard
-                      bookmark={bookmark}
-                      variant="grid"
-                      onPress={openBookmark}
-                      onLongPress={setSelectedBookmark}
-                      onMorePress={setSelectedBookmark}
-                    />
-                  </View>
-                ))}
-              </View>
-            ) : (
-              <BookmarkCard
-                bookmark={row[0]}
-                variant={viewMode === "cards" ? "cards" : "list"}
-                segmentedRadius={
-                  viewMode === "list"
-                    ? getSegmentedItemRadius(index, rows.length)
-                    : undefined
-                }
-                onPress={openBookmark}
-                onLongPress={setSelectedBookmark}
-                onMorePress={setSelectedBookmark}
-              />
-            )
-          }
+          renderItem={renderRow}
         />
         </AnimatedLayoutChange>
       )}

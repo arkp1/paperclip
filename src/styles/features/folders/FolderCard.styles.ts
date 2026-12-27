@@ -7,6 +7,7 @@ export const styles = StyleSheet.create({
     width: "100%",
     minHeight: 120,
     borderRadius: shapes.cardRadius,
+    overflow: "hidden",
     paddingHorizontal: spacing[3],
     paddingVertical: spacing[3],
     justifyContent: "space-between",

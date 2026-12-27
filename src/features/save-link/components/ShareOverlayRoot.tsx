@@ -532,6 +532,8 @@ function ShareOverlayContent({
         style={[styles.sheetAnchor, { paddingBottom: bottomPadding }]}
       >
         <Animated.View
+          needsOffscreenAlphaCompositing
+          renderToHardwareTextureAndroid
           onTouchStart={cancelAutoDismiss}
           style={[
             styles.card,

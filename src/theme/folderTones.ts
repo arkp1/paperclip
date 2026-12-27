@@ -1,4 +1,5 @@
-import { folderColors, type FolderColorKey } from "./colors";
+import { DARK_SURFACE_BASE, folderColors, type FolderColorKey } from "./colors";
+import { hexToRgba, isAmoledColor, mixHex, parseHex, type Rgb } from "./colorMath";
 import type { ThemeScheme } from "./themes";
 
 export type FolderTone = {
@@ -13,24 +14,7 @@ export type FolderTone = {
   emblem: string;
 };
 
-type Rgb = { r: number; g: number; b: number };
 type Hsl = { h: number; s: number; l: number };
-
-function parseHex(hex: string): Rgb {
-  const normalized = hex.replace("#", "");
-  const full =
-    normalized.length === 3
-      ? normalized
-          .split("")
-          .map((part) => `${part}${part}`)
-          .join("")
-      : normalized;
-  return {
-    r: Number.parseInt(full.slice(0, 2), 16) / 255,
-    g: Number.parseInt(full.slice(2, 4), 16) / 255,
-    b: Number.parseInt(full.slice(4, 6), 16) / 255,
-  };
-}
 
 function rgbToHsl({ r, g, b }: Rgb): Hsl {
   const max = Math.max(r, g, b);
@@ -82,35 +66,45 @@ function hslToHex({ h, s, l }: Hsl): string {
   )}`;
 }
 
-function hexToRgba(hex: string, alpha: number): string {
-  const { r, g, b } = parseHex(hex);
-  return `rgba(${Math.round(r * 255)}, ${Math.round(g * 255)}, ${Math.round(
-    b * 255
-  )}, ${alpha})`;
-}
-
 function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
 }
+
+const folderToneCache = new Map<string, FolderTone>();
 
 /**
  * Generates a coordinated folder tone from the folder's persisted accent.
  * Derives card, border, shadow, and multi-layer peeking-paper icon colors
  * across Light, Dark, and AMOLED modes.
+ *
+ * Cached by primitive inputs so repeated renders across Home, Folders, and
+ * folder pickers avoid recomputing HSL/hex blends.
+ *
+ * In non-AMOLED Dark mode, cards are grounded on `surfaceContainer` with only
+ * a subtle ~8% wash of the folder's color so every tile stays cleanly elevated
+ * above the canvas and lets the peeking-paper icon pop.
  */
 export function folderTone(
   key: FolderColorKey,
   scheme: ThemeScheme,
-  appBackground: string
+  appBackground: string,
+  surfaceContainer?: string
 ): FolderTone {
+  const cacheKey = `${key}|${scheme}|${appBackground}|${surfaceContainer ?? ""}`;
+  const cached = folderToneCache.get(cacheKey);
+  if (cached) {
+    return cached;
+  }
+
   const seed = rgbToHsl(parseHex(folderColors[key].foreground));
-  const isAmoled =
-    parseHex(appBackground).r < 0.04 &&
-    parseHex(appBackground).g < 0.04 &&
-    parseHex(appBackground).b < 0.04;
+  const isAmoled = isAmoledColor(appBackground);
 
   if (scheme === "dark") {
-    const cardLightness = isAmoled ? 0.08 : 0.145;
+    const washSource = hslToHex({
+      h: seed.h,
+      s: clamp(seed.s * 0.85, 0.28, 0.62),
+      l: 0.56,
+    });
     const borderSource = hslToHex({
       h: seed.h,
       s: clamp(seed.s * 0.72, 0.24, 0.56),
@@ -126,13 +120,16 @@ export function folderTone(
       s: clamp(seed.s * 0.78, 0.28, 0.6),
       l: isAmoled ? 0.52 : 0.56,
     });
-    return {
-      card: hslToHex({
-        h: seed.h,
-        s: clamp(seed.s * 0.56, 0.14, 0.4),
-        l: cardLightness,
-      }),
-      border: hexToRgba(borderSource, isAmoled ? 0.24 : 0.2),
+    const card = isAmoled
+      ? mixHex(surfaceContainer ?? "#111111", washSource, 0.08)
+      : mixHex(
+          surfaceContainer ?? DARK_SURFACE_BASE.surfaceContainer,
+          washSource,
+          0.08
+        );
+    const result: FolderTone = {
+      card,
+      border: hexToRgba(borderSource, isAmoled ? 0.22 : 0.16),
       shadow: "rgba(0, 0, 0, 0.35)",
       iconContainer: hslToHex({
         h: seed.h,
@@ -146,13 +143,18 @@ export function folderTone(
       }),
       backFlap,
       frontPocket,
-      paper: "rgba(245, 242, 234, 0.88)",
+      paper: "rgba(245, 242, 234, 0.9)",
       emblem: hslToHex({
         h: seed.h,
         s: clamp(seed.s * 0.65, 0.18, 0.45),
         l: 0.17,
       }),
     };
+    if (folderToneCache.size > 128) {
+      folderToneCache.clear();
+    }
+    folderToneCache.set(cacheKey, result);
+    return result;
   }
 
   const borderSource = hslToHex({
@@ -170,7 +172,7 @@ export function folderTone(
     s: clamp(seed.s * 0.9, 0.32, 0.66),
     l: 0.7,
   });
-  return {
+  const result: FolderTone = {
     card: hslToHex({
       h: seed.h,
       s: clamp(seed.s * 0.56, 0.2, 0.46),
@@ -197,4 +199,9 @@ export function folderTone(
       l: 0.28,
     }),
   };
+  if (folderToneCache.size > 128) {
+    folderToneCache.clear();
+  }
+  folderToneCache.set(cacheKey, result);
+  return result;
 }

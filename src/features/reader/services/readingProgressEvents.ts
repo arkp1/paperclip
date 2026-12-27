@@ -1,3 +1,5 @@
+import { bumpLibraryRevision } from "@/core/database/libraryRevision";
+
 type ReadingProgressListener = (bookmarkId: string, progress: number) => void;
 
 const listeners = new Set<ReadingProgressListener>();
@@ -10,6 +12,7 @@ export function emitReadingProgress(
   bookmarkId: string,
   progress: number
 ): void {
+  bumpLibraryRevision();
   const normalized = Math.max(0, Math.min(1, progress));
   for (const listener of listeners) {
     listener(bookmarkId, normalized);

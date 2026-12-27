@@ -480,6 +480,8 @@ export function FolderNameSheet({
           accessibilityLabel="Dismiss create folder"
         />
         <Animated.View
+          needsOffscreenAlphaCompositing={reduceMotion}
+          renderToHardwareTextureAndroid={reduceMotion}
           style={[
             styles.sheet,
             {

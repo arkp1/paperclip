@@ -1,7 +1,7 @@
 import { View, type StyleProp, type ViewStyle } from "react-native";
 
 import { AppText } from "@/shared/ui/AppText";
-import { ScalePressable } from "@/shared/ui/ScalePressable";
+import { ExpressivePressable } from "@/shared/ui/ExpressivePressable";
 import { MaterialCommunityIcons, type IconName } from "@/shared/ui/icons";
 import { styles } from "@/styles/shared/ui/ActionRow.styles";
 import { useTheme } from "@/theme";
@@ -49,14 +49,19 @@ export function ActionRow({
   const resolvedTrailing = selected ? "check" : trailing;
 
   return (
-    <ScalePressable
+    <ExpressivePressable
       accessibilityRole={role}
       accessibilityLabel={label}
       accessibilityState={{ disabled, selected }}
       disabled={disabled}
       onPress={onPress}
-      scaleTo={0.97}
-      inkColor={destructive ? theme.colors.error : undefined}
+      onContainerColor={
+        destructive
+          ? theme.colors.error
+          : selected
+            ? theme.colors.onPrimaryContainer
+            : undefined
+      }
       style={[
         styles.row,
         selected
@@ -93,6 +98,6 @@ export function ActionRow({
           color={theme.colors.popupMuted}
         />
       ) : null}
-    </ScalePressable>
+    </ExpressivePressable>
   );
 }

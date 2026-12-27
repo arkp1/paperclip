@@ -362,6 +362,8 @@ export function SaveLinkSheet({
       />
       <Animated.View
         accessibilityViewIsModal
+        needsOffscreenAlphaCompositing={reduceMotion}
+        renderToHardwareTextureAndroid={reduceMotion}
         style={[
           styles.sheet,
           {

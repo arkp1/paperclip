@@ -64,6 +64,8 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       getSetting(AMOLED_SETTING_KEY),
       getSetting(FOLDER_TONAL_SETTING_KEY),
       getSetting(ACCENT_SETTING_KEY),
+      // Warm reader_open_links cache at launch so article taps navigate on frame 0.
+      getSetting("reader_open_links"),
     ])
       .then(
         ([

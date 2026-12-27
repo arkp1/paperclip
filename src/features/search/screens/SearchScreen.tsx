@@ -87,6 +87,26 @@ export function SearchScreen() {
     [router]
   );
 
+  const keyExtractor = useCallback((bookmark: BookmarkView) => bookmark.id, []);
+
+  const renderItem = useCallback(
+    ({ item, index }: { item: BookmarkView; index: number }) => (
+      <BookmarkCard
+        bookmark={item}
+        variant="list"
+        highlightQuery={trimmedQuery}
+        segmentedRadius={getSegmentedItemRadius(
+          index,
+          filteredResults.length
+        )}
+        onPress={openBookmark}
+        onLongPress={setSelectedBookmark}
+        onMorePress={setSelectedBookmark}
+      />
+    ),
+    [filteredResults.length, openBookmark, trimmedQuery]
+  );
+
   return (
     <Screen>
       <View style={styles.topBar}>
@@ -123,8 +143,8 @@ export function SearchScreen() {
 
       <FlatList
         data={filteredResults}
-        keyExtractor={(bookmark) => bookmark.id}
-        initialNumToRender={6}
+        keyExtractor={keyExtractor}
+        initialNumToRender={8}
         maxToRenderPerBatch={8}
         windowSize={7}
         updateCellsBatchingPeriod={50}
@@ -248,20 +268,7 @@ export function SearchScreen() {
             </AppText>
           ) : undefined
         }
-        renderItem={({ item, index }) => (
-          <BookmarkCard
-            bookmark={item}
-            variant="list"
-            highlightQuery={trimmedQuery}
-            segmentedRadius={getSegmentedItemRadius(
-              index,
-              filteredResults.length
-            )}
-            onPress={openBookmark}
-            onLongPress={setSelectedBookmark}
-            onMorePress={setSelectedBookmark}
-          />
-        )}
+        renderItem={renderItem}
       />
 
       <BookmarkActionsDialog

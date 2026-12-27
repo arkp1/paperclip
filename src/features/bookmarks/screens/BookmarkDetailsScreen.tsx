@@ -33,7 +33,7 @@ import { Button } from "@/shared/ui/Button";
 import { ErrorState } from "@/shared/ui/ErrorState";
 import { IconButton } from "@/shared/ui/IconButton";
 import { LoadingState } from "@/shared/ui/LoadingState";
-import { ScalePressable } from "@/shared/ui/ScalePressable";
+import { ExpressivePressable } from "@/shared/ui/ExpressivePressable";
 import { Screen } from "@/shared/ui/Screen";
 import { TopAppBar } from "@/shared/ui/TopAppBar";
 import { MaterialCommunityIcons } from "@/shared/ui/icons";
@@ -535,12 +535,12 @@ function CopyLinkButton({
         buttonStyle,
       ]}
     >
-      <ScalePressable
+      <ExpressivePressable
         accessibilityRole="button"
         accessibilityLabel={copied ? "Link copied" : "Copy link"}
         onPress={onPress}
-        scaleTo={0.96}
-        inkColor={copied ? copiedFg : baseFg}
+        onContainerColor={copied ? copiedFg : baseFg}
+        rippleVariant="circular"
         style={copyButtonStyles.touch}
       >
         <View style={copyButtonStyles.iconSlot}>
@@ -573,7 +573,7 @@ function CopyLinkButton({
             </AppText>
           </Animated.View>
         </View>
-      </ScalePressable>
+      </ExpressivePressable>
     </Animated.View>
   );
 }

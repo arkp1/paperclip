@@ -1,281 +1,245 @@
+import { memo, useId } from "react";
 import { StyleSheet, View } from "react-native";
+import Animated, {
+  useAnimatedProps,
+  type SharedValue,
+} from "react-native-reanimated";
+import Svg, { Circle, ClipPath, Defs, Path } from "react-native-svg";
 
 export type CollectionTileShape = "squircle" | "cookie9" | "gem" | "ghostish";
+
+const AnimatedCircle = Animated.createAnimatedComponent(Circle);
+
+/**
+ * Generates an exact smooth 9-sided wavy cookie path centered at (50, 50)
+ * inside a `0..100` viewBox using quadratic Bezier arcs alternating outer
+ * peaks (`R_out = 45.5`) and soft valleys (`R_in = 40.5`).
+ */
+function buildCookie9Path(): string {
+  const cx = 50;
+  const cy = 50;
+  const lobes = 9;
+  const rOut = 45.5;
+  const rIn = 40.5;
+  const pts: { x: number; y: number }[] = [];
+  const total = lobes * 2;
+  for (let i = 0; i < total; i += 1) {
+    const angle = (i / total) * Math.PI * 2 - Math.PI / 2;
+    const r = i % 2 === 0 ? rOut : rIn;
+    pts.push({
+      x: cx + r * Math.cos(angle),
+      y: cy + r * Math.sin(angle),
+    });
+  }
+
+  // Smooth closed quadratic curve through midpoints between alternating peaks & valleys
+  const mid = (a: { x: number; y: number }, b: { x: number; y: number }) => ({
+    x: (a.x + b.x) / 2,
+    y: (a.y + b.y) / 2,
+  });
+
+  const start = mid(pts[total - 1], pts[0]);
+  const segments: string[] = [`M ${start.x.toFixed(2)} ${start.y.toFixed(2)}`];
+  for (let i = 0; i < total; i += 1) {
+    const ctrl = pts[i];
+    const next = pts[(i + 1) % total];
+    const m = mid(ctrl, next);
+    segments.push(
+      `Q ${ctrl.x.toFixed(2)} ${ctrl.y.toFixed(2)} ${m.x.toFixed(2)} ${m.y.toFixed(2)}`
+    );
+  }
+  segments.push("Z");
+  return segments.join(" ");
+}
+
+/**
+ * Generates an upright plump 6-sided rounded hexagon (`apothem = 43`,
+ * `cornerR = 13.5`) centered at `(50, 50)` inside a `0..100` viewBox.
+ */
+function buildGemPath(): string {
+  const cx = 50;
+  const cy = 50;
+  const apothem = 43;
+  const cornerR = 13.5;
+  const cos30 = Math.cos(Math.PI / 6);
+  const rCenter = (apothem - cornerR) / cos30;
+
+  const commands: string[] = [];
+  for (let k = 0; k < 6; k += 1) {
+    const vAngle = ((-90 + k * 60) * Math.PI) / 180;
+    const prevNormal = ((-120 + k * 60) * Math.PI) / 180;
+    const nextNormal = ((-60 + k * 60) * Math.PI) / 180;
+
+    const arcCenterX = cx + rCenter * Math.cos(vAngle);
+    const arcCenterY = cy + rCenter * Math.sin(vAngle);
+
+    const startX = arcCenterX + cornerR * Math.cos(prevNormal);
+    const startY = arcCenterY + cornerR * Math.sin(prevNormal);
+    const endX = arcCenterX + cornerR * Math.cos(nextNormal);
+    const endY = arcCenterY + cornerR * Math.sin(nextNormal);
+
+    commands.push(
+      k === 0
+        ? `M ${startX.toFixed(2)} ${startY.toFixed(2)}`
+        : `L ${startX.toFixed(2)} ${startY.toFixed(2)}`
+    );
+    commands.push(
+      `A ${cornerR} ${cornerR} 0 0 1 ${endX.toFixed(2)} ${endY.toFixed(2)}`
+    );
+  }
+  commands.push("Z");
+  return commands.join(" ");
+}
+
+/**
+ * Rounded squircle spanning `x: 4.5..95.5, y: 4.5..95.5` (`91×91`, `r = 25.5`).
+ */
+function buildSquirclePath(): string {
+  const min = 4.5;
+  const max = 95.5;
+  const r = 25.5;
+  return [
+    `M ${min + r} ${min}`,
+    `L ${max - r} ${min}`,
+    `A ${r} ${r} 0 0 1 ${max} ${min + r}`,
+    `L ${max} ${max - r}`,
+    `A ${r} ${r} 0 0 1 ${max - r} ${max}`,
+    `L ${min + r} ${max}`,
+    `A ${r} ${r} 0 0 1 ${min} ${max - r}`,
+    `L ${min} ${min + r}`,
+    `A ${r} ${r} 0 0 1 ${min + r} ${min}`,
+    "Z",
+  ].join(" ");
+}
+
+/**
+ * Ghostish dome silhouette (`x: 8..92, y: 6..94`) with rounded bottom feet and
+ * a true transparent concave arch along the bottom edge.
+ */
+function buildGhostishPath(): string {
+  // Optical bounds: x: 8..92 (w=84), y: 6..94 (h=88)
+  // Top dome: semicircular arc centered at (50, 48), r=42 -> apex at y=6
+  // Bottom feet: left/right rounded corners (r=16) meeting a smooth upward concave arch
+  return [
+    "M 8 48",
+    "A 42 42 0 0 1 92 48",
+    "L 92 78",
+    "A 16 16 0 0 1 76 94",
+    "C 66 94 60 85 50 85",
+    "C 40 85 34 94 24 94",
+    "A 16 16 0 0 1 8 78",
+    "Z",
+  ].join(" ");
+}
+
+export const COLLECTION_SHAPE_PATHS: Record<CollectionTileShape, string> = {
+  squircle: buildSquirclePath(),
+  cookie9: buildCookie9Path(),
+  gem: buildGemPath(),
+  ghostish: buildGhostishPath(),
+};
 
 type CollectionShapeSurfaceProps = {
   shape: CollectionTileShape;
   width: number;
   height: number;
   fill: string;
-  cutoutColor?: string;
+  /** Optional SVG-clipped touch-origin ripple animation values (0..100 viewBox). */
+  inkColor?: string;
+  inkX?: SharedValue<number>;
+  inkY?: SharedValue<number>;
+  inkRadius?: SharedValue<number>;
+  inkOpacity?: SharedValue<number>;
 };
 
-const COOKIE9_LOBES = 9;
-
 /**
- * Renders all 4 full-tile Material 3 Expressive silhouettes inside the same
- * centered 1:1 undistorted square coordinate space (`s = min(width, height)`)
- * using pure React Native views (`react-native-svg` is not installed):
- * - `squircle`: `x: 4.5..95.5, y: 4.5..95.5` (`0.91s`)
- * - `cookie9`: `R_out = 0.455s, R_in ≈ 0.416s` (centered)
- * - `gem`: upright rounded hexagon (`x: 7..93, y: 2.4..97.6`, `cornerR = 0.135s`)
- * - `ghostish`: `x: 8..92, y: 6..94` (`0.84s × 0.88s`) + concave bottom arch
+ * Renders all 4 full-tile Material 3 Expressive silhouettes as true `<Svg>`
+ * vector paths inside a centered `0..100` `viewBox` with an exact matching
+ * `<Defs><ClipPath>` so touch-origin radial ink clips flush to every curve,
+ * lobe, vertex, and concave arch.
  */
-export function CollectionShapeSurface({
+export const CollectionShapeSurface = memo(function CollectionShapeSurface({
   shape,
   width,
   height,
   fill,
-  cutoutColor = "#FFFFFF",
+  inkColor,
+  inkX,
+  inkY,
+  inkRadius,
+  inkOpacity,
 }: CollectionShapeSurfaceProps) {
-  const s = Math.min(width, height);
-  const offsetX = (width - s) / 2;
-  const offsetY = (height - s) / 2;
+  const reactId = useId();
+  // Strip colons/special chars so Android react-native-svg url(#id) lookup always resolves.
+  const clipId = `m3e-${shape}-${reactId.replace(/[^a-zA-Z0-9_-]/g, "")}`;
+  const shapePath = COLLECTION_SHAPE_PATHS[shape];
+  const hasInk = Boolean(inkColor && inkX && inkY && inkRadius && inkOpacity);
 
-  if (shape === "cookie9") {
-    // 9-sided cookie: orbitR = 0.265s, lobeR = 0.19s
-    // Outer radius = 0.455s, valley radius ≈ 0.416s
-    const cx = s / 2;
-    const cy = s / 2;
-    const orbitR = s * 0.265;
-    const lobeR = s * 0.19;
-    const lobeD = lobeR * 2;
-    const coreR = s * 0.415;
-
-    const lobes: { left: number; top: number }[] = [];
-    for (let i = 0; i < COOKIE9_LOBES; i += 1) {
-      const angle = (i / COOKIE9_LOBES) * Math.PI * 2 - Math.PI / 2;
-      lobes.push({
-        left: cx + orbitR * Math.cos(angle) - lobeR,
-        top: cy + orbitR * Math.sin(angle) - lobeR,
-      });
-    }
-
-    return (
-      <View
-        pointerEvents="none"
-        style={[styles.fill, { width, height }]}
-        accessible={false}
-      >
-        <View
-          style={{
-            position: "absolute",
-            left: offsetX,
-            top: offsetY,
-            width: s,
-            height: s,
-          }}
-        >
-          <View
-            style={[
-              styles.absolute,
-              {
-                left: cx - coreR,
-                top: cy - coreR,
-                width: coreR * 2,
-                height: coreR * 2,
-                borderRadius: coreR,
-                backgroundColor: fill,
-              },
-            ]}
-          />
-          {lobes.map((lobe, index) => (
-            <View
-              key={index}
-              style={[
-                styles.absolute,
-                {
-                  left: lobe.left,
-                  top: lobe.top,
-                  width: lobeD,
-                  height: lobeD,
-                  borderRadius: lobeR,
-                  backgroundColor: fill,
-                },
-              ]}
-            />
-          ))}
-        </View>
-      </View>
-    );
-  }
-
-  if (shape === "gem") {
-    // Upright plump 6-sided rounded hexagon (vertices at -90° + k * 60°):
-    // apothem = 0.43s (x: 7..93), cornerR = 0.135s -> apex y: 2.4..97.6
-    const cx = s / 2;
-    const cy = s / 2;
-    const apothem = s * 0.43;
-    const cornerR = s * 0.135;
-    const cornerD = cornerR * 2;
-    const cos30 = Math.cos((30 * Math.PI) / 180);
-    const rCenter = (apothem - cornerR) / cos30;
-    const edgeLen = rCenter; // 2 * rCenter * sin(30°) = rCenter
-    const coreR = rCenter * 0.94;
-
-    const vertices: { left: number; top: number }[] = [];
-    const edges: {
-      left: number;
-      top: number;
-      width: number;
-      height: number;
-      rotateDeg: number;
-    }[] = [];
-
-    for (let k = 0; k < 6; k += 1) {
-      const vRad = ((-90 + k * 60) * Math.PI) / 180;
-      vertices.push({
-        left: cx + rCenter * Math.cos(vRad) - cornerR,
-        top: cy + rCenter * Math.sin(vRad) - cornerR,
-      });
-
-      const normalDeg = -60 + k * 60;
-      const nRad = (normalDeg * Math.PI) / 180;
-      const edgeW = edgeLen + 2;
-      const edgeH = apothem;
-      const midX = cx + (apothem / 2) * Math.cos(nRad);
-      const midY = cy + (apothem / 2) * Math.sin(nRad);
-      edges.push({
-        left: midX - edgeW / 2,
-        top: midY - edgeH / 2,
-        width: edgeW,
-        height: edgeH,
-        rotateDeg: normalDeg - 90,
-      });
-    }
-
-    return (
-      <View
-        pointerEvents="none"
-        style={[styles.fill, { width, height }]}
-        accessible={false}
-      >
-        <View
-          style={{
-            position: "absolute",
-            left: offsetX,
-            top: offsetY,
-            width: s,
-            height: s,
-          }}
-        >
-          {/* Solid interior core */}
-          <View
-            style={[
-              styles.absolute,
-              {
-                left: cx - coreR,
-                top: cy - coreR,
-                width: coreR * 2,
-                height: coreR * 2,
-                borderRadius: coreR,
-                backgroundColor: fill,
-              },
-            ]}
-          />
-          {/* 6 flat tangent edge strips */}
-          {edges.map((edge, index) => (
-            <View
-              key={`edge-${index}`}
-              style={[
-                styles.absolute,
-                {
-                  left: edge.left,
-                  top: edge.top,
-                  width: edge.width,
-                  height: edge.height,
-                  backgroundColor: fill,
-                  transform: [{ rotate: `${edge.rotateDeg}deg` }],
-                },
-              ]}
-            />
-          ))}
-          {/* 6 soft rounded vertex circles */}
-          {vertices.map((vertex, index) => (
-            <View
-              key={`v-${index}`}
-              style={[
-                styles.absolute,
-                {
-                  left: vertex.left,
-                  top: vertex.top,
-                  width: cornerD,
-                  height: cornerD,
-                  borderRadius: cornerR,
-                  backgroundColor: fill,
-                },
-              ]}
-            />
-          ))}
-        </View>
-      </View>
-    );
-  }
-
-  if (shape === "ghostish") {
-    // Optical bounds: x: 8..92 (0.84s), y: 6..94 (0.88s)
-    const bodyW = Math.round(s * 0.84);
-    const bodyH = Math.round(s * 0.88);
-    const domeR = Math.round(bodyW / 2);
-    const footR = Math.round(bodyW * 0.19);
-    const archW = Math.round(bodyW * 0.62);
-    const archH = archW;
-    const archLift = Math.round(bodyH * 0.085);
-
-    return (
-      <View
-        pointerEvents="none"
-        style={[styles.fillCenter, { width, height }]}
-        accessible={false}
-      >
-        <View
-          style={{
-            width: bodyW,
-            height: bodyH,
-            backgroundColor: fill,
-            borderTopLeftRadius: domeR,
-            borderTopRightRadius: domeR,
-            borderBottomLeftRadius: footR,
-            borderBottomRightRadius: footR,
-            overflow: "hidden",
-          }}
-        >
-          <View
-            style={[
-              styles.absolute,
-              {
-                left: (bodyW - archW) / 2,
-                bottom: -(archH - archLift),
-                width: archW,
-                height: archH,
-                borderRadius: archW / 2,
-                backgroundColor: cutoutColor,
-              },
-            ]}
-          />
-        </View>
-      </View>
-    );
-  }
-
-  // Squircle (All bookmarks): x: 4.5..95.5, y: 4.5..95.5 (0.91s) inside 1:1 frame
-  const sqSize = Math.round(s * 0.91);
-  const squircleRadius = Math.round(sqSize * 0.28);
   return (
     <View
       pointerEvents="none"
-      style={[styles.fillCenter, { width, height }]}
+      style={[styles.fill, { width, height }]}
       accessible={false}
     >
-      <View
-        style={{
-          width: sqSize,
-          height: sqSize,
-          backgroundColor: fill,
-          borderRadius: squircleRadius,
-        }}
-      />
+      <Svg
+        width={width}
+        height={height}
+        viewBox="0 0 100 100"
+        preserveAspectRatio="xMidYMid meet"
+      >
+        <Defs>
+          <ClipPath id={clipId}>
+            <Path d={shapePath} />
+          </ClipPath>
+        </Defs>
+        <Path d={shapePath} fill={fill} />
+        {hasInk ? (
+          <ClippedInkCircle
+            clipId={clipId}
+            fill={inkColor!}
+            inkX={inkX!}
+            inkY={inkY!}
+            inkRadius={inkRadius!}
+            inkOpacity={inkOpacity!}
+          />
+        ) : null}
+      </Svg>
     </View>
+  );
+});
+
+function ClippedInkCircle({
+  clipId,
+  fill,
+  inkX,
+  inkY,
+  inkRadius,
+  inkOpacity,
+}: {
+  clipId: string;
+  fill: string;
+  inkX: SharedValue<number>;
+  inkY: SharedValue<number>;
+  inkRadius: SharedValue<number>;
+  inkOpacity: SharedValue<number>;
+}) {
+  const animatedProps = useAnimatedProps(() => ({
+    cx: inkX.value,
+    cy: inkY.value,
+    r: inkRadius.value,
+    fillOpacity: inkOpacity.value,
+  }));
+
+  return (
+    <AnimatedCircle
+      clipPath={`url(#${clipId})`}
+      fill={fill}
+      cx={50}
+      cy={50}
+      r={0}
+      fillOpacity={0}
+      animatedProps={animatedProps}
+    />
   );
 }
 
@@ -284,15 +248,5 @@ const styles = StyleSheet.create({
     position: "absolute",
     top: 0,
     left: 0,
-  },
-  fillCenter: {
-    position: "absolute",
-    top: 0,
-    left: 0,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  absolute: {
-    position: "absolute",
   },
 });

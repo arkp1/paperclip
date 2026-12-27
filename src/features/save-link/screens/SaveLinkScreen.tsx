@@ -6,7 +6,6 @@ import {
   Keyboard,
   KeyboardAvoidingView,
   Platform,
-  Pressable,
   ScrollView,
   TextInput,
   View,
@@ -39,7 +38,7 @@ import { AppDialog } from "@/shared/ui/AppDialog";
 import { AppText } from "@/shared/ui/AppText";
 import { Button } from "@/shared/ui/Button";
 import { IconButton } from "@/shared/ui/IconButton";
-import { ScalePressable } from "@/shared/ui/ScalePressable";
+import { ExpressivePressable } from "@/shared/ui/ExpressivePressable";
 import { MaterialCommunityIcons } from "@/shared/ui/icons";
 import { Screen } from "@/shared/ui/Screen";
 import { TextField } from "@/shared/ui/TextField";
@@ -447,17 +446,12 @@ export function SaveLinkScreen({
                 style={[styles.urlInput, { color: theme.colors.onSurface }]}
               />
 
-              <Pressable
+              <ExpressivePressable
                 accessibilityRole="button"
                 accessibilityLabel={hasUrl ? "Clear URL" : "Paste link"}
                 onPress={hasUrl ? handleClearUrl : handlePaste}
-                android_ripple={{
-                  color: isDark
-                    ? "rgba(255, 255, 255, 0.14)"
-                    : "rgba(0, 0, 0, 0.10)",
-                  borderless: true,
-                  radius: 21,
-                }}
+                rippleVariant="borderless"
+                rippleRadius={21}
                 style={styles.urlIconButton}
               >
                 <MaterialCommunityIcons
@@ -469,7 +463,7 @@ export function SaveLinkScreen({
                       : theme.colors.primary
                   }
                 />
-              </Pressable>
+              </ExpressivePressable>
             </View>
 
             {urlError ? (
@@ -496,6 +490,8 @@ export function SaveLinkScreen({
 
           {showPreview ? (
             <Animated.View
+              needsOffscreenAlphaCompositing
+              renderToHardwareTextureAndroid
               entering={reduceMotion ? undefined : FadeInDown.duration(180)}
               style={[
                 styles.previewCard,
@@ -573,11 +569,10 @@ export function SaveLinkScreen({
               Save to folder
             </AppText>
 
-            <ScalePressable
+            <ExpressivePressable
               accessibilityRole="button"
               accessibilityLabel={`Save to folder: ${folderLabel}`}
               onPress={() => setFolderPickerVisible(true)}
-              scaleTo={0.99}
               style={[
                 styles.folderRow,
                 {
@@ -608,7 +603,7 @@ export function SaveLinkScreen({
                 size={22}
                 color={theme.colors.onSurfaceVariant}
               />
-            </ScalePressable>
+            </ExpressivePressable>
           </View>
 
           {saveError ? (

@@ -11,6 +11,7 @@ export const styles = StyleSheet.create({
     paddingHorizontal: spacing[3],
     paddingVertical: spacing[2],
     borderRadius: shapes.menuItem,
+    overflow: "hidden",
   },
   copy: {
     flex: 1,

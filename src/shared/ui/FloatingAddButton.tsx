@@ -7,7 +7,7 @@ import Animated, {
 } from "react-native-reanimated";
 
 import { AppText } from "@/shared/ui/AppText";
-import { ScalePressable } from "@/shared/ui/ScalePressable";
+import { ExpressivePressable } from "@/shared/ui/ExpressivePressable";
 import { useFloatingNavigationInset } from "@/shared/ui/FloatingBottomNavigation";
 import { useReducedMotion } from "@/shared/hooks/useReducedMotion";
 import { MaterialCommunityIcons } from "@/shared/ui/icons";
@@ -50,12 +50,11 @@ export function FloatingAddButton({
   }));
 
   return (
-    <ScalePressable
+    <ExpressivePressable
       accessibilityRole="button"
       accessibilityLabel="Save a link"
       onPress={onPress}
-      scaleTo={1}
-      inkColor={theme.colors.onPrimary}
+      onContainerColor={theme.colors.onPrimary}
       style={[
         styles.fab,
         {
@@ -75,6 +74,6 @@ export function FloatingAddButton({
           Save link
         </AppText>
       </Animated.View>
-    </ScalePressable>
+    </ExpressivePressable>
   );
 }

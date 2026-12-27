@@ -35,7 +35,7 @@ function createTheme(
 
   return {
     scheme,
-    colors: applyAccent(base, accent, scheme),
+    colors: applyAccent(base, accent, scheme, amoled),
     typography,
     spacing,
     shapes,

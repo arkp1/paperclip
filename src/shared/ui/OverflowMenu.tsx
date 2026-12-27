@@ -146,6 +146,7 @@ export function OverflowMenu({
       />
       <Animated.View
         accessibilityViewIsModal
+        needsOffscreenAlphaCompositing
         renderToHardwareTextureAndroid
         style={[
           styles.menu,

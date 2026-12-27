@@ -1,3 +1,4 @@
+import { memo, useCallback } from "react";
 import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Animated, {
@@ -11,7 +12,7 @@ import { useReaderAudioInset } from "@/features/reader/audio/ReaderAudioProvider
 
 import { useReducedMotion } from "@/shared/hooks/useReducedMotion";
 import { AppText } from "@/shared/ui/AppText";
-import { ScalePressable } from "@/shared/ui/ScalePressable";
+import { ExpressivePressable } from "@/shared/ui/ExpressivePressable";
 import { haptics } from "@/shared/utils/haptics";
 import { MaterialCommunityIcons, type IconName } from "@/shared/ui/icons";
 import {
@@ -89,7 +90,7 @@ type MainTabBarProps = {
  * selection pill all read the same shared progress value as the page row, so
  * the indicator moves continuously with the finger instead of snapping.
  */
-export function MainTabBar({
+function MainTabBarComponent({
   activeIndex,
   onSelect,
   scrollProgress,
@@ -102,33 +103,48 @@ export function MainTabBar({
   const pillStyle = useAnimatedStyle(() => {
     const p = Math.max(0, Math.min(PAGE_COUNT - 1, scrollProgress.value));
 
-    let x = CAPSULE_PADDING;
-    const xs: number[] = [];
-    const widths: number[] = [];
+    // Scalar math (no array allocations per frame on the UI thread).
+    const w0 = INACTIVE_WIDTH + ACTIVE_EXTRA_WIDTH * Math.max(0, 1 - Math.abs(p));
+    const w1 = INACTIVE_WIDTH + ACTIVE_EXTRA_WIDTH * Math.max(0, 1 - Math.abs(p - 1));
+    const w2 = INACTIVE_WIDTH + ACTIVE_EXTRA_WIDTH * Math.max(0, 1 - Math.abs(p - 2));
+    const x0 = CAPSULE_PADDING;
+    const x1 = x0 + w0 + ITEM_GAP;
+    const x2 = x1 + w1 + ITEM_GAP;
 
-    for (let index = 0; index < PAGE_COUNT; index += 1) {
-      const focus = Math.max(0, 1 - Math.abs(p - index));
-      const width = INACTIVE_WIDTH + ACTIVE_EXTRA_WIDTH * focus;
-      xs.push(x);
-      widths.push(width);
-      x += width + ITEM_GAP;
+    let fromX: number = x0;
+    let toX: number = x0;
+    let fromW: number = w0;
+    let toW: number = w0;
+    let fraction = 0;
+
+    if (p <= 1) {
+      fromX = x0;
+      toX = x1;
+      fromW = w0;
+      toW = w1;
+      fraction = p;
+    } else {
+      fromX = x1;
+      toX = x2;
+      fromW = w1;
+      toW = w2;
+      fraction = p - 1;
     }
-
-    const fromIndex = Math.floor(p);
-    const toIndex = Math.ceil(p);
-    const fraction = p - fromIndex;
-
-    const fromX = xs[fromIndex] ?? CAPSULE_PADDING;
-    const toX = xs[toIndex] ?? fromX;
-    const fromWidth = widths[fromIndex] ?? INACTIVE_WIDTH;
-    const toWidth = widths[toIndex] ?? fromWidth;
 
     return {
       transform: [{ translateX: fromX + (toX - fromX) * fraction - 2 }],
-      width: fromWidth + (toWidth - fromWidth) * fraction + 4,
+      width: fromW + (toW - fromW) * fraction + 4,
       opacity: 1,
     };
   });
+
+  const handlePressTab = useCallback(
+    (key: MainTabKey) => {
+      haptics.selection();
+      onSelect(key);
+    },
+    [onSelect]
+  );
 
   return (
     <View
@@ -161,16 +177,15 @@ export function MainTabBar({
         {TABS.map((tab, index) => (
           <TabItem
             key={tab.key}
+            tabKey={tab.key}
             index={index}
             label={tab.label}
-            icon={{ active: tab.activeIcon, inactive: tab.icon }}
+            activeIcon={tab.activeIcon}
+            inactiveIcon={tab.icon}
             isFocused={activeIndex === index}
             scrollProgress={scrollProgress}
             reduceMotion={reduceMotion}
-            onPress={() => {
-              haptics.selection();
-              onSelect(tab.key);
-            }}
+            onSelect={handlePressTab}
           />
         ))}
       </View>
@@ -178,27 +193,36 @@ export function MainTabBar({
   );
 }
 
+export const MainTabBar = memo(MainTabBarComponent);
+
 type TabItemProps = {
+  tabKey: MainTabKey;
   index: number;
   label: string;
-  icon: { active: IconName; inactive: IconName };
+  activeIcon: IconName;
+  inactiveIcon: IconName;
   isFocused: boolean;
   scrollProgress: SharedValue<number>;
   reduceMotion: boolean;
-  onPress: () => void;
+  onSelect: (key: MainTabKey) => void;
 };
 
-function TabItem({
+const TabItem = memo(function TabItem({
+  tabKey,
   index,
   label,
-  icon,
+  activeIcon,
+  inactiveIcon,
   isFocused,
   scrollProgress,
   reduceMotion,
-  onPress,
+  onSelect,
 }: TabItemProps) {
   const { theme } = useTheme();
   const { colors } = theme;
+  const handlePress = useCallback(() => {
+    onSelect(tabKey);
+  }, [onSelect, tabKey]);
 
   const widthStyle = useAnimatedStyle(() => ({
     width:
@@ -239,17 +263,18 @@ function TabItem({
 
   return (
     <Animated.View style={widthStyle}>
-      <ScalePressable
+      <ExpressivePressable
         accessibilityRole="tab"
         accessibilityLabel={`${label} tab`}
         accessibilityState={{ selected: isFocused }}
-        onPress={onPress}
-        scaleTo={0.94}
+        onPress={handlePress}
+        rippleVariant="circular"
+        onContainerColor={isFocused ? colors.onAccentContainer : undefined}
         style={[styles.item, { gap: 0 }]}
       >
         <Animated.View style={iconStyle}>
           <AnimatedIcon
-            name={isFocused ? icon.active : icon.inactive}
+            name={isFocused ? activeIcon : inactiveIcon}
             size={isFocused ? 23 : 22}
             animatedProps={iconProps}
           />
@@ -265,7 +290,7 @@ function TabItem({
             {label}
           </AppText>
         </Animated.View>
-      </ScalePressable>
+      </ExpressivePressable>
     </Animated.View>
   );
-}
+});

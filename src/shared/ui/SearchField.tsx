@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ComponentRef } from "react";
 import { TextInput, View } from "react-native";
 
-import { ScalePressable } from "@/shared/ui/ScalePressable";
+import { ExpressivePressable } from "@/shared/ui/ExpressivePressable";
 import { MaterialCommunityIcons } from "@/shared/ui/icons";
 import { styles } from "@/styles/shared/ui/SearchField.styles";
 import { shapes, useTheme } from "@/theme";
@@ -81,15 +81,15 @@ export function SearchField({
       />
 
       {hasValue ? (
-        <ScalePressable
+        <ExpressivePressable
           accessibilityRole="button"
           accessibilityLabel="Clear search"
           onPress={() => {
             onChangeText("");
             inputRef.current?.focus();
           }}
-          scaleTo={0.9}
-          inkColor={theme.colors.onSurfaceVariant}
+          rippleVariant="borderless"
+          rippleRadius={20}
           style={styles.clearButton}
         >
           <View
@@ -104,7 +104,7 @@ export function SearchField({
               color={theme.colors.onSurfaceVariant}
             />
           </View>
-        </ScalePressable>
+        </ExpressivePressable>
       ) : null}
     </View>
   );

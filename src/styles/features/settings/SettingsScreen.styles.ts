@@ -70,6 +70,7 @@ export const styles = StyleSheet.create({
   destructiveButton: {
     minHeight: 50,
     borderRadius: shapes.pillRadius,
+    overflow: "hidden",
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",

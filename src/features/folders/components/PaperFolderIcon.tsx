@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { StyleSheet, View } from "react-native";
 
 import { resolveFolderIconName } from "@/features/folders/folderIcons";
@@ -24,7 +25,7 @@ type PaperFolderIconProps = {
  *   3. Front pocket with soft top sheen & subtle separation
  *   4. Optional custom embossed emblem centered on the front pocket
  */
-export function PaperFolderIcon({
+export const PaperFolderIcon = memo(function PaperFolderIcon({
   colorKey,
   iconKey,
   size = 44,
@@ -34,7 +35,8 @@ export function PaperFolderIcon({
   const tone = folderTone(
     resolvedColor,
     theme.scheme,
-    theme.colors.background
+    theme.colors.background,
+    theme.colors.surfaceContainer
   );
   const emblemName = resolveFolderIconName(iconKey);
 
@@ -138,7 +140,7 @@ export function PaperFolderIcon({
       </View>
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   pocket: {

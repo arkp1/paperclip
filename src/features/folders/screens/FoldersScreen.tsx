@@ -34,7 +34,7 @@ import { ErrorState } from "@/shared/ui/ErrorState";
 import { useFloatingNavigationInset } from "@/shared/ui/FloatingBottomNavigation";
 import type { MenuAnchor } from "@/shared/ui/MenuAnchor";
 import { LoadingState } from "@/shared/ui/LoadingState";
-import { ScalePressable } from "@/shared/ui/ScalePressable";
+import { ExpressivePressable } from "@/shared/ui/ExpressivePressable";
 import { Screen } from "@/shared/ui/Screen";
 import { MaterialCommunityIcons } from "@/shared/ui/icons";
 import { useReducedMotion } from "@/shared/hooks/useReducedMotion";
@@ -224,6 +224,50 @@ export function FoldersScreen() {
     []
   );
 
+  const openAllBookmarks = useCallback(
+    () => router.push("/bookmarks/all"),
+    [router]
+  );
+  const openFavorites = useCallback(
+    () => router.push("/bookmarks/favourites"),
+    [router]
+  );
+  const openUncategorized = useCallback(
+    () => router.push("/bookmarks/uncategorized"),
+    [router]
+  );
+  const openPrivate = useCallback(
+    () =>
+      router.push({
+        pathname: "/folders/private",
+        params: { unlock: "1" },
+      }),
+    [router]
+  );
+
+  const folderRowKeyExtractor = useCallback(
+    (row: Folder[]) => row[0]?.id ?? "folder-row",
+    []
+  );
+
+  const renderFolderRow = useCallback(
+    ({ item: row }: { item: Folder[] }) => (
+      <View style={[{ flexDirection: "row" }, styles.gridRow]}>
+        {row.map((folder) => (
+          <View key={folder.id} style={styles.gridCell}>
+            <FolderCard
+              folder={folder}
+              onPress={openFolder}
+              onMore={openFolderActions}
+            />
+          </View>
+        ))}
+        {row.length === 1 ? <View style={styles.gridSpacer} /> : null}
+      </View>
+    ),
+    [openFolder, openFolderActions]
+  );
+
   // Build 2-column rows cleanly so odd folder counts stay balanced.
   const folderRows = useMemo(() => {
     const rows: Folder[][] = [];
@@ -261,15 +305,15 @@ export function FoldersScreen() {
           </View>
         </View>
 
-        <ScalePressable
+        <ExpressivePressable
           accessibilityRole="button"
           accessibilityLabel="New folder"
           onPress={() => {
             haptics.light();
             setCreateVisible(true);
           }}
-          scaleTo={0.95}
-          inkColor={theme.colors.onAccentContainer}
+          rippleVariant="circular"
+          onContainerColor={theme.colors.onAccentContainer}
           style={[
             styles.newButton,
             { backgroundColor: theme.colors.accentContainer },
@@ -287,13 +331,13 @@ export function FoldersScreen() {
           >
             New
           </AppText>
-        </ScalePressable>
+        </ExpressivePressable>
       </View>
 
       <Animated.FlatList
         data={folderRows}
         scrollEventThrottle={16}
-        keyExtractor={(row) => row[0]?.id ?? "folder-row"}
+        keyExtractor={folderRowKeyExtractor}
         itemLayoutAnimation={itemLayoutAnimation}
         initialNumToRender={8}
         maxToRenderPerBatch={8}
@@ -326,7 +370,7 @@ export function FoldersScreen() {
                   tone="accent"
                   width={tileWidth}
                   height={tileHeight}
-                  onPress={() => router.push("/bookmarks/all")}
+                  onPress={openAllBookmarks}
                 />
                 <SmartCollectionCard
                   icon="heart-outline"
@@ -335,7 +379,7 @@ export function FoldersScreen() {
                   tone="favorites"
                   width={tileWidth}
                   height={tileHeight}
-                  onPress={() => router.push("/bookmarks/favourites")}
+                  onPress={openFavorites}
                 />
               </View>
               <View style={styles.shortcutsRow}>
@@ -346,7 +390,7 @@ export function FoldersScreen() {
                   tone="uncategorized"
                   width={tileWidth}
                   height={tileHeight}
-                  onPress={() => router.push("/bookmarks/uncategorized")}
+                  onPress={openUncategorized}
                 />
                 <SmartCollectionCard
                   icon={isUnlocked ? "lock-open-outline" : "lock-outline"}
@@ -355,12 +399,7 @@ export function FoldersScreen() {
                   tone="private"
                   width={tileWidth}
                   height={tileHeight}
-                  onPress={() =>
-                    router.push({
-                      pathname: "/folders/private",
-                      params: { unlock: "1" },
-                    })
-                  }
+                  onPress={openPrivate}
                 />
               </View>
             </View>
@@ -402,20 +441,7 @@ export function FoldersScreen() {
             />
           )
         }
-        renderItem={({ item: row }) => (
-          <View style={[{ flexDirection: "row" }, styles.gridRow]}>
-            {row.map((folder) => (
-              <View key={folder.id} style={styles.gridCell}>
-                <FolderCard
-                  folder={folder}
-                  onPress={openFolder}
-                  onMore={openFolderActions}
-                />
-              </View>
-            ))}
-            {row.length === 1 ? <View style={styles.gridSpacer} /> : null}
-          </View>
-        )}
+        renderItem={renderFolderRow}
       />
 
       <FolderNameSheet

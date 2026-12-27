@@ -1,3 +1,5 @@
+import { bumpLibraryRevision } from "@/core/database/libraryRevision";
+
 type BookmarkChangeListener = (bookmarkIds: ReadonlySet<string>) => void;
 
 const listeners = new Set<BookmarkChangeListener>();
@@ -22,6 +24,7 @@ function flush(): void {
  * rerun their list query once per item.
  */
 export function emitBookmarkChanged(bookmarkId: string): void {
+  bumpLibraryRevision();
   pendingIds.add(bookmarkId);
   if (flushTimer) {
     return;
