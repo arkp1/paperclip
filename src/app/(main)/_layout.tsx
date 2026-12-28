@@ -60,28 +60,6 @@ function SwipeMainShell() {
     setSaveVisible(false);
   }, []);
 
-  useEffect(() => {
-    const subscription = BackHandler.addEventListener(
-      "hardwareBackPress",
-      () => {
-        if (pathname === "/folders" || pathname === "/settings") {
-          router.navigate("/");
-          return true;
-        }
-        if (pathname === "/") {
-          BackHandler.exitApp();
-          return true;
-        }
-        if (!router.canGoBack()) {
-          router.replace("/");
-          return true;
-        }
-        return false;
-      }
-    );
-    return () => subscription.remove();
-  }, [pathname, router]);
-
   return (
     <View style={{ flex: 1 }}>
       <MainSwipePager

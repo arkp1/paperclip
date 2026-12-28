@@ -103,7 +103,7 @@ export function ReaderImageViewer({
       0,
       { duration, easing: Easing.out(Easing.cubic) },
       (finished) => {
-        if (finished && !visibleRef.current) {
+        if (finished) {
           runOnJS(finishClose)();
         }
       }

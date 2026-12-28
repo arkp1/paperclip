@@ -22,6 +22,8 @@ export type MainTabRouteSyncParams = {
   targetPath: MainTabPath;
   currentPathname: string;
   isMainShellFocused: boolean;
+  /** Optional currently selected pager tab index to prevent stale delayed syncs. */
+  activeIndex?: number;
   /** Optional token captured when the transition started. */
   startedToken?: number;
   currentToken?: number;
@@ -37,10 +39,14 @@ export function shouldSyncMainTabRoute({
   targetPath,
   currentPathname,
   isMainShellFocused,
+  activeIndex,
   startedToken,
   currentToken,
 }: MainTabRouteSyncParams): boolean {
   if (!isMainShellFocused) {
+    return false;
+  }
+  if (activeIndex !== undefined && activeIndex !== targetIndex) {
     return false;
   }
   if (

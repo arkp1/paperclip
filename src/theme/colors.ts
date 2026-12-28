@@ -172,6 +172,8 @@ export const amoledColors: ColorScheme = {
   popup: "#1A1A1D",
   popupBorder: "rgba(255, 255, 255, 0.08)",
   popupMuted: "#B9B3C4",
+  secondaryContainer: "#395B58",
+  tertiaryContainer: "#68464B",
   errorContainer: "#361E1F",
   onErrorContainer: "#FAD1CB",
   inverseSurface: "#F4F0FA",

@@ -36,6 +36,7 @@ export function useFolders() {
       loadedRevisionRef.current = startRevision;
       setState({ folders, status: "ready", errorMessage: null });
     } catch (error) {
+      loadedRevisionRef.current = -1;
       console.warn("Could not load folders.", error);
       setState((previous) => ({
         folders: previous.folders,

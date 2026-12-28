@@ -45,6 +45,7 @@ export function useCollectionCounts() {
         status: "ready",
       });
     } catch (error) {
+      loadedRevisionRef.current = -1;
       console.warn("Could not load bookmark counts.", error);
       setState((previous) => ({ ...previous, status: "error" }));
     }
