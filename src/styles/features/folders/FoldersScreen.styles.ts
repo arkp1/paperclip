@@ -6,18 +6,18 @@ export const styles = StyleSheet.create({
   listContent: {
     paddingHorizontal: spacing[4],
     paddingTop: spacing[2],
-    gap: 10,
+    gap: 12,
   },
   header: {
-    gap: 20,
+    gap: 18,
     marginBottom: spacing[1],
   },
   shortcutsGrid: {
-    gap: 12,
+    gap: 10,
   },
   shortcutsRow: {
     flexDirection: "row",
-    gap: 12,
+    gap: 10,
   },
   titleBar: {
     paddingHorizontal: spacing[4],
@@ -71,7 +71,7 @@ export const styles = StyleSheet.create({
     fontVariant: ["tabular-nums"],
   },
   gridRow: {
-    gap: 10,
+    gap: 12,
   },
   gridCell: {
     flex: 1,

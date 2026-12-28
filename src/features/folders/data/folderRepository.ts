@@ -38,6 +38,10 @@ import type {
   Folder,
   FolderDeleteStrategy,
 } from "@/features/folders/types";
+import {
+  buildFolderPreviewMap,
+  FOLDER_PREVIEW_MAX_IMAGES,
+} from "@/features/folders/utils/folderPreviewMap";
 import { validateFolderName } from "@/features/folders/validation";
 
 type FolderRow = {
@@ -95,8 +99,9 @@ function mapFolderRow(row: FolderRow): Folder {
 }
 
 /**
- * Fetches up to 3 recent non-null bookmark preview paths per public folder
- * in a single SQLite query (no N+1 per card).
+ * Fetches up to 3 recent distinct non-null bookmark preview paths and unread
+ * counts per public folder using batched SQLite queries (zero N+1 per card).
+ * Private folders are strictly excluded and always receive `[]`.
  */
 async function attachFolderPreviewThumbnails(
   folders: Folder[]
@@ -104,45 +109,99 @@ async function attachFolderPreviewThumbnails(
   if (folders.length === 0) {
     return folders;
   }
-  const database = await getDatabase();
-  try {
-    const rows = await database.getAllAsync<{
-      folderId: string;
-      previewImagePath: string;
-    }>(
-      `SELECT folderId, previewImagePath
-       FROM (
-         SELECT
-           b.folder_id AS folderId,
-           b.preview_image_path AS previewImagePath,
-           ROW_NUMBER() OVER (
-             PARTITION BY b.folder_id
-             ORDER BY b.created_at DESC
-           ) AS rn
-         FROM bookmarks b
-         INNER JOIN folders f ON f.id = b.folder_id
-         WHERE f.is_private = 0
-           AND b.preview_image_path IS NOT NULL
-           AND TRIM(b.preview_image_path) != ''
-           AND ${PUBLIC_BOOKMARK_TRANSFER_FILTER}
-       )
-       WHERE rn <= 3`
-    );
-    const byFolder = new Map<string, string[]>();
-    for (const row of rows) {
-      const list = byFolder.get(row.folderId);
-      if (list) {
-        if (list.length < 3) {
-          list.push(row.previewImagePath);
-        }
-      } else {
-        byFolder.set(row.folderId, [row.previewImagePath]);
-      }
-    }
+  const publicIds = folders
+    .filter((folder) => !folder.isPrivate)
+    .map((folder) => folder.id);
+  if (publicIds.length === 0) {
     return folders.map((folder) => ({
       ...folder,
-      previewThumbnails: byFolder.get(folder.id) ?? [],
+      previewThumbnails: [],
+      unreadCount: null,
     }));
+  }
+
+  const database = await getDatabase();
+  const placeholders = publicIds.map(() => "?").join(", ");
+  try {
+    const [previewRows, progressRows] = await Promise.all([
+      database.getAllAsync<{
+        folderId: string;
+        previewImagePath: string;
+      }>(
+        `SELECT folderId, previewImagePath
+         FROM (
+           SELECT
+             b.folder_id AS folderId,
+             b.preview_image_path AS previewImagePath,
+             ROW_NUMBER() OVER (
+               PARTITION BY b.folder_id
+               ORDER BY MAX(b.created_at) DESC
+             ) AS rn
+           FROM bookmarks b
+           INNER JOIN folders f ON f.id = b.folder_id
+           WHERE f.is_private = 0
+             AND b.folder_id IN (${placeholders})
+             AND b.preview_image_path IS NOT NULL
+             AND TRIM(b.preview_image_path) != ''
+             AND ${PUBLIC_BOOKMARK_TRANSFER_FILTER}
+           GROUP BY b.folder_id, b.preview_image_path
+         )
+         WHERE rn <= 3
+         ORDER BY folderId, rn ASC`,
+        ...publicIds
+      ),
+      database
+        .getAllAsync<{
+          folderId: string;
+          readingProgressRaw: string | null;
+        }>(
+          `SELECT
+             b.folder_id AS folderId,
+             s.value AS readingProgressRaw
+           FROM bookmarks b
+           INNER JOIN folders f ON f.id = b.folder_id
+           LEFT JOIN app_settings s ON s.key = 'reader_progress:' || b.id
+           WHERE f.is_private = 0
+             AND b.folder_id IN (${placeholders})
+             AND ${PUBLIC_BOOKMARK_TRANSFER_FILTER}`,
+          ...publicIds
+        )
+        .catch(() => []),
+    ]);
+
+    const byFolder = new Map<string, string[]>();
+    for (const row of previewRows) {
+      const trimmed = row.previewImagePath.trim();
+      if (!trimmed) {
+        continue;
+      }
+      const list = byFolder.get(row.folderId);
+      if (list) {
+        if (list.length < FOLDER_PREVIEW_MAX_IMAGES && !list.includes(trimmed)) {
+          list.push(trimmed);
+        }
+      } else {
+        byFolder.set(row.folderId, [trimmed]);
+      }
+    }
+
+    const previewStats = buildFolderPreviewMap(progressRows);
+
+    return folders.map((folder) => {
+      if (folder.isPrivate) {
+        return {
+          ...folder,
+          previewThumbnails: [],
+          unreadCount: null,
+        };
+      }
+      const stats = previewStats.get(folder.id);
+      return {
+        ...folder,
+        previewThumbnails: byFolder.get(folder.id) ?? [],
+        unreadCount: stats ? stats.unreadCount : 0,
+      };
+    });
   } catch {
     // Graceful fallback if window functions are unavailable on an older build.
     return folders;
@@ -192,7 +251,7 @@ export async function getRecentFolders(limit: number): Promise<Folder[]> {
      LIMIT ?`,
     limit
   );
-  return rows.map(mapFolderRow);
+  return attachFolderPreviewThumbnails(rows.map(mapFolderRow));
 }
 
 export async function setFolderColor(

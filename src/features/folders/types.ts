@@ -12,7 +12,9 @@ export type Folder = {
   updatedAt: number;
   /** Null while a private folder's count is deliberately hidden. */
   bookmarkCount: number | null;
-  /** Up to 3 recent bookmark preview image paths (populated in one batch query). */
+  /** Number of unread bookmarks in this public folder (populated in batch). */
+  unreadCount?: number | null;
+  /** Up to 3 recent distinct bookmark preview image paths (populated in batch). */
   previewThumbnails?: string[];
 };
 

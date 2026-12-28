@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { RefreshControl, useWindowDimensions, View } from "react-native";
+import { RefreshControl, View } from "react-native";
 import Animated, { Easing, LinearTransition } from "react-native-reanimated";
 import { useRouter } from "expo-router";
 
@@ -8,7 +8,7 @@ import { subscribeCreateFolder } from "@/features/folders/createFolderEvents";
 import { describeFolderError } from "@/features/folders/errors";
 import { DeleteFolderDialog } from "@/features/folders/components/DeleteFolderDialog";
 import { FolderActionsDialog } from "@/features/folders/components/FolderActionsDialog";
-import { FolderCard } from "@/features/folders/components/FolderCard";
+import { PeekingFolderCard } from "@/features/folders/components/PeekingFolderCard";
 import { FolderNameDialog } from "@/features/folders/components/FolderNameDialog";
 import { FolderNameSheet } from "@/features/folders/components/FolderNameSheet";
 import { SmartCollectionCard } from "@/features/folders/components/SmartCollectionCard";
@@ -45,14 +45,12 @@ import { spacing, useTheme, type FolderColorKey } from "@/theme";
 
 export function FoldersScreen() {
   const { theme } = useTheme();
-  const { width: windowWidth } = useWindowDimensions();
   const reduceMotion = useReducedMotion();
   const router = useRouter();
   const bottomInset = useFloatingNavigationInset();
   const { isUnlocked } = usePrivateSpaceSession();
 
-  const tileWidth = Math.floor((windowWidth - spacing[4] * 2 - 12) / 2);
-  const tileHeight = Math.max(152, Math.min(168, Math.round(tileWidth * 0.94)));
+  const tileHeight = 80;
 
   const {
     folders,
@@ -255,8 +253,9 @@ export function FoldersScreen() {
       <View style={[{ flexDirection: "row" }, styles.gridRow]}>
         {row.map((folder) => (
           <View key={folder.id} style={styles.gridCell}>
-            <FolderCard
+            <PeekingFolderCard
               folder={folder}
+              variant="grid"
               onPress={openFolder}
               onMore={openFolderActions}
             />
@@ -346,7 +345,7 @@ export function FoldersScreen() {
         removeClippedSubviews={false}
         contentContainerStyle={[
           styles.listContent,
-          { paddingBottom: bottomInset },
+          { paddingBottom: bottomInset + spacing[4] },
         ]}
         refreshControl={
           <RefreshControl
@@ -360,7 +359,7 @@ export function FoldersScreen() {
         }
         ListHeaderComponent={
           <View style={styles.header}>
-            {/* 2×2 Full-Tile M3 Expressive Shape-Coded Shortcuts */}
+            {/* Compact 2×2 M3 Expressive Smart-Collection Bento */}
             <View style={styles.shortcutsGrid}>
               <View style={styles.shortcutsRow}>
                 <SmartCollectionCard
@@ -368,7 +367,6 @@ export function FoldersScreen() {
                   title="All bookmarks"
                   count={allCount}
                   tone="accent"
-                  width={tileWidth}
                   height={tileHeight}
                   onPress={openAllBookmarks}
                 />
@@ -377,7 +375,6 @@ export function FoldersScreen() {
                   title="Favorites"
                   count={favoriteCount}
                   tone="favorites"
-                  width={tileWidth}
                   height={tileHeight}
                   onPress={openFavorites}
                 />
@@ -388,16 +385,14 @@ export function FoldersScreen() {
                   title="Uncategorized"
                   count={uncategorizedCount}
                   tone="uncategorized"
-                  width={tileWidth}
                   height={tileHeight}
                   onPress={openUncategorized}
                 />
                 <SmartCollectionCard
                   icon={isUnlocked ? "lock-open-outline" : "lock-outline"}
-                  title="Private"
+                  title="Vault"
                   statusLabel={isUnlocked ? "Unlocked" : "Locked"}
                   tone="private"
-                  width={tileWidth}
                   height={tileHeight}
                   onPress={openPrivate}
                 />

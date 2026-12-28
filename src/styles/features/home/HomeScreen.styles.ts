@@ -89,25 +89,6 @@ export const styles = StyleSheet.create({
     gap: 10,
     paddingBottom: 2,
   },
-  recentFolderCard: {
-    width: 144,
-    minHeight: 106,
-    borderRadius: shapes.cardRadius,
-    overflow: "hidden",
-    paddingHorizontal: spacing[3],
-    paddingVertical: spacing[3],
-    justifyContent: "space-between",
-    gap: spacing[2],
-  },
-  recentFolderCopy: {
-    gap: 2,
-  },
-  recentFolderTitle: {
-    fontWeight: "600",
-  },
-  recentFolderCount: {
-    fontVariant: ["tabular-nums"],
-  },
   filterRow: {
     flexDirection: "row",
     alignItems: "center",

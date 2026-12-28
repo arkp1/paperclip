@@ -1,12 +1,5 @@
 import { useRouter } from "expo-router";
-import {
-  memo,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Image as RNImage,
   RefreshControl,
@@ -36,7 +29,7 @@ import { refreshMissingPreviews } from "@/features/bookmarks/services/previewSer
 import type { BookmarkView } from "@/features/bookmarks/types";
 import { openBookmarkDestination } from "@/features/bookmarks/utils/openBookmarkDestination";
 import { classifyLink } from "@/shared/utils/linkClassifier";
-import { PaperFolderIcon } from "@/features/folders/components/PaperFolderIcon";
+import { PeekingFolderCard } from "@/features/folders/components/PeekingFolderCard";
 import type { Folder } from "@/features/folders/types";
 import { HomeFilterChip } from "@/features/home/components/HomeFilterChip";
 import { HomeInboxRow } from "@/features/home/components/HomeInboxRow";
@@ -67,7 +60,7 @@ import { SegmentedListGroup } from "@/shared/ui/SegmentedList";
 import { useTabSwipePagerGesture } from "@/shared/ui/TabSwipeArea";
 import { MaterialCommunityIcons } from "@/shared/ui/icons";
 import { styles } from "@/styles/features/home/HomeScreen.styles";
-import { folderTone, pickFolderColorKey, spacing, useTheme } from "@/theme";
+import { spacing, useTheme } from "@/theme";
 
 const PAPERCLIP_LOGO = require("../../../../assets/images/paperclip-icon-monochrome.png");
 
@@ -550,9 +543,10 @@ export function HomeScreen() {
               contentContainerStyle={styles.recentFoldersStrip}
             >
               {folders.map((folder) => (
-                <RecentFolderCard
+                <PeekingFolderCard
                   key={folder.id}
                   folder={folder}
+                  variant="compact"
                   onPress={openFolder}
                 />
               ))}
@@ -673,65 +667,3 @@ export function HomeScreen() {
     </Screen>
   );
 }
-
-const RecentFolderCard = memo(function RecentFolderCard({
-  folder,
-  onPress,
-}: {
-  folder: Folder;
-  onPress: (folder: Folder) => void;
-}) {
-  const { theme, isDark, folderTonal } = useTheme();
-  const colorKey = folder.colorKey ?? pickFolderColorKey(folder.id);
-  const tone = folderTone(
-    colorKey,
-    theme.scheme,
-    theme.colors.canvas,
-    theme.colors.surfaceContainer
-  );
-  const cardBg = folderTonal ? tone.card : theme.colors.surfaceContainer;
-  const countLabel = `${folder.bookmarkCount ?? 0} saved`;
-
-  return (
-    <ExpressivePressable
-      accessibilityRole="button"
-      accessibilityLabel={`${folder.name}. ${countLabel}.`}
-      accessibilityHint="Opens this folder"
-      onPress={() => onPress(folder)}
-      style={[
-        styles.recentFolderCard,
-        {
-          backgroundColor: cardBg,
-          shadowColor: isDark ? "#000000" : tone.shadow,
-          shadowOpacity: isDark ? 0 : 0.08,
-          shadowRadius: 8,
-          shadowOffset: { width: 0, height: 3 },
-          elevation: isDark ? 0 : 1,
-        },
-      ]}
-    >
-      <PaperFolderIcon
-        colorKey={colorKey}
-        iconKey={folder.iconKey}
-        size={42}
-      />
-      <View style={styles.recentFolderCopy}>
-        <AppText
-          variant="titleSmall"
-          numberOfLines={1}
-          style={styles.recentFolderTitle}
-        >
-          {folder.name}
-        </AppText>
-        <AppText
-          variant="bodySmall"
-          color={theme.colors.onSurfaceVariant}
-          numberOfLines={1}
-          style={styles.recentFolderCount}
-        >
-          {countLabel}
-        </AppText>
-      </View>
-    </ExpressivePressable>
-  );
-});
