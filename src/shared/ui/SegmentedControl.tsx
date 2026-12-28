@@ -10,7 +10,7 @@ import Animated, {
 
 import { useReducedMotion } from "@/shared/hooks/useReducedMotion";
 import { AppText } from "@/shared/ui/AppText";
-import { ScalePressable } from "@/shared/ui/ScalePressable";
+import { ExpressivePressable } from "@/shared/ui/ExpressivePressable";
 import { haptics } from "@/shared/utils/haptics";
 import { shapes, useTheme } from "@/theme";
 
@@ -109,18 +109,18 @@ function MorphingPillSegment({
         shapeStyle,
       ]}
     >
-      <ScalePressable
+      <ExpressivePressable
         accessibilityRole="radio"
         accessibilityLabel={accessibilityLabel}
         accessibilityState={{ checked: selected }}
         onPress={onPress}
-        scaleTo={0.96}
-        inkColor={
-          selected
-            ? theme.colors.onAccentContainer
-            : theme.colors.onSurfaceVariant
+        onContainerColor={
+          selected ? theme.colors.onAccentContainer : undefined
         }
-        style={styles.segmentInner}
+        style={[
+          styles.segmentInner,
+          { borderRadius: selected ? shapes.chipSelectedRadius : PILL_RADIUS },
+        ]}
       >
         <AppText
           variant="labelLarge"
@@ -134,7 +134,7 @@ function MorphingPillSegment({
         >
           {label}
         </AppText>
-      </ScalePressable>
+      </ExpressivePressable>
     </Animated.View>
   );
 }

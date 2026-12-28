@@ -23,6 +23,7 @@ import {
   cleanupUnreferencedArticleImages,
   deletePreviewImage,
 } from "@/core/files/previewFileStore";
+import { bumpLibraryRevision } from "@/core/database/libraryRevision";
 import { emitBookmarkChanged } from "@/features/bookmarks/services/bookmarkEvents";
 import { isPrivateSpaceUnlocked } from "@/core/security/privateSpaceSession";
 import { createId } from "@/core/utils/id";
@@ -201,6 +202,7 @@ export async function setFolderColor(
   return withPrivacyWriteLock(async () => {
     if (await isVaultFolder(folderId)) {
       await updateVaultFolderColor(folderId, colorKey);
+      bumpLibraryRevision();
       return;
     }
     const database = await getDatabase();
@@ -214,6 +216,7 @@ export async function setFolderColor(
     if (result.changes === 0) {
       throw new FolderNotFoundError();
     }
+    bumpLibraryRevision();
   });
 }
 
@@ -225,6 +228,7 @@ export async function setFolderIcon(
   return withPrivacyWriteLock(async () => {
     if (await isVaultFolder(folderId)) {
       await updateVaultFolderIcon(folderId, normalized);
+      bumpLibraryRevision();
       return;
     }
     const database = await getDatabase();
@@ -238,6 +242,7 @@ export async function setFolderIcon(
     if (result.changes === 0) {
       throw new FolderNotFoundError();
     }
+    bumpLibraryRevision();
   });
 }
 
@@ -261,11 +266,13 @@ export async function setFolderPrivate(
         }
       }
       await movePublicFolderToVault(folderId);
+      bumpLibraryRevision();
       return;
     }
 
     if (await isVaultFolder(folderId)) {
       await moveVaultFolderToPublic(folderId);
+      bumpLibraryRevision();
       return;
     }
 
@@ -279,6 +286,7 @@ export async function setFolderPrivate(
     if (result.changes === 0) {
       throw new FolderNotFoundError();
     }
+    bumpLibraryRevision();
   });
 }
 
@@ -337,6 +345,7 @@ export async function createFolder(input: CreateFolderInput): Promise<Folder> {
   if (!folder) {
     throw new Error("The folder was saved but could not be read back.");
   }
+  bumpLibraryRevision();
   return folder;
 }
 
@@ -348,11 +357,13 @@ export async function createPrivateFolder(
     throw new InvalidFolderNameError(validation.message);
   }
   try {
-    return await createVaultFolder(
+    const folder = await createVaultFolder(
       validation.name,
       input.colorKey ?? "lavender",
       input.iconKey && input.iconKey !== "none" ? input.iconKey : null
     );
+    bumpLibraryRevision();
+    return folder;
   } catch (error) {
     throw mapFolderWriteError(error);
   }
@@ -367,6 +378,7 @@ export async function renameFolder(id: string, name: string): Promise<void> {
   return withPrivacyWriteLock(async () => {
     if (await isVaultFolder(id)) {
       await updateVaultFolderName(id, validation.name);
+      bumpLibraryRevision();
       return;
     }
 
@@ -382,6 +394,7 @@ export async function renameFolder(id: string, name: string): Promise<void> {
       if (result.changes === 0) {
         throw new FolderNotFoundError();
       }
+      bumpLibraryRevision();
     } catch (error) {
       if (error instanceof FolderNotFoundError) {
         throw error;
@@ -471,6 +484,7 @@ export async function deleteFolder(
 export async function markFolderOpened(id: string, openedAt: number): Promise<void> {
   if (await isVaultFolder(id)) {
     await markVaultFolderOpened(id, openedAt);
+    bumpLibraryRevision();
     return;
   }
   const database = await getDatabase();
@@ -479,6 +493,7 @@ export async function markFolderOpened(id: string, openedAt: number): Promise<vo
     openedAt,
     id
   );
+  bumpLibraryRevision();
 }
 
 function mapFolderWriteError(error: unknown): Error {

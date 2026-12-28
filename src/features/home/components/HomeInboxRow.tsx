@@ -6,7 +6,7 @@ import { resolvePreviewImageUri } from "@/core/files/previewFileStore";
 import type { HomeBookmarkView } from "@/features/home/data/homeRepository";
 import { estimateReadTimeMinutes } from "@/features/home/smartHero";
 import { AppText } from "@/shared/ui/AppText";
-import { ScalePressable } from "@/shared/ui/ScalePressable";
+import { ExpressivePressable } from "@/shared/ui/ExpressivePressable";
 import { MaterialCommunityIcons } from "@/shared/ui/icons";
 import { formatRelativeTime } from "@/shared/utils/formatRelativeTime";
 import { getSegmentedItemRadius, spacing, useTheme } from "@/theme";
@@ -63,7 +63,7 @@ function HomeInboxRowComponent({
   const lastLongPressAt = useRef(0);
 
   return (
-    <ScalePressable
+    <ExpressivePressable
       accessibilityRole="button"
       accessibilityLabel={`${displayTitle}. ${metaText}.`}
       accessibilityHint="Opens the saved link. Use More actions for options."
@@ -89,7 +89,6 @@ function HomeInboxRowComponent({
         onMorePress(bookmark);
       }}
       delayLongPress={350}
-      scaleTo={0.985}
       style={[
         styles.row,
         radius,
@@ -180,7 +179,7 @@ function HomeInboxRowComponent({
         ) : null}
       </View>
 
-      <ScalePressable
+      <ExpressivePressable
         accessibilityRole="button"
         accessibilityLabel={`More actions for ${displayTitle}`}
         onPress={() => {
@@ -188,7 +187,8 @@ function HomeInboxRowComponent({
           onMorePress(bookmark);
         }}
         hitSlop={10}
-        scaleTo={0.9}
+        rippleVariant="borderless"
+        rippleRadius={20}
         style={styles.moreButton}
       >
         <MaterialCommunityIcons
@@ -196,8 +196,8 @@ function HomeInboxRowComponent({
           size={19}
           color={theme.colors.onSurfaceVariant}
         />
-      </ScalePressable>
-    </ScalePressable>
+      </ExpressivePressable>
+    </ExpressivePressable>
   );
 }
 

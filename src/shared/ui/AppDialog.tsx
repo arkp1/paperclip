@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import {
+  Dimensions,
   KeyboardAvoidingView,
   Modal,
   Pressable,
@@ -85,10 +86,15 @@ export function AppDialog({
   const insets = useSafeAreaInsets();
   const reduceMotion = useReducedMotion();
 
+  const isBottom = presentation === "bottom";
+  const bottomTravel = Math.max(460, Dimensions.get("screen").height * 0.72);
+  const closedTranslateY = isBottom ? bottomTravel : 16;
+  const closedScale = isBottom ? 1 : 0.92;
+
   const scrimOpacity = useSharedValue(0);
-  const cardOpacity = useSharedValue(0);
-  const cardScale = useSharedValue(presentation === "bottom" ? 0.97 : 0.92);
-  const cardTranslateY = useSharedValue(presentation === "bottom" ? 44 : 16);
+  const cardOpacity = useSharedValue(isBottom ? 1 : 0);
+  const cardScale = useSharedValue(closedScale);
+  const cardTranslateY = useSharedValue(closedTranslateY);
 
   const [mounted, setMounted] = useState(visible);
   const visibleRef = useRef(visible);
@@ -133,9 +139,6 @@ export function AppDialog({
   mountedRef.current = mounted;
   toneRef.current = display.tone;
   onDismissRef.current = onDismiss;
-
-  const closedTranslateY = presentation === "bottom" ? 44 : 16;
-  const closedScale = presentation === "bottom" ? 0.97 : 0.92;
 
   const finishClose = useCallback((token: number) => {
     if (visibleRef.current || closeTokenRef.current !== token) {
@@ -204,13 +207,21 @@ export function AppDialog({
       duration: motion.dialogScrimIn,
       easing: SCRIM_ENTER_EASE,
     });
-    cardOpacity.value = withTiming(1, {
-      duration: motion.dialogScrimIn,
-      easing: SCRIM_ENTER_EASE,
-    });
-    cardScale.value = withSpring(1, springs.dialogEnter);
-    cardTranslateY.value = withSpring(0, springs.dialogEnter);
-  }, [cardOpacity, cardScale, cardTranslateY, reduceMotion, scrimOpacity]);
+    if (isBottom) {
+      // Keep bottom-sheet surfaces fully opaque so child SVGs, borders, and
+      // icons never bleed through during open/close transitions.
+      cardOpacity.value = 1;
+      cardScale.value = 1;
+      cardTranslateY.value = withSpring(0, springs.sheetEnter);
+    } else {
+      cardOpacity.value = withTiming(1, {
+        duration: motion.dialogScrimIn,
+        easing: SCRIM_ENTER_EASE,
+      });
+      cardScale.value = withSpring(1, springs.dialogEnter);
+      cardTranslateY.value = withSpring(0, springs.dialogEnter);
+    }
+  }, [cardOpacity, cardScale, cardTranslateY, isBottom, reduceMotion, scrimOpacity]);
 
   const handleModalShow = useCallback(() => {
     if (visibleRef.current) {
@@ -248,7 +259,7 @@ export function AppDialog({
 
       // Always initialize in the closed state before the Modal window mounts.
       scrimOpacity.value = 0;
-      cardOpacity.value = 0;
+      cardOpacity.value = isBottom && !reduceMotion ? 1 : 0;
       cardScale.value = reduceMotion ? 1 : closedScale;
       cardTranslateY.value = reduceMotion ? 0 : closedTranslateY;
 
@@ -289,7 +300,9 @@ export function AppDialog({
 
     const exitDuration = reduceMotion
       ? motion.reduceMotionFade
-      : motion.dialogOut;
+      : isBottom
+        ? motion.sheetOut
+        : motion.dialogOut;
 
     cancelAnimation(scrimOpacity);
     cancelAnimation(cardOpacity);
@@ -306,6 +319,22 @@ export function AppDialog({
       cardTranslateY.value = 0;
       cardOpacity.value = withTiming(
         0,
+        { duration: exitDuration, easing: EXIT_EASE },
+        (finished) => {
+          if (
+            finished &&
+            !visibleShared.value &&
+            closeTokenShared.value === token
+          ) {
+            runOnJS(finishClose)(token);
+          }
+        }
+      );
+    } else if (isBottom) {
+      cardOpacity.value = 1;
+      cardScale.value = 1;
+      cardTranslateY.value = withTiming(
+        closedTranslateY,
         { duration: exitDuration, easing: EXIT_EASE },
         (finished) => {
           if (
@@ -353,6 +382,7 @@ export function AppDialog({
     closedScale,
     closedTranslateY,
     finishClose,
+    isBottom,
     reduceMotion,
     scrimOpacity,
     startEnterAnimation,
@@ -402,7 +432,7 @@ export function AppDialog({
             background: isDark
               ? amoled
                 ? "#2A2A2E"
-                : "#474157"
+                : colors.surfaceContainerHighest
               : colors.surfaceContainer,
             foreground: colors.onSurfaceVariant,
           };
@@ -457,9 +487,11 @@ export function AppDialog({
               ]}
             >
               <Animated.View
+                needsOffscreenAlphaCompositing={!isBottom || reduceMotion}
+                renderToHardwareTextureAndroid={!isBottom || reduceMotion}
                 style={[
                   styles.card,
-                  presentation === "bottom" ? styles.sheetCard : null,
+                  isBottom ? styles.sheetCard : null,
                   {
                     backgroundColor: colors.surfaceContainerHigh,
                     borderColor:

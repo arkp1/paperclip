@@ -11,12 +11,12 @@ import {
 import {
   BackHandler,
   Platform,
-  Pressable,
   Share,
   Text,
   useWindowDimensions,
   View,
 } from "react-native";
+import { scheduleAfterTransition } from "@/shared/utils/scheduleAfterTransition";
 import * as Clipboard from "expo-clipboard";
 import { isLoaded } from "expo-font";
 import Animated, {
@@ -94,6 +94,7 @@ import {
 import { AppDialog } from "@/shared/ui/AppDialog";
 import { Button } from "@/shared/ui/Button";
 import { ErrorState } from "@/shared/ui/ErrorState";
+import { ExpressivePressable } from "@/shared/ui/ExpressivePressable";
 import { IconButton } from "@/shared/ui/IconButton";
 import { MaterialCommunityIcons } from "@/shared/ui/icons";
 import type { MenuAnchor } from "@/shared/ui/MenuAnchor";
@@ -119,6 +120,8 @@ const WebView = RawWebView as unknown as ComponentType<
 
 type ReaderScreenProps = {
   bookmarkId: string;
+  previewTitle?: string;
+  previewDomain?: string;
 };
 
 type PendingWebViewSelection = {
@@ -191,11 +194,36 @@ type ReaderWebViewMessage =
  * for true Android draggable text selection, exact partial highlights, crisp
  * CSS horizontal pagination, and zero-reload typography updates.
  */
-export function ReaderScreen({ bookmarkId }: ReaderScreenProps) {
+export function ReaderScreen({
+  bookmarkId,
+  previewTitle: _previewTitle,
+  previewDomain: _previewDomain,
+}: ReaderScreenProps) {
   const router = useRouter();
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const reduceMotion = useReducedMotion();
+
+  // Defer heavy article/SQLite reads and native WebView inflation until the
+  // navigation push transition finishes so frame 1 paints the clean Reader shell.
+  const [transitionReady, setTransitionReady] = useState(false);
+  useEffect(() => {
+    setTransitionReady(false);
+    let settled = false;
+    const markReady = () => {
+      if (!settled) {
+        settled = true;
+        setTransitionReady(true);
+      }
+    };
+    const task = scheduleAfterTransition(markReady, 180);
+    const fallback = setTimeout(markReady, 280);
+    return () => {
+      settled = true;
+      task.cancel();
+      clearTimeout(fallback);
+    };
+  }, [bookmarkId]);
 
   const [fullscreen, setFullscreen] = useState(false);
   const fullscreenRef = useRef(false);
@@ -347,7 +375,7 @@ export function ReaderScreen({ bookmarkId }: ReaderScreenProps) {
     reload,
     completeWebViewExtraction,
     failWebViewExtraction,
-  } = useArticleReader(bookmarkId);
+  } = useArticleReader(bookmarkId, transitionReady);
   const { play: playAudio, clear: clearAudio } = useReaderAudio();
   const palette = readerPalette(preferences.background);
   const requestedFontFamily = readerFontFamily(preferences.font);
@@ -753,6 +781,7 @@ export function ReaderScreen({ bookmarkId }: ReaderScreenProps) {
   // Build initial HTML ONLY when the article content / hydration / viewport is ready.
   // Never depend on `preferences` so TT updates mutate CSS vars without reloading.
   const canBuildHtml =
+    transitionReady &&
     status === "ready" &&
     progressHydrated &&
     annotationsStatus !== "loading" &&
@@ -1730,12 +1759,14 @@ export function ReaderScreen({ bookmarkId }: ReaderScreenProps) {
             },
           ]}
         >
-          <Pressable
+          <ExpressivePressable
             accessibilityRole="button"
             accessibilityLabel="Exit full-screen reading"
             hitSlop={4}
             onPress={toggleFullscreen}
-            style={({ pressed }) => ({
+            rippleVariant="circular"
+            rippleColor={exitPillTheme.icon}
+            style={{
               width: 42,
               height: 42,
               borderRadius: 21,
@@ -1744,15 +1775,14 @@ export function ReaderScreen({ bookmarkId }: ReaderScreenProps) {
               backgroundColor: exitPillTheme.bg,
               alignItems: "center",
               justifyContent: "center",
-              opacity: pressed ? 0.72 : 1,
-            })}
+            }}
           >
             <MaterialCommunityIcons
               name="fullscreen-exit"
               size={20}
               color={exitPillTheme.icon}
             />
-          </Pressable>
+          </ExpressivePressable>
         </Animated.View>
       ) : null}
 

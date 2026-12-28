@@ -1,8 +1,9 @@
+import { memo } from "react";
 import { StyleSheet } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { getBarBottomOffset } from "@/shared/ui/FloatingBottomNavigation";
-import { ScalePressable } from "@/shared/ui/ScalePressable";
+import { ExpressivePressable } from "@/shared/ui/ExpressivePressable";
 import { MaterialCommunityIcons } from "@/shared/ui/icons";
 import { haptics } from "@/shared/utils/haptics";
 import { spacing, useTheme } from "@/theme";
@@ -15,20 +16,19 @@ type FloatingSearchButtonProps = {
  * Temporary experiment: a floating search action mirroring the save button on
  * the opposite side of the navigation capsule.
  */
-export function FloatingSearchButton({ onPress }: FloatingSearchButtonProps) {
+function FloatingSearchButtonComponent({ onPress }: FloatingSearchButtonProps) {
   const { theme, isDark, amoled } = useTheme();
   const insets = useSafeAreaInsets();
 
   return (
-    <ScalePressable
+    <ExpressivePressable
       accessibilityRole="button"
       accessibilityLabel="Search your saved links"
       onPress={() => {
         haptics.light();
         onPress();
       }}
-      scaleTo={0.94}
-      inkColor={theme.colors.onSurfaceVariant}
+      rippleVariant="circular"
       style={[
         styles.button,
         {
@@ -48,9 +48,11 @@ export function FloatingSearchButton({ onPress }: FloatingSearchButtonProps) {
         size={24}
         color={theme.colors.onSurface}
       />
-    </ScalePressable>
+    </ExpressivePressable>
   );
 }
+
+export const FloatingSearchButton = memo(FloatingSearchButtonComponent);
 
 const styles = StyleSheet.create({
   button: {

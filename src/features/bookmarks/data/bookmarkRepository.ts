@@ -1,4 +1,5 @@
 import { getDatabase } from "@/core/database/database";
+import { bumpLibraryRevision } from "@/core/database/libraryRevision";
 import {
   deleteVaultBookmark,
   getBookmarkPrivacy,
@@ -348,6 +349,7 @@ export async function createBookmark(input: CreateBookmarkInput): Promise<Bookma
   if (!bookmark) {
     throw new Error("The link was saved but could not be read back.");
   }
+  bumpLibraryRevision();
   return bookmark;
 }
 
@@ -396,6 +398,7 @@ export async function setBookmarkFavorite(
     }
     if (privacy === "private") {
       await updateVaultBookmarkFavorite(id, isFavorite);
+      bumpLibraryRevision();
       return;
     }
     const database = await getDatabase();
@@ -409,6 +412,7 @@ export async function setBookmarkFavorite(
     if (result.changes === 0) {
       throw new Error("This bookmark no longer exists.");
     }
+    bumpLibraryRevision();
   });
 }
 
@@ -428,6 +432,7 @@ export async function updateBookmarkContent(
     }
     if (privacy === "private") {
       await updateVaultBookmarkContent(id, { title, note: input.note });
+      bumpLibraryRevision();
       return;
     }
 
@@ -445,6 +450,7 @@ export async function updateBookmarkContent(
     if (result.changes === 0) {
       throw new Error("This bookmark no longer exists.");
     }
+    bumpLibraryRevision();
   });
 }
 
@@ -467,6 +473,7 @@ export async function updateBookmarkNote(
         throw new Error("This bookmark no longer exists.");
       }
       await updateVaultBookmarkContent(id, { title: existing.title, note });
+      bumpLibraryRevision();
       return;
     }
 
@@ -481,6 +488,7 @@ export async function updateBookmarkNote(
     if (result.changes === 0) {
       throw new Error("This bookmark no longer exists.");
     }
+    bumpLibraryRevision();
   });
 }
 
@@ -507,19 +515,23 @@ export async function moveBookmark(
         } else {
           await moveVaultBookmarkToPublic(id, folderId);
         }
+        bumpLibraryRevision();
         return;
       }
 
       if (targetIsVault && folderId) {
         await moveVaultBookmark(id, folderId);
+        bumpLibraryRevision();
         return;
       }
       await moveVaultBookmarkToPublic(id, folderId);
+      bumpLibraryRevision();
       return;
     }
 
     if (folderId && (await isVaultFolder(folderId))) {
       await movePublicBookmarkToVault(id, folderId);
+      bumpLibraryRevision();
       return;
     }
 
@@ -534,6 +546,7 @@ export async function moveBookmark(
     if (result.changes === 0) {
       throw new Error("This bookmark no longer exists.");
     }
+    bumpLibraryRevision();
   });
 }
 
@@ -676,6 +689,7 @@ export async function deleteBookmark(id: string): Promise<void> {
     }
 
     await completeBookmarkTransfer(id);
+    bumpLibraryRevision();
   });
 }
 

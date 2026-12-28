@@ -1,5 +1,5 @@
 import { Image } from "expo-image";
-import { useEffect, useState, type ReactNode } from "react";
+import { memo, useEffect, useState, type ReactNode } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import Animated, {
   Easing,
@@ -145,7 +145,7 @@ function HeroPressable({
   );
 }
 
-export function HeroDeckCard({
+export const HeroDeckCard = memo(function HeroDeckCard({
   card,
   index,
   scrollX,
@@ -194,7 +194,7 @@ export function HeroDeckCard({
       </View>
     </View>
   );
-}
+});
 
 function ArticleHeroCard({
   bookmark,
@@ -559,7 +559,7 @@ function HeroThumbnail({
   );
 }
 
-export function HeroDot({
+export const HeroDot = memo(function HeroDot({
   index,
   scrollX,
   interval,
@@ -622,7 +622,7 @@ export function HeroDot({
       <Animated.View style={[styles.dot, style]} />
     </Pressable>
   );
-}
+});
 
 const styles = StyleSheet.create({
   card: {

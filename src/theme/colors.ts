@@ -6,6 +6,7 @@ export type ColorScheme = {
   surfaceContainerLow: string;
   surfaceContainer: string;
   surfaceContainerHigh: string;
+  surfaceContainerHighest: string;
   onSurface: string;
   onSurfaceVariant: string;
   outline: string;
@@ -39,6 +40,9 @@ export type ColorScheme = {
   inverseOnSurface: string;
   inversePrimary: string;
   scrimSheet: string;
+  ripple: string;
+  rippleOnAccent: string;
+  rippleOnPrimary: string;
 };
 
 export const lightColors: ColorScheme = {
@@ -49,6 +53,7 @@ export const lightColors: ColorScheme = {
   surfaceContainerLow: "#F7F7F7",
   surfaceContainer: "#F1F2F0",
   surfaceContainerHigh: "#E8EAE6",
+  surfaceContainerHighest: "#DFE1DD",
   onSurface: "#282431",
   onSurfaceVariant: "#665F6C",
   outline: "#767079",
@@ -82,48 +87,70 @@ export const lightColors: ColorScheme = {
   inverseOnSurface: "#FFFEFA",
   inversePrimary: "#E9E2FA",
   scrimSheet: "transparent",
+  ripple: "rgba(0, 0, 0, 0.08)",
+  rippleOnAccent: "rgba(73, 55, 141, 0.14)",
+  rippleOnPrimary: "rgba(255, 255, 255, 0.16)",
 };
 
-export const darkColors: ColorScheme = {  background: "#252331",
-  onBackground: "#F4F0FA",
-  surface: "#252331",
-  surfaceContainerLowest: "#201F2A",
-  surfaceContainerLow: "#302D3E",
-  surfaceContainer: "#343043",
-  surfaceContainerHigh: "#3A3548",
-  onSurface: "#F4F0FA",
-  onSurfaceVariant: "#B9B3C4",
-  outline: "#938C9F",
-  outlineVariant: "#5A5470",
+/**
+ * Neutral Material 3 charcoal base ladder for non-AMOLED Dark mode.
+ * `applyAccent` dynamically blends 3–4.5% of the active user accent color
+ * into each surface step so no hardcoded purple cast remains.
+ */
+export const DARK_SURFACE_BASE = {
+  surface: "#121314",
+  surfaceContainerLowest: "#0E0F10",
+  surfaceContainerLow: "#181A1C",
+  surfaceContainer: "#1E2023",
+  surfaceContainerHigh: "#26292D",
+  surfaceContainerHighest: "#2F3338",
+} as const;
+
+export const darkColors: ColorScheme = {
+  background: DARK_SURFACE_BASE.surface,
+  onBackground: "#ECEEF0",
+  surface: DARK_SURFACE_BASE.surface,
+  surfaceContainerLowest: DARK_SURFACE_BASE.surfaceContainerLowest,
+  surfaceContainerLow: DARK_SURFACE_BASE.surfaceContainerLow,
+  surfaceContainer: DARK_SURFACE_BASE.surfaceContainer,
+  surfaceContainerHigh: DARK_SURFACE_BASE.surfaceContainerHigh,
+  surfaceContainerHighest: DARK_SURFACE_BASE.surfaceContainerHighest,
+  onSurface: "#ECEEF0",
+  onSurfaceVariant: "#B0B4BA",
+  outline: "#8B8F96",
+  outlineVariant: "#3C4047",
   primary: "#B9A8E2",
   onPrimary: "#30234F",
-  primaryContainer: "#51466D",
+  primaryContainer: "#413D4D",
   onPrimaryContainer: "#F2ECFF",
-  accentContainer: "#51466D",
+  accentContainer: "#413D4D",
   onAccentContainer: "#F2ECFF",
-  canvas: "#252331",
+  canvas: DARK_SURFACE_BASE.surface,
   secondary: "#A9CDB8",
   onSecondary: "#20372A",
-  secondaryContainer: "#395B58",
+  secondaryContainer: "#324947",
   onSecondaryContainer: "#D7F2E3",
   tertiary: "#F0B6A3",
   onTertiary: "#482B22",
-  tertiaryContainer: "#68464B",
+  tertiaryContainer: "#563D40",
   onTertiaryContainer: "#FFDED4",
   error: "#EC9C93",
   onError: "#4E1512",
-  errorContainer: "#522C2D",
+  errorContainer: "#49292A",
   onErrorContainer: "#FAD1CB",
   success: "#A9D5B5",
   warning: "#F1C66D",
   scrim: "rgba(0, 0, 0, 0.55)",
-  popup: "#3A3548",
+  popup: DARK_SURFACE_BASE.surfaceContainerHigh,
   popupBorder: "rgba(255, 255, 255, 0.08)",
-  popupMuted: "#B9B3C4",
-  inverseSurface: "#F4F0FA",
-  inverseOnSurface: "#282431",
+  popupMuted: "#B0B4BA",
+  inverseSurface: "#ECEEF0",
+  inverseOnSurface: "#181A1C",
   inversePrimary: "#49378D",
   scrimSheet: "transparent",
+  ripple: "rgba(255, 255, 255, 0.12)",
+  rippleOnAccent: "rgba(242, 236, 255, 0.14)",
+  rippleOnPrimary: "rgba(48, 35, 79, 0.14)",
 };
 
 export const amoledColors: ColorScheme = {
@@ -136,6 +163,7 @@ export const amoledColors: ColorScheme = {
   surfaceContainerLow: "#0B0B0B",
   surfaceContainer: "#111111",
   surfaceContainerHigh: "#181818",
+  surfaceContainerHighest: "#242428",
   onSurface: "#F4F0FA",
   onSurfaceVariant: "#B9B3C4",
   outline: "#6F6975",
@@ -150,6 +178,9 @@ export const amoledColors: ColorScheme = {
   inverseOnSurface: "#282431",
   inversePrimary: "#49378D",
   scrimSheet: "transparent",
+  ripple: "rgba(255, 255, 255, 0.12)",
+  rippleOnAccent: "rgba(242, 236, 255, 0.14)",
+  rippleOnPrimary: "rgba(48, 35, 79, 0.14)",
 };
 
 export const brandColors = {

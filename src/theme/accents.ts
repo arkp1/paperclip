@@ -1,4 +1,5 @@
-import type { ColorScheme } from "./colors";
+import { DARK_SURFACE_BASE, type ColorScheme } from "./colors";
+import { getContainerRippleColor, getSurfaceRippleColor, mixHex } from "./colorMath";
 
 export type AccentKey =
   | "violet"
@@ -116,17 +117,77 @@ export function isAccentKey(value: unknown): value is AccentKey {
   return typeof value === "string" && value in accentPalettes;
 }
 
+/**
+ * Generates the non-AMOLED Dark mode neutral charcoal surface ladder blended
+ * with subtle 3–4.5% tint of the active accent color.
+ */
+export function buildTintedDarkSurfaces(accentPrimary: string) {
+  const surface = mixHex(DARK_SURFACE_BASE.surface, accentPrimary, 0.03);
+  const surfaceContainerLowest = mixHex(
+    DARK_SURFACE_BASE.surfaceContainerLowest,
+    accentPrimary,
+    0.03
+  );
+  const surfaceContainerLow = mixHex(
+    DARK_SURFACE_BASE.surfaceContainerLow,
+    accentPrimary,
+    0.035
+  );
+  const surfaceContainer = mixHex(
+    DARK_SURFACE_BASE.surfaceContainer,
+    accentPrimary,
+    0.04
+  );
+  const surfaceContainerHigh = mixHex(
+    DARK_SURFACE_BASE.surfaceContainerHigh,
+    accentPrimary,
+    0.045
+  );
+  const surfaceContainerHighest = mixHex(
+    DARK_SURFACE_BASE.surfaceContainerHighest,
+    accentPrimary,
+    0.045
+  );
+
+  return {
+    background: surface,
+    canvas: surface,
+    surface,
+    surfaceContainerLowest,
+    surfaceContainerLow,
+    surfaceContainer,
+    surfaceContainerHigh,
+    surfaceContainerHighest,
+    popup: surfaceContainerHigh,
+    outlineVariant: mixHex("#3C4047", accentPrimary, 0.06),
+  };
+}
+
 export function applyAccent(
   colors: ColorScheme,
   accent: AccentKey,
-  scheme: "light" | "dark"
+  scheme: "light" | "dark",
+  amoled = false
 ): ColorScheme {
   const palette = accentPalettes[accent][scheme];
   const merged = { ...colors, ...palette };
+
+  const tintedSurfaces =
+    scheme === "dark" && !amoled
+      ? buildTintedDarkSurfaces(merged.primary)
+      : null;
+
+  const finalColors: ColorScheme = tintedSurfaces
+    ? { ...merged, ...tintedSurfaces }
+    : merged;
+
   return {
-    ...merged,
-    accentContainer: merged.primaryContainer,
-    onAccentContainer: merged.onPrimaryContainer,
+    ...finalColors,
+    accentContainer: finalColors.primaryContainer,
+    onAccentContainer: finalColors.onPrimaryContainer,
+    ripple: getSurfaceRippleColor(scheme),
+    rippleOnAccent: getContainerRippleColor(finalColors.onPrimaryContainer, 0.14),
+    rippleOnPrimary: getContainerRippleColor(finalColors.onPrimary, 0.14),
   };
 }
 

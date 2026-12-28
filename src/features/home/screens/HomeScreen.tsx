@@ -1,5 +1,6 @@
 import { useRouter } from "expo-router";
 import {
+  memo,
   useCallback,
   useEffect,
   useMemo,
@@ -59,7 +60,7 @@ import { EmptyState } from "@/shared/ui/EmptyState";
 import { ErrorState } from "@/shared/ui/ErrorState";
 import { useFloatingNavigationInset } from "@/shared/ui/FloatingBottomNavigation";
 import { LoadingState } from "@/shared/ui/LoadingState";
-import { ScalePressable } from "@/shared/ui/ScalePressable";
+import { ExpressivePressable } from "@/shared/ui/ExpressivePressable";
 import { Screen } from "@/shared/ui/Screen";
 import { SegmentedListGroup } from "@/shared/ui/SegmentedList";
 import { useTabSwipePagerGesture } from "@/shared/ui/TabSwipeArea";
@@ -481,11 +482,11 @@ export function HomeScreen() {
               Folders
             </AppText>
             {folders.length > 0 ? (
-              <ScalePressable
+              <ExpressivePressable
                 accessibilityRole="button"
                 accessibilityLabel="View all folders"
                 onPress={() => router.navigate("/folders")}
-                scaleTo={0.95}
+                rippleVariant="circular"
                 style={styles.viewAll}
               >
                 <AppText variant="labelLarge" color={theme.colors.primary}>
@@ -496,7 +497,7 @@ export function HomeScreen() {
                   size={16}
                   color={theme.colors.primary}
                 />
-              </ScalePressable>
+              </ExpressivePressable>
             ) : null}
           </View>
 
@@ -549,11 +550,11 @@ export function HomeScreen() {
               Recently saved
             </AppText>
             {bookmarks.length > 0 ? (
-              <ScalePressable
+              <ExpressivePressable
                 accessibilityRole="button"
                 accessibilityLabel="View all saved links"
                 onPress={() => router.push("/bookmarks/all")}
-                scaleTo={0.95}
+                rippleVariant="circular"
                 style={styles.viewAll}
               >
                 <AppText variant="labelLarge" color={theme.colors.primary}>
@@ -564,7 +565,7 @@ export function HomeScreen() {
                   size={16}
                   color={theme.colors.primary}
                 />
-              </ScalePressable>
+              </ExpressivePressable>
             ) : null}
           </View>
 
@@ -655,7 +656,7 @@ export function HomeScreen() {
   );
 }
 
-function RecentFolderCard({
+const RecentFolderCard = memo(function RecentFolderCard({
   folder,
   onPress,
 }: {
@@ -664,18 +665,21 @@ function RecentFolderCard({
 }) {
   const { theme, isDark, folderTonal } = useTheme();
   const colorKey = folder.colorKey ?? pickFolderColorKey(folder.id);
-  const tone = folderTone(colorKey, theme.scheme, theme.colors.canvas);
+  const tone = folderTone(
+    colorKey,
+    theme.scheme,
+    theme.colors.canvas,
+    theme.colors.surfaceContainer
+  );
   const cardBg = folderTonal ? tone.card : theme.colors.surfaceContainer;
   const countLabel = `${folder.bookmarkCount ?? 0} saved`;
 
   return (
-    <ScalePressable
+    <ExpressivePressable
       accessibilityRole="button"
       accessibilityLabel={`${folder.name}. ${countLabel}.`}
       accessibilityHint="Opens this folder"
       onPress={() => onPress(folder)}
-      scaleTo={0.96}
-      inkColor={theme.colors.primary}
       style={[
         styles.recentFolderCard,
         {
@@ -710,6 +714,6 @@ function RecentFolderCard({
           {countLabel}
         </AppText>
       </View>
-    </ScalePressable>
+    </ExpressivePressable>
   );
-}
+});

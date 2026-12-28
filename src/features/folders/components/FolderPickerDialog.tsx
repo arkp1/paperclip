@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { ScrollView, View } from "react-native";
 
 import { PaperFolderIcon } from "@/features/folders/components/PaperFolderIcon";
@@ -33,6 +34,7 @@ export function FolderPickerDialog({
   return (
     <AppDialog
       visible={visible}
+      presentation="bottom"
       onRequestClose={onClose}
       title="Save to folder"
       description="Choose where this link should live. Uncategorized is the default."
@@ -110,7 +112,7 @@ type FolderRowProps = {
   onPress: () => void;
 };
 
-function FolderRow({
+const FolderRow = memo(function FolderRow({
   title,
   subtitle,
   colorKey,
@@ -120,7 +122,12 @@ function FolderRow({
   onPress,
 }: FolderRowProps) {
   const { theme } = useTheme();
-  const tone = folderTone(colorKey, theme.scheme, theme.colors.background);
+  const tone = folderTone(
+    colorKey,
+    theme.scheme,
+    theme.colors.background,
+    theme.colors.surfaceContainer
+  );
 
   return (
     <ScalePressable
@@ -159,5 +166,5 @@ function FolderRow({
       />
     </ScalePressable>
   );
-}
+});
 

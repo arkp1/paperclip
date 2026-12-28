@@ -10,7 +10,7 @@ import Animated, {
 
 import { useReducedMotion } from "@/shared/hooks/useReducedMotion";
 import { AppText } from "@/shared/ui/AppText";
-import { ScalePressable } from "@/shared/ui/ScalePressable";
+import { ExpressivePressable } from "@/shared/ui/ExpressivePressable";
 import { MaterialCommunityIcons } from "@/shared/ui/icons";
 import { haptics } from "@/shared/utils/haptics";
 import { shapes, spacing, useTheme } from "@/theme";
@@ -71,7 +71,7 @@ export function ExpressiveFilterChip({
         shapeStyle,
       ]}
     >
-      <ScalePressable
+      <ExpressivePressable
         accessibilityRole="button"
         accessibilityState={{ selected }}
         accessibilityLabel={`${label} filter`}
@@ -79,13 +79,13 @@ export function ExpressiveFilterChip({
           haptics.selection();
           onPress();
         }}
-        scaleTo={0.95}
-        inkColor={
-          selected
-            ? theme.colors.onAccentContainer
-            : theme.colors.onSurfaceVariant
+        onContainerColor={
+          selected ? theme.colors.onAccentContainer : undefined
         }
-        style={styles.chipInner}
+        style={[
+          styles.chipInner,
+          { borderRadius: selected ? shapes.chipSelectedRadius : 20 },
+        ]}
       >
         {selected ? (
           <MaterialCommunityIcons
@@ -105,7 +105,7 @@ export function ExpressiveFilterChip({
         >
           {label}
         </AppText>
-      </ScalePressable>
+      </ExpressivePressable>
     </Animated.View>
   );
 }

@@ -1,8 +1,12 @@
+import { memo } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import Animated, {
+  Easing,
+  cancelAnimation,
   useAnimatedStyle,
   useSharedValue,
   withSpring,
+  withTiming,
 } from "react-native-reanimated";
 
 import {
@@ -12,7 +16,7 @@ import {
 import { useReducedMotion } from "@/shared/hooks/useReducedMotion";
 import { AppText } from "@/shared/ui/AppText";
 import { MaterialCommunityIcons, type IconName } from "@/shared/ui/icons";
-import { useTheme } from "@/theme";
+import { DARK_SURFACE_BASE, mixHex, useTheme } from "@/theme";
 
 export type SmartCollectionTone =
   | "accent"
@@ -49,18 +53,30 @@ const TILE_SPRING = {
   mass: 0.7,
 } as const;
 
-function getTilePalette(
+const INK_EXPAND_MS = 280;
+const INK_FADE_MS = 220;
+const INK_MAX_RADIUS = 125;
+
+/**
+ * Equalized palette for the 4 M3E shape tiles across Light, non-AMOLED Dark
+ * (~22–26% balanced lightness band), and AMOLED modes.
+ */
+export function getSmartTilePalette(
   tone: SmartCollectionTone,
   isDark: boolean,
+  amoled: boolean,
+  accentPrimary: string,
   accentContainer: string,
   onAccentContainer: string
 ): TilePalette {
+  const isNeutralDark = isDark && !amoled;
+
   switch (tone) {
     case "favorites":
       return {
         shape: "cookie9",
-        fill: isDark ? "#24181B" : "#F5DDE2",
-        ink: isDark ? "#F2C6CE" : "#6A2C39",
+        fill: isNeutralDark ? "#3A242B" : isDark ? "#24181B" : "#F5DDE2",
+        ink: isNeutralDark ? "#F5CDD6" : isDark ? "#F2C6CE" : "#6A2C39",
         paddingHorizontal: 18,
         paddingTop: 18,
         paddingBottom: 18,
@@ -69,8 +85,8 @@ function getTilePalette(
     case "uncategorized":
       return {
         shape: "gem",
-        fill: isDark ? "#211E18" : "#EEE5D4",
-        ink: isDark ? "#E4D7BE" : "#524229",
+        fill: isNeutralDark ? "#352F23" : isDark ? "#211E18" : "#EEE5D4",
+        ink: isNeutralDark ? "#EDE0C8" : isDark ? "#E4D7BE" : "#524229",
         paddingHorizontal: 16,
         paddingTop: 18,
         paddingBottom: 18,
@@ -79,8 +95,8 @@ function getTilePalette(
     case "private":
       return {
         shape: "ghostish",
-        fill: isDark ? "#191D23" : "#E2E7F0",
-        ink: isDark ? "#CFD7E6" : "#2C3546",
+        fill: isNeutralDark ? "#252C36" : isDark ? "#191D23" : "#E2E7F0",
+        ink: isNeutralDark ? "#D4DDEF" : isDark ? "#CFD7E6" : "#2C3546",
         paddingHorizontal: 18,
         paddingTop: 18,
         paddingBottom: 26,
@@ -90,7 +106,9 @@ function getTilePalette(
     default:
       return {
         shape: "squircle",
-        fill: accentContainer,
+        fill: isNeutralDark
+          ? mixHex(DARK_SURFACE_BASE.surfaceContainer, accentPrimary, 0.14)
+          : accentContainer,
         ink: onAccentContainer,
         paddingHorizontal: 18,
         paddingTop: 16,
@@ -100,7 +118,7 @@ function getTilePalette(
   }
 }
 
-export function SmartCollectionCard({
+export const SmartCollectionCard = memo(function SmartCollectionCard({
   icon,
   title,
   count,
@@ -110,17 +128,26 @@ export function SmartCollectionCard({
   height,
   onPress,
 }: SmartCollectionCardProps) {
-  const { theme, isDark } = useTheme();
+  const { theme, isDark, amoled } = useTheme();
   const reduceMotion = useReducedMotion();
-  const palette = getTilePalette(
+  const palette = getSmartTilePalette(
     tone,
     isDark,
+    amoled,
+    theme.colors.primary,
     theme.colors.accentContainer,
     theme.colors.onAccentContainer
   );
 
   const scale = useSharedValue(1);
   const rotate = useSharedValue(0);
+  const inkX = useSharedValue(50);
+  const inkY = useSharedValue(50);
+  const inkRadius = useSharedValue(0);
+  const inkOpacity = useSharedValue(0);
+
+  const inkPeakOpacity = isDark ? 0.16 : 0.08;
+  const inkFill = isDark ? "#FFFFFF" : "#000000";
 
   const animatedStyle = useAnimatedStyle(() => ({
     transform: [
@@ -134,17 +161,54 @@ export function SmartCollectionCard({
       ? `${count} ${count === 1 ? "link" : "links"}`
       : statusLabel ?? "";
 
+  const startInk = (locationX: number, locationY: number) => {
+    if (reduceMotion) {
+      return;
+    }
+    const size = Math.min(width, height);
+    if (size <= 0) {
+      return;
+    }
+    const offsetX = (width - size) / 2;
+    const offsetY = (height - size) / 2;
+    const vbX = Math.max(0, Math.min(100, ((locationX - offsetX) / size) * 100));
+    const vbY = Math.max(0, Math.min(100, ((locationY - offsetY) / size) * 100));
+
+    cancelAnimation(inkRadius);
+    cancelAnimation(inkOpacity);
+    inkX.value = vbX;
+    inkY.value = vbY;
+    inkRadius.value = 0;
+    inkOpacity.value = inkPeakOpacity;
+    inkRadius.value = withTiming(INK_MAX_RADIUS, {
+      duration: INK_EXPAND_MS,
+      easing: Easing.out(Easing.cubic),
+    });
+  };
+
+  const endInk = () => {
+    if (reduceMotion) {
+      return;
+    }
+    cancelAnimation(inkOpacity);
+    inkOpacity.value = withTiming(0, {
+      duration: INK_FADE_MS,
+      easing: Easing.out(Easing.cubic),
+    });
+  };
+
   return (
     <Animated.View style={[{ width, height }, animatedStyle]}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`${title}.${secondaryLabel ? ` ${secondaryLabel}.` : ""}`}
         onPress={onPress}
-        onPressIn={() => {
+        onPressIn={(event) => {
           if (reduceMotion) {
             return;
           }
-          scale.value = withSpring(0.955, TILE_SPRING);
+          startInk(event.nativeEvent.locationX, event.nativeEvent.locationY);
+          scale.value = withSpring(0.97, TILE_SPRING);
           if (palette.tiltDeg !== 0) {
             rotate.value = withSpring(palette.tiltDeg, TILE_SPRING);
           }
@@ -153,6 +217,7 @@ export function SmartCollectionCard({
           if (reduceMotion) {
             return;
           }
+          endInk();
           scale.value = withSpring(1, TILE_SPRING);
           if (palette.tiltDeg !== 0) {
             rotate.value = withSpring(0, TILE_SPRING);
@@ -165,10 +230,15 @@ export function SmartCollectionCard({
           width={width}
           height={height}
           fill={palette.fill}
-          cutoutColor={theme.colors.background}
+          inkColor={inkFill}
+          inkX={inkX}
+          inkY={inkY}
+          inkRadius={inkRadius}
+          inkOpacity={inkOpacity}
         />
 
         <View
+          pointerEvents="none"
           style={[
             styles.content,
             {
@@ -203,7 +273,7 @@ export function SmartCollectionCard({
       </Pressable>
     </Animated.View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   content: {

@@ -1,6 +1,7 @@
 import { useNavigation, usePathname, useRouter, type Href } from "expo-router";
-import { memo, useCallback, useEffect, useRef } from "react";
+import { memo, startTransition, useCallback, useEffect, useRef } from "react";
 import { View, useWindowDimensions } from "react-native";
+import { scheduleAfterTransition } from "@/shared/utils/scheduleAfterTransition";
 import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
 import Animated, {
   Easing,
@@ -137,9 +138,12 @@ export function MainSwipePager({
     progress.value = activeRef.current;
   }, [progress, width]);
 
-  // Commit tab selection + route sync immediately when the user switches tabs
-  // (never from a delayed spring completion callback that could fire after a
-  // child route such as Search or a folder has already been pushed).
+  // Commit tab selection immediately via concurrent transition so the UI-thread
+  // pager spring never stalls, then defer route sync until interactions settle.
+  // Re-checks focus, pathname, and token so a child push (Search / Folder)
+  // always wins and never bounces back.
+  const routeSyncTaskRef = useRef<{ cancel: () => void } | null>(null);
+
   const commitTabSelection = useCallback(
     (rawTarget: number) => {
       const next = clampIndex(Math.round(rawTarget));
@@ -158,38 +162,63 @@ export function MainSwipePager({
       if (tabChanged) {
         routeSyncTokenRef.current += 1;
         activeRef.current = next;
-        onIndexChange(next);
+        startTransition(() => {
+          onIndexChange(next);
+        });
       }
 
       const token = routeSyncTokenRef.current;
-      if (
-        shouldSyncMainTabRoute({
-          targetIndex: next,
-          targetPath: route.path,
-          currentPathname: currentPath,
-          isMainShellFocused: focusedNow,
-          startedToken: token,
-          currentToken: routeSyncTokenRef.current,
-        })
-      ) {
-        router.navigate(route.path);
-      }
+      routeSyncTaskRef.current?.cancel();
+      routeSyncTaskRef.current = scheduleAfterTransition(() => {
+        routeSyncTaskRef.current = null;
+        const focusedLater = navigation.isFocused() && isFocusedRef.current;
+        const pathLater = pathnameRef.current;
+        if (
+          shouldSyncMainTabRoute({
+            targetIndex: next,
+            targetPath: route.path,
+            currentPathname: pathLater,
+            isMainShellFocused: focusedLater,
+            startedToken: token,
+            currentToken: routeSyncTokenRef.current,
+          })
+        ) {
+          router.navigate(route.path);
+        }
+      }, 260);
     },
     [navigation, onIndexChange, router]
   );
+
+  useEffect(() => () => {
+    routeSyncTaskRef.current?.cancel();
+    routeSyncTaskRef.current = null;
+  }, []);
 
   const settleTo = useCallback(
     (target: number) => {
       const next = clampIndex(Math.round(target));
       cancelAnimation(progress);
-      commitTabSelection(next);
+      // Drive UI-thread spring immediately before any JS state transition.
       if (reduceMotion) {
         progress.value = next;
-        return;
+      } else {
+        progress.value = withSpring(next, PAGER_SPRING);
       }
-      progress.value = withSpring(next, PAGER_SPRING);
+      commitTabSelection(next);
     },
     [commitTabSelection, progress, reduceMotion]
+  );
+
+  const handleTabSelect = useCallback(
+    (key: MainTabKey) => {
+      const next = ROUTES.findIndex((route) => route.key === key);
+      if (next < 0 || next === activeRef.current) {
+        return;
+      }
+      settleTo(next);
+    },
+    [settleTo]
   );
 
   const swipe = usePanGesture({
@@ -311,13 +340,7 @@ export function MainSwipePager({
         <MainTabBar
           activeIndex={activeIndex}
           scrollProgress={progress}
-          onSelect={(key) => {
-            const next = ROUTES.findIndex((route) => route.key === key);
-            if (next < 0 || next === activeRef.current) {
-              return;
-            }
-            settleTo(next);
-          }}
+          onSelect={handleTabSelect}
         />
       </View>
       </TabSwipePagerGestureContext.Provider>

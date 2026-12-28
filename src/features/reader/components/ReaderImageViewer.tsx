@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Modal,
@@ -12,6 +12,9 @@ import {
   GestureHandlerRootView,
 } from "react-native-gesture-handler";
 import Animated, {
+  Easing,
+  cancelAnimation,
+  runOnJS,
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
@@ -44,6 +47,7 @@ export function ReaderImageViewer({
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
   const reduceMotion = useReducedMotion();
+  const [mounted, setMounted] = useState(visible);
   const [loading, setLoading] = useState(Boolean(source));
   const [failed, setFailed] = useState(false);
   const [retryToken, setRetryToken] = useState(0);
@@ -53,17 +57,65 @@ export function ReaderImageViewer({
   } | null>(source ? { source, alt } : null);
   const scale = useSharedValue(1);
   const startScale = useSharedValue(1);
+  const overlayOpacity = useSharedValue(visible ? 1 : 0);
+  const visibleRef = useRef(visible);
+  visibleRef.current = visible;
+  const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const finishClose = useCallback(() => {
+    if (closeTimerRef.current) {
+      clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+    if (!visibleRef.current) {
+      setMounted(false);
+      setDisplayedImage(null);
+    }
+  }, []);
 
   useEffect(() => {
-    if (visible && source) {
-      setDisplayedImage({ source, alt });
-      scale.value = 1;
-      startScale.value = 1;
-      setLoading(true);
-      setFailed(false);
-      setRetryToken((token) => token + 1);
+    if (closeTimerRef.current) {
+      clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
     }
-  }, [alt, source, visible, scale, startScale]);
+    cancelAnimation(overlayOpacity);
+    if (visible) {
+      setMounted(true);
+      if (source) {
+        setDisplayedImage({ source, alt });
+        scale.value = 1;
+        startScale.value = 1;
+        setLoading(true);
+        setFailed(false);
+        setRetryToken((token) => token + 1);
+      }
+      overlayOpacity.value = withTiming(1, {
+        duration: reduceMotion ? 80 : 150,
+        easing: Easing.out(Easing.cubic),
+      });
+      return;
+    }
+    if (!mounted) {
+      return;
+    }
+    const duration = reduceMotion ? 80 : 140;
+    overlayOpacity.value = withTiming(
+      0,
+      { duration, easing: Easing.out(Easing.cubic) },
+      (finished) => {
+        if (finished && !visibleRef.current) {
+          runOnJS(finishClose)();
+        }
+      }
+    );
+    closeTimerRef.current = setTimeout(finishClose, duration + 100);
+  }, [alt, finishClose, mounted, overlayOpacity, reduceMotion, scale, source, startScale, visible]);
+
+  useEffect(() => () => {
+    if (closeTimerRef.current) {
+      clearTimeout(closeTimerRef.current);
+    }
+  }, []);
 
   const pinch = Gesture.Pinch()
     .onBegin(() => {
@@ -82,6 +134,10 @@ export function ReaderImageViewer({
     dismissKeyboard();
   }, [visible]);
 
+  const rootStyle = useAnimatedStyle(() => ({
+    opacity: Math.max(0, Math.min(1, overlayOpacity.value)),
+  }));
+
   const imageStyle = useAnimatedStyle(() => ({
     transform: [{ scale: scale.value }],
   }));
@@ -91,18 +147,20 @@ export function ReaderImageViewer({
 
   return (
     <Modal
-      visible={visible}
+      visible={mounted}
       transparent
-      animationType={reduceMotion ? "none" : "fade"}
+      animationType="none"
       statusBarTranslucent
       navigationBarTranslucent
-      onDismiss={() => {
-        if (!visible) {
-          setDisplayedImage(null);
-        }
-      }}
+      hardwareAccelerated
       onRequestClose={onClose}
     >
+      <Animated.View
+        needsOffscreenAlphaCompositing
+        renderToHardwareTextureAndroid
+        pointerEvents={visible ? "auto" : "none"}
+        style={[{ flex: 1 }, rootStyle]}
+      >
       <GestureHandlerRootView style={styles.root}>
         <GestureDetector gesture={pinch}>
           <Animated.View
@@ -166,6 +224,7 @@ export function ReaderImageViewer({
           />
         </View>
       </GestureHandlerRootView>
+      </Animated.View>
     </Modal>
   );
 }

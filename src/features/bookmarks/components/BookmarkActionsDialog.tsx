@@ -948,6 +948,8 @@ export function BookmarkActionsDialog({
           />
 
           <Animated.View
+            needsOffscreenAlphaCompositing={reduceMotion}
+            renderToHardwareTextureAndroid={reduceMotion}
             style={[
               styles.sheet,
               {
@@ -977,7 +979,11 @@ export function BookmarkActionsDialog({
               </View>
             </GestureDetector>
 
-            <Animated.View style={[{ flexShrink: 1 }, modeContentStyle]}>
+            <Animated.View
+              needsOffscreenAlphaCompositing
+              renderToHardwareTextureAndroid
+              style={[{ flexShrink: 1 }, modeContentStyle]}
+            >
               {mode === "delete" ? (
                 <View style={styles.moveContainer}>
                   <View style={styles.deleteHeader}>

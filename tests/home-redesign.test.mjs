@@ -1,7 +1,20 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { readFileSync } from "node:fs";
 import { getSegmentedItemRadius } from "../src/theme/segmentedList.ts";
+import {
+  getContainerRippleColor,
+  getSurfaceRippleColor,
+  hexLightness,
+  mixHex,
+} from "../src/theme/colorMath.ts";
+import {
+  DARK_SURFACE_BASE,
+  amoledColors,
+  darkColors,
+  lightColors,
+} from "../src/theme/colors.ts";
 import {
   buildSmartHeroDeck,
   countUnreadBookmarks,
@@ -231,4 +244,90 @@ test("buildSmartHeroDeck includes Highlight Slip and deduplicates default All in
   assert.equal(estimateReadTimeMinutes(1500), 7);
   assert.equal(countUnreadBookmarks(bookmarks), 4);
   assert.match(localDateKey(new Date(2026, 11, 26).getTime()), /^2026-12-26$/);
+});
+
+test("mixHex blends endpoints and clamps ratios cleanly", () => {
+  assert.equal(mixHex("#000000", "#FFFFFF", 0), "#000000");
+  assert.equal(mixHex("#000000", "#FFFFFF", 1), "#FFFFFF");
+  assert.equal(mixHex("#121314", "#C9BDE5", -0.5), "#121314");
+  assert.equal(mixHex("#121314", "#C9BDE5", 2), "#C9BDE5");
+  assert.equal(mixHex("#000000", "#FFFFFF", 0.5), "#808080");
+});
+
+test("non-AMOLED Dark surfaces use subtle accent-tinted charcoal while Light and AMOLED stay intact", () => {
+  assert.equal(lightColors.canvas, "#FFFFFF");
+  assert.equal(lightColors.surface, "#FFFFFF");
+  assert.equal(lightColors.ripple, getSurfaceRippleColor("light"));
+
+  assert.equal(amoledColors.canvas, "#000000");
+  assert.equal(amoledColors.background, "#000000");
+  assert.equal(amoledColors.ripple, getSurfaceRippleColor("dark"));
+
+  assert.equal(darkColors.ripple, getSurfaceRippleColor("dark"));
+  assert.equal(darkColors.surface, DARK_SURFACE_BASE.surface);
+  assert.equal(darkColors.surfaceContainerLow, DARK_SURFACE_BASE.surfaceContainerLow);
+  assert.equal(darkColors.surfaceContainer, DARK_SURFACE_BASE.surfaceContainer);
+  assert.equal(darkColors.surfaceContainerHigh, DARK_SURFACE_BASE.surfaceContainerHigh);
+  assert.equal(
+    darkColors.surfaceContainerHighest,
+    DARK_SURFACE_BASE.surfaceContainerHighest
+  );
+
+  // Sample all 6 accent primaries against the neutral charcoal ladder.
+  const accentPrimaries = [
+    "#C9BDE5", // violet
+    "#E6B4AA", // coral
+    "#B5CEBC", // moss
+    "#A9C7D2", // ocean
+    "#DCC795", // amber
+    "#D8D2DE", // black
+  ];
+
+  for (const primary of accentPrimaries) {
+    const surface = mixHex(DARK_SURFACE_BASE.surface, primary, 0.03);
+    const low = mixHex(DARK_SURFACE_BASE.surfaceContainerLow, primary, 0.035);
+    const container = mixHex(DARK_SURFACE_BASE.surfaceContainer, primary, 0.04);
+    const high = mixHex(DARK_SURFACE_BASE.surfaceContainerHigh, primary, 0.045);
+    const highest = mixHex(DARK_SURFACE_BASE.surfaceContainerHighest, primary, 0.045);
+
+    assert.ok(hexLightness(surface) < hexLightness(low));
+    assert.ok(hexLightness(low) < hexLightness(container));
+    assert.ok(hexLightness(container) < hexLightness(high));
+    assert.ok(hexLightness(high) < hexLightness(highest));
+    assert.ok(hexLightness(surface) < 0.1);
+  }
+
+  assert.equal(getContainerRippleColor("#EFE9FA", 0.14), "rgba(239, 233, 250, 0.14)");
+});
+
+test("4 M3E shape tiles share balanced dark luminance band and Hero stays ripple-free", () => {
+  const favoritesDark = "#3A242B";
+  const uncategorizedDark = "#352F23";
+  const privateDark = "#252C36";
+  const allBookmarksViolet = mixHex(DARK_SURFACE_BASE.surfaceContainer, "#C9BDE5", 0.14);
+
+  for (const hex of [allBookmarksViolet, favoritesDark, uncategorizedDark, privateDark]) {
+    const l = hexLightness(hex);
+    assert.ok(l >= 0.16 && l <= 0.26, `${hex} lightness ${l.toFixed(3)} out of balanced dark band`);
+  }
+
+  const shapeSource = readFileSync(
+    new URL("../src/features/folders/components/CollectionShapeBadge.tsx", import.meta.url),
+    "utf8"
+  );
+  assert.match(shapeSource, /<ClipPath id=\{clipId\}>/);
+  assert.match(shapeSource, /Animated\.createAnimatedComponent\(Circle\)/);
+
+  const heroSource = readFileSync(
+    new URL("../src/features/home/components/HomeSmartHero.tsx", import.meta.url),
+    "utf8"
+  );
+  assert.doesNotMatch(heroSource, /android_ripple|ExpressivePressable|ScalePressable/);
+
+  const pressableSource = readFileSync(
+    new URL("../src/shared/ui/ExpressivePressable.tsx", import.meta.url),
+    "utf8"
+  );
+  assert.match(pressableSource, /foreground:\s*true/);
+  assert.match(pressableSource, /borderless:\s*false/);
 });

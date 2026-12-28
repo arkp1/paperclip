@@ -66,6 +66,8 @@ export function AppSnackbarHost() {
       style={[styles.container, { bottom: bottomOffset }]}
     >
       <Animated.View
+        needsOffscreenAlphaCompositing
+        renderToHardwareTextureAndroid
         entering={reduceMotion ? undefined : FadeInDown.duration(160)}
         exiting={reduceMotion ? undefined : FadeOutDown.duration(120)}
         pointerEvents="none"

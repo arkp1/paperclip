@@ -9,7 +9,7 @@ import Animated, {
 
 import type { BookmarkViewMode } from "@/features/bookmarks/types";
 import { AppText } from "@/shared/ui/AppText";
-import { ScalePressable } from "@/shared/ui/ScalePressable";
+import { ExpressivePressable } from "@/shared/ui/ExpressivePressable";
 import { useReducedMotion } from "@/shared/hooks/useReducedMotion";
 import { MaterialCommunityIcons, type IconName } from "@/shared/ui/icons";
 import { haptics } from "@/shared/utils/haptics";
@@ -160,15 +160,17 @@ export function BookmarkViewSelector({
             const isSelected = viewMode === option.mode;
 
             return (
-              <ScalePressable
+              <ExpressivePressable
                 key={option.mode}
                 accessibilityRole="radio"
                 accessibilityLabel={option.label}
                 accessibilityState={{ checked: isSelected }}
                 hitSlop={4}
                 onPress={() => requestMode(option.mode, index)}
-                scaleTo={0.92}
-                inkColor={theme.colors.onAccentContainer}
+                rippleVariant="circular"
+                onContainerColor={
+                  isSelected ? theme.colors.onAccentContainer : undefined
+                }
                 style={styles.option}
               >
                 <MaterialCommunityIcons
@@ -180,7 +182,7 @@ export function BookmarkViewSelector({
                       : theme.colors.onSurfaceVariant
                   }
                 />
-              </ScalePressable>
+              </ExpressivePressable>
             );
           })}
         </View>

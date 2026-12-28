@@ -1,3 +1,4 @@
+import { bumpLibraryRevision } from "@/core/database/libraryRevision";
 import { getSetting, setSetting } from "@/core/preferences/appSettingsRepository";
 import { getBookmarkPrivacy } from "@/core/database/privateVaultRepository";
 import { withPrivacyWriteLock } from "@/core/database/privacyWriteLock";
@@ -119,9 +120,11 @@ export async function saveAnnotations(
     const serialized = JSON.stringify(annotations);
     if (privacy === "private") {
       await setVaultSetting(keyFor(bookmarkId), serialized);
+      bumpLibraryRevision();
       return;
     }
     await setSetting(keyFor(bookmarkId), serialized);
+    bumpLibraryRevision();
   });
 }
 

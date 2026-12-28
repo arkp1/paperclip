@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { memo, useEffect } from "react";
 import { StyleSheet } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Animated, {
@@ -11,7 +11,7 @@ import Animated, {
 
 import { useReducedMotion } from "@/shared/hooks/useReducedMotion";
 import { getBarBottomOffset } from "@/shared/ui/FloatingBottomNavigation";
-import { ScalePressable } from "@/shared/ui/ScalePressable";
+import { ExpressivePressable } from "@/shared/ui/ExpressivePressable";
 import { MaterialCommunityIcons } from "@/shared/ui/icons";
 import { haptics } from "@/shared/utils/haptics";
 import { spacing, shapes, springs, useTheme } from "@/theme";
@@ -34,7 +34,7 @@ const FAB_PRESS_SPRING = {
  * subtly on press). It transitions continuously between Save (+) and Create
  * folder (folder+) and smoothly scales & fades out on Settings.
  */
-export function FloatingSaveButton({
+function FloatingSaveButtonComponent({
   mode = "save",
   onPress,
 }: FloatingSaveButtonProps) {
@@ -107,7 +107,7 @@ export function FloatingSaveButton({
         buttonStyle,
       ]}
     >
-      <ScalePressable
+      <ExpressivePressable
         accessibilityRole="button"
         accessibilityLabel={
           mode === "create" ? "Create folder" : "Save a link"
@@ -129,8 +129,7 @@ export function FloatingSaveButton({
           haptics.light();
           onPress();
         }}
-        scaleTo={0.94}
-        inkColor={theme.colors.onPrimary}
+        onContainerColor={theme.colors.onPrimary}
         style={styles.touch}
       >
         <Animated.View style={[styles.icon, plusStyle]}>
@@ -147,10 +146,12 @@ export function FloatingSaveButton({
             color={theme.colors.onPrimary}
           />
         </Animated.View>
-      </ScalePressable>
+      </ExpressivePressable>
     </Animated.View>
   );
 }
+
+export const FloatingSaveButton = memo(FloatingSaveButtonComponent);
 
 const styles = StyleSheet.create({
   button: {

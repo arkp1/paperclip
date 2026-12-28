@@ -64,7 +64,7 @@ function getButtonColors(
       const containerColor = isDark
         ? amoled
           ? "#2A2A2E"
-          : "#474157"
+          : colors.surfaceContainerHighest
         : colors.surfaceContainer;
       return {
         containerColor,

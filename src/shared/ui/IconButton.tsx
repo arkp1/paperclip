@@ -1,6 +1,6 @@
 import type { GestureResponderEvent } from "react-native";
 
-import { ScalePressable } from "@/shared/ui/ScalePressable";
+import { ExpressivePressable } from "@/shared/ui/ExpressivePressable";
 import { MaterialCommunityIcons, type IconName } from "@/shared/ui/icons";
 import { styles } from "@/styles/shared/ui/IconButton.styles";
 import { useTheme } from "@/theme";
@@ -29,15 +29,15 @@ export function IconButton({
   const { theme } = useTheme();
 
   return (
-    <ScalePressable
+    <ExpressivePressable
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={{ disabled }}
       disabled={disabled}
       onPress={onPress}
       hitSlop={8}
-      scaleTo={0.94}
-      inkColor={inkColor}
+      rippleVariant="circular"
+      rippleColor={inkColor}
       style={[
         styles.container,
         withBackground ? { backgroundColor: theme.colors.surfaceContainerLow } : null,
@@ -49,6 +49,6 @@ export function IconButton({
         size={size}
         color={color ?? theme.colors.onSurfaceVariant}
       />
-    </ScalePressable>
+    </ExpressivePressable>
   );
 }

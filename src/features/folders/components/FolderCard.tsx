@@ -5,7 +5,7 @@ import { PaperFolderIcon } from "@/features/folders/components/PaperFolderIcon";
 import type { Folder } from "@/features/folders/types";
 import { AppText } from "@/shared/ui/AppText";
 import type { MenuAnchor } from "@/shared/ui/MenuAnchor";
-import { ScalePressable } from "@/shared/ui/ScalePressable";
+import { ExpressivePressable } from "@/shared/ui/ExpressivePressable";
 import { MaterialCommunityIcons } from "@/shared/ui/icons";
 import { styles } from "@/styles/features/folders/FolderCard.styles";
 import { folderTone, pickFolderColorKey, useTheme } from "@/theme";
@@ -19,12 +19,17 @@ type FolderCardProps = {
 function FolderCardComponent({ folder, onPress, onMore }: FolderCardProps) {
   const { theme, isDark, folderTonal } = useTheme();
   const colorKey = folder.colorKey ?? pickFolderColorKey(folder.id);
-  const tone = folderTone(colorKey, theme.scheme, theme.colors.background);
+  const tone = folderTone(
+    colorKey,
+    theme.scheme,
+    theme.colors.background,
+    theme.colors.surfaceContainer
+  );
   const cardBg = folderTonal ? tone.card : theme.colors.surfaceContainer;
   const countLabel = `${folder.bookmarkCount ?? 0} saved`;
 
   return (
-    <ScalePressable
+    <ExpressivePressable
       accessibilityRole="button"
       accessibilityLabel={`${folder.name}. ${countLabel}.`}
       accessibilityHint="Opens this folder"
@@ -39,8 +44,6 @@ function FolderCardComponent({ folder, onPress, onMore }: FolderCardProps) {
           : undefined
       }
       delayLongPress={350}
-      scaleTo={0.97}
-      inkColor={theme.colors.onSurfaceVariant}
       style={[
         styles.card,
         {
@@ -61,12 +64,12 @@ function FolderCardComponent({ folder, onPress, onMore }: FolderCardProps) {
         />
 
         {onMore ? (
-          <ScalePressable
+          <ExpressivePressable
             accessibilityRole="button"
             accessibilityLabel={`More actions for ${folder.name}`}
             hitSlop={8}
-            scaleTo={0.9}
-            inkColor={theme.colors.onSurfaceVariant}
+            rippleVariant="borderless"
+            rippleRadius={20}
             onPress={(event) =>
               onMore(folder, {
                 x: event.nativeEvent.pageX,
@@ -80,7 +83,7 @@ function FolderCardComponent({ folder, onPress, onMore }: FolderCardProps) {
               size={19}
               color={theme.colors.onSurfaceVariant}
             />
-          </ScalePressable>
+          </ExpressivePressable>
         ) : null}
       </View>
 
@@ -97,7 +100,7 @@ function FolderCardComponent({ folder, onPress, onMore }: FolderCardProps) {
           {countLabel}
         </AppText>
       </View>
-    </ScalePressable>
+    </ExpressivePressable>
   );
 }
 

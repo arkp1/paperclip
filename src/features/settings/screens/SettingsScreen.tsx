@@ -17,7 +17,7 @@ import {
 import { useFloatingNavigationInset } from "@/shared/ui/FloatingBottomNavigation";
 import { MaterialCommunityIcons, type IconName } from "@/shared/ui/icons";
 import { MaterialHost } from "@/shared/ui/MaterialHost";
-import { ScalePressable } from "@/shared/ui/ScalePressable";
+import { ExpressivePressable } from "@/shared/ui/ExpressivePressable";
 import { Screen } from "@/shared/ui/Screen";
 import { SegmentedControl } from "@/shared/ui/SegmentedControl";
 import { SegmentedListGroup } from "@/shared/ui/SegmentedList";
@@ -420,11 +420,11 @@ export function SettingsScreen() {
             />
           </SegmentedListGroup>
 
-          <ScalePressable
+          <ExpressivePressable
             accessibilityRole="button"
             accessibilityLabel="Reset private vault"
-            scaleTo={0.98}
-            inkColor={destructiveTextColor}
+            rippleVariant="circular"
+            onContainerColor={destructiveTextColor}
             onPress={() => {
               setResetErrorMessage(null);
               setResetDialogPhase("confirm");
@@ -446,7 +446,7 @@ export function SettingsScreen() {
             >
               Reset private vault
             </AppText>
-          </ScalePressable>
+          </ExpressivePressable>
         </View>
 
         <View style={styles.section}>
@@ -459,10 +459,8 @@ export function SettingsScreen() {
           </AppText>
 
           <SegmentedListGroup>
-            <ScalePressable
+            <ExpressivePressable
               onPress={() => router.push("/backup")}
-              scaleTo={0.985}
-              inkColor={theme.colors.onAccentContainer}
               accessibilityRole="button"
               accessibilityLabel="Import and export. Back up or restore your public library."
               style={[
@@ -477,7 +475,7 @@ export function SettingsScreen() {
                 description="Back up or restore your public library."
                 action
               />
-            </ScalePressable>
+            </ExpressivePressable>
 
             <InfoNoteRow
               icon="information-outline"

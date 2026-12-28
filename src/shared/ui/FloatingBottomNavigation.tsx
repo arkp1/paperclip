@@ -17,7 +17,7 @@ import Animated, {
 import { useReaderAudioInset } from "@/features/reader/audio/ReaderAudioProvider";
 
 import { AppText } from "@/shared/ui/AppText";
-import { ScalePressable } from "@/shared/ui/ScalePressable";
+import { ExpressivePressable } from "@/shared/ui/ExpressivePressable";
 import { useReducedMotion } from "@/shared/hooks/useReducedMotion";
 import { haptics } from "@/shared/utils/haptics";
 import { MaterialCommunityIcons, type IconName } from "@/shared/ui/icons";
@@ -319,12 +319,13 @@ function TabItem({
       onLayout={(event) => onLayout(index, event.nativeEvent.layout)}
       style={{ width: isFocused ? 96 : 48 }}
     >
-      <ScalePressable
+      <ExpressivePressable
         accessibilityRole="tab"
         accessibilityLabel={`${label} tab`}
         accessibilityState={{ selected: isFocused }}
         onPress={onPress}
-        scaleTo={0.94}
+        rippleVariant="circular"
+        onContainerColor={isFocused ? colors.onAccentContainer : undefined}
         style={styles.item}
       >
         <Animated.View style={iconStyle}>
@@ -347,7 +348,7 @@ function TabItem({
             </AppText>
           </Animated.View>
         ) : null}
-      </ScalePressable>
+      </ExpressivePressable>
     </Animated.View>
   );
 }
