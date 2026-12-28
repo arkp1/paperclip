@@ -32,6 +32,7 @@ export function useRecentBookmarks() {
       loadedRevisionRef.current = startRevision;
       setState({ bookmarks, status: "ready", errorMessage: null });
     } catch (error) {
+      loadedRevisionRef.current = -1;
       console.warn("Could not load recently saved links.", error);
       setState((previous) => ({
         bookmarks: previous.bookmarks,

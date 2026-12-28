@@ -265,14 +265,22 @@ export async function setFolderPrivate(
           return;
         }
       }
-      await movePublicFolderToVault(folderId);
-      bumpLibraryRevision();
+      try {
+        await movePublicFolderToVault(folderId);
+      } finally {
+        // beginFolderTransfer commits before copying, so even a failed move
+        // changes which rows public queries return and must invalidate caches.
+        bumpLibraryRevision();
+      }
       return;
     }
 
     if (await isVaultFolder(folderId)) {
-      await moveVaultFolderToPublic(folderId);
-      bumpLibraryRevision();
+      try {
+        await moveVaultFolderToPublic(folderId);
+      } finally {
+        bumpLibraryRevision();
+      }
       return;
     }
 
@@ -341,11 +349,14 @@ export async function createFolder(input: CreateFolderInput): Promise<Folder> {
     throw mapFolderWriteError(error);
   }
 
+  // The insert transaction has committed; bump revision before read-back so
+  // mounted views reconcile even if reading the new row back fails.
+  bumpLibraryRevision();
+
   const folder = await getFolderById(id);
   if (!folder) {
     throw new Error("The folder was saved but could not be read back.");
   }
-  bumpLibraryRevision();
   return folder;
 }
 

@@ -2,6 +2,7 @@ import { Platform } from "react-native";
 import { Directory, File, FileMode, Paths } from "expo-file-system";
 
 import { getDatabase } from "@/core/database/database";
+import { bumpLibraryRevision } from "@/core/database/libraryRevision";
 import {
   PUBLIC_BOOKMARK_TRANSFER_FILTER,
   PUBLIC_FOLDER_TRANSFER_FILTER,
@@ -632,6 +633,12 @@ export async function applyBackup(
         tryDeletePreviewImage(previewPath);
       }
     }
+  }
+
+  // Advance revision only after commit so concurrent reloads cannot mark
+  // pre-commit data as fresh.
+  if (inserted.folders > 0 || inserted.bookmarks > 0) {
+    bumpLibraryRevision();
   }
 
   for (const bookmarkId of needsPreviewRefresh) {

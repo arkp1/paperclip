@@ -35,13 +35,20 @@ export function useHomeLibrary() {
 
   const load = useCallback(async () => {
     const startRevision = getLibraryRevision();
+    let secondaryFailed = false;
     try {
       const [bookmarks, continueCandidates, highlights] = await Promise.all([
         listHomePublicBookmarks(60),
-        listHomeContinueCandidates().catch(() => [] as HomeBookmarkView[]),
-        listHomePublicHighlights().catch(() => [] as HomeHighlightItem[]),
+        listHomeContinueCandidates().catch(() => {
+          secondaryFailed = true;
+          return [] as HomeBookmarkView[];
+        }),
+        listHomePublicHighlights().catch(() => {
+          secondaryFailed = true;
+          return [] as HomeHighlightItem[];
+        }),
       ]);
-      loadedRevisionRef.current = startRevision;
+      loadedRevisionRef.current = secondaryFailed ? -1 : startRevision;
       setState({
         bookmarks,
         continueCandidates,
@@ -50,6 +57,7 @@ export function useHomeLibrary() {
         errorMessage: null,
       });
     } catch (error) {
+      loadedRevisionRef.current = -1;
       console.warn("Could not load Home library.", error);
       // Clear cached hero highlights/continue candidates on reload failure so
       // a newly-private item can never remain visible on a capturable screen.

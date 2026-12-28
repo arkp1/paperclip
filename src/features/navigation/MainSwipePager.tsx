@@ -1,6 +1,6 @@
 import { useNavigation, usePathname, useRouter, type Href } from "expo-router";
 import { memo, startTransition, useCallback, useEffect, useRef } from "react";
-import { View, useWindowDimensions } from "react-native";
+import { BackHandler, View, useWindowDimensions } from "react-native";
 import { scheduleAfterTransition } from "@/shared/utils/scheduleAfterTransition";
 import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
 import Animated, {
@@ -86,14 +86,21 @@ export function MainSwipePager({
   pathnameRef.current = pathname;
   const isFocusedRef = useRef(navigation.isFocused());
   const routeSyncTokenRef = useRef(0);
+  const routeSyncTaskRef = useRef<{ cancel: () => void } | null>(null);
   const noopCarouselControl = useCallback((_active: boolean) => {}, []);
+
+  const cancelPendingRouteSync = useCallback(() => {
+    routeSyncTokenRef.current += 1;
+    routeSyncTaskRef.current?.cancel();
+    routeSyncTaskRef.current = null;
+  }, []);
 
   // Cancel any in-flight pager spring when a child route pushes or takes focus
   // so stale animations/gestures can never bounce navigation back.
   useEffect(() => {
     const unsubscribeBlur = navigation.addListener("blur", () => {
       isFocusedRef.current = false;
-      routeSyncTokenRef.current += 1;
+      cancelPendingRouteSync();
       cancelAnimation(progress);
       progress.value = activeRef.current;
       panActivated.value = false;
@@ -106,14 +113,14 @@ export function MainSwipePager({
       unsubscribeBlur();
       unsubscribeFocus();
     };
-  }, [navigation, panActivated, panEnded, progress]);
+  }, [cancelPendingRouteSync, navigation, panActivated, panEnded, progress]);
 
   // External navigation (deep link, back handler, widget shortcut) moves the
   // pager without re-navigating; pushed child routes cancel any pending spring.
   useEffect(() => {
     const next = indexForMainTabPath(pathname);
     if (next === null) {
-      routeSyncTokenRef.current += 1;
+      cancelPendingRouteSync();
       cancelAnimation(progress);
       progress.value = activeRef.current;
       panActivated.value = false;
@@ -123,6 +130,7 @@ export function MainSwipePager({
     if (next === activeRef.current) {
       return;
     }
+    cancelPendingRouteSync();
     activeRef.current = next;
     onIndexChange(next);
     progress.value = reduceMotion
@@ -131,7 +139,7 @@ export function MainSwipePager({
           duration: SETTLE_DURATION,
           easing: Easing.out(Easing.cubic),
         });
-  }, [onIndexChange, panActivated, panEnded, pathname, progress, reduceMotion]);
+  }, [cancelPendingRouteSync, onIndexChange, panActivated, panEnded, pathname, progress, reduceMotion]);
 
   // Keep the row aligned when the window size changes (rotation, foldables).
   useEffect(() => {
@@ -140,10 +148,8 @@ export function MainSwipePager({
 
   // Commit tab selection immediately via concurrent transition so the UI-thread
   // pager spring never stalls, then defer route sync until interactions settle.
-  // Re-checks focus, pathname, and token so a child push (Search / Folder)
-  // always wins and never bounces back.
-  const routeSyncTaskRef = useRef<{ cancel: () => void } | null>(null);
-
+  // Re-checks focus, active tab, pathname, and token so a child push or newer
+  // tab selection always wins and never bounces back.
   const commitTabSelection = useCallback(
     (rawTarget: number) => {
       const next = clampIndex(Math.round(rawTarget));
@@ -179,6 +185,7 @@ export function MainSwipePager({
             targetPath: route.path,
             currentPathname: pathLater,
             isMainShellFocused: focusedLater,
+            activeIndex: activeRef.current,
             startedToken: token,
             currentToken: routeSyncTokenRef.current,
           })
@@ -209,6 +216,30 @@ export function MainSwipePager({
     },
     [commitTabSelection, progress, reduceMotion]
   );
+
+  // Handle Android Back using the selected/pending pager tab rather than only
+  // the lagging route pathname so Back during deferred route sync returns Home
+  // instead of exiting the app.
+  useEffect(() => {
+    const subscription = BackHandler.addEventListener(
+      "hardwareBackPress",
+      () => {
+        const focusedNow = navigation.isFocused() && isFocusedRef.current;
+        if (!focusedNow || indexForMainTabPath(pathnameRef.current) === null) {
+          return false;
+        }
+        if (activeRef.current !== 0) {
+          cancelPendingRouteSync();
+          settleTo(0);
+          return true;
+        }
+        cancelPendingRouteSync();
+        BackHandler.exitApp();
+        return true;
+      }
+    );
+    return () => subscription.remove();
+  }, [cancelPendingRouteSync, navigation, settleTo]);
 
   const handleTabSelect = useCallback(
     (key: MainTabKey) => {

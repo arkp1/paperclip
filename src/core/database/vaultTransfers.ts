@@ -2,6 +2,7 @@ import { File, Paths } from "expo-file-system";
 import { Image } from "expo-image";
 
 import { getDatabase } from "@/core/database/database";
+import { bumpLibraryRevision } from "@/core/database/libraryRevision";
 import { getPrivateVault } from "@/core/database/privateVault";
 import { withPrivacyWriteLock } from "@/core/database/privacyWriteLock";
 import { deletePreviewImage, tryDeletePreviewImage } from "@/core/files/previewFileStore";
@@ -839,6 +840,7 @@ export async function recoverPendingTransfers(): Promise<void> {
   const transfers = await listPendingTransfers();
   const processedFolders = new Set<string>();
 
+  try {
   for (const transfer of transfers) {
     if (transfer.entityType !== "folder") {
       continue;
@@ -922,6 +924,11 @@ export async function recoverPendingTransfers(): Promise<void> {
       }
     } catch (error) {
       console.warn("Skipping an unfinished bookmark transfer.", error);
+    }
+  }
+  } finally {
+    if (transfers.length > 0) {
+      bumpLibraryRevision();
     }
   }
 }

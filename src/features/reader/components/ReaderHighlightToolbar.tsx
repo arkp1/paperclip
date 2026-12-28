@@ -297,7 +297,7 @@ export function ReaderHighlightToolbar({
             hitSlop={4}
             onPress={onDismiss}
             rippleVariant="circular"
-            onContainerColor={palette.muted}
+            onContainerColor={palette.text}
             style={styles.closeButton}
           >
             <MaterialCommunityIcons

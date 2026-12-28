@@ -87,7 +87,12 @@ export function AppDialog({
   const reduceMotion = useReducedMotion();
 
   const isBottom = presentation === "bottom";
-  const bottomTravel = Math.max(460, Dimensions.get("screen").height * 0.72);
+  const [measuredSheetHeight, setMeasuredSheetHeight] = useState(0);
+  const bottomTravel = Math.max(
+    460,
+    Dimensions.get("screen").height,
+    measuredSheetHeight
+  );
   const closedTranslateY = isBottom ? bottomTravel : 16;
   const closedScale = isBottom ? 1 : 0.92;
 
@@ -489,6 +494,18 @@ export function AppDialog({
               <Animated.View
                 needsOffscreenAlphaCompositing={!isBottom || reduceMotion}
                 renderToHardwareTextureAndroid={!isBottom || reduceMotion}
+                onLayout={
+                  isBottom
+                    ? (event) => {
+                        const nextHeight = Math.ceil(
+                          event.nativeEvent.layout.height
+                        );
+                        if (nextHeight > measuredSheetHeight) {
+                          setMeasuredSheetHeight(nextHeight);
+                        }
+                      }
+                    : undefined
+                }
                 style={[
                   styles.card,
                   isBottom ? styles.sheetCard : null,

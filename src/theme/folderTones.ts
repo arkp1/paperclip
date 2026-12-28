@@ -121,7 +121,11 @@ export function folderTone(
       l: isAmoled ? 0.52 : 0.56,
     });
     const card = isAmoled
-      ? mixHex(surfaceContainer ?? "#111111", washSource, 0.08)
+      ? hslToHex({
+          h: seed.h,
+          s: clamp(seed.s * 0.56, 0.14, 0.4),
+          l: 0.08,
+        })
       : mixHex(
           surfaceContainer ?? DARK_SURFACE_BASE.surfaceContainer,
           washSource,
@@ -129,7 +133,7 @@ export function folderTone(
         );
     const result: FolderTone = {
       card,
-      border: hexToRgba(borderSource, isAmoled ? 0.22 : 0.16),
+      border: hexToRgba(borderSource, isAmoled ? 0.24 : 0.16),
       shadow: "rgba(0, 0, 0, 0.35)",
       iconContainer: hslToHex({
         h: seed.h,
@@ -143,7 +147,7 @@ export function folderTone(
       }),
       backFlap,
       frontPocket,
-      paper: "rgba(245, 242, 234, 0.9)",
+      paper: isAmoled ? "rgba(245, 242, 234, 0.88)" : "rgba(245, 242, 234, 0.9)",
       emblem: hslToHex({
         h: seed.h,
         s: clamp(seed.s * 0.65, 0.18, 0.45),
