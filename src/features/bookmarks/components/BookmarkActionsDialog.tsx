@@ -45,6 +45,12 @@ import {
   refreshBookmarkPreview,
 } from "@/features/bookmarks/services/previewService";
 import type { Bookmark, BookmarkView } from "@/features/bookmarks/types";
+import {
+  openBookmarkInBrowser,
+  openBookmarkInReader,
+} from "@/features/bookmarks/utils/openBookmarkDestination";
+import { getBookmarkPrivacy } from "@/core/database/privateVaultRepository";
+import { classifyLink } from "@/shared/utils/linkClassifier";
 import { haptics } from "@/shared/utils/haptics";
 import { getAllFolders } from "@/features/folders/data/folderRepository";
 import { FolderPickerContent } from "@/features/folders/components/FolderPickerDialog";
@@ -286,6 +292,7 @@ type BookmarkActionsDialogProps = {
   onClose: () => void;
   onChanged: () => void;
   showDetails?: boolean;
+  isPrivate?: boolean;
 };
 
 export function BookmarkActionsDialog({
@@ -294,6 +301,7 @@ export function BookmarkActionsDialog({
   onClose,
   onChanged,
   showDetails = true,
+  isPrivate,
 }: BookmarkActionsDialogProps) {
   const router = useRouter();
   const { theme, isDark, amoled } = useTheme();
@@ -389,6 +397,36 @@ export function BookmarkActionsDialog({
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Keep the last bookmark while the sheet animates out.
   const [displayedBookmark, setDisplayedBookmark] = useState(bookmark);
+  // Conservative default: hide "Open in Browser" until confirmed public.
+  const [resolvedIsPrivate, setResolvedIsPrivate] = useState<boolean>(
+    isPrivate ?? true
+  );
+
+  useEffect(() => {
+    if (!visible || !bookmark) {
+      return;
+    }
+    if (typeof isPrivate === "boolean") {
+      setResolvedIsPrivate(isPrivate);
+      return;
+    }
+    let cancelled = false;
+    setResolvedIsPrivate(true);
+    void getBookmarkPrivacy(bookmark.id)
+      .then((privacy) => {
+        if (!cancelled) {
+          setResolvedIsPrivate(privacy !== "public");
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setResolvedIsPrivate(true);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [bookmark, isPrivate, visible]);
 
   const clearCopyTimer = useCallback(() => {
     if (copyTimerRef.current) {
@@ -868,7 +906,18 @@ export function BookmarkActionsDialog({
   const tileForeground = theme.colors.onAccentContainer;
   const tileBorder = "transparent";
   const rowSurface = theme.colors.surfaceContainer;
-  const actionCount = showDetails ? 4 : 3;
+  const activeLinkType = classifyLink({
+    originalUrl: activeBookmark.originalUrl,
+    canonicalUrl: activeBookmark.canonicalUrl,
+    domain: activeBookmark.domain,
+    wordCount: activeBookmark.wordCount,
+    previewStatus: activeBookmark.previewStatus,
+  });
+  const isActiveArticle = activeLinkType === "article";
+  const showOpenInBrowser = !resolvedIsPrivate && isActiveArticle;
+  const showOpenInReader = !isActiveArticle;
+  const hasAlternateOpenAction = showOpenInBrowser || showOpenInReader;
+  const actionCount = (hasAlternateOpenAction ? 1 : 0) + (showDetails ? 4 : 3);
   let actionIdx = 0;
   const favoriteActiveBg = isAmoled
     ? "#2A1B21"
@@ -1224,6 +1273,35 @@ export function BookmarkActionsDialog({
                       </View>
 
                       <View style={styles.actionGroup}>
+                        {showOpenInReader ? (
+                          <ActionRow
+                            icon="book-open-page-variant-outline"
+                            label="Open in Reader"
+                            style={[
+                              styles.segmentedActionRow,
+                              { backgroundColor: rowSurface },
+                              getSegmentedItemRadius(actionIdx++, actionCount),
+                            ]}
+                            onPress={() => {
+                              closeAll();
+                              openBookmarkInReader(activeBookmark, router);
+                            }}
+                          />
+                        ) : showOpenInBrowser ? (
+                          <ActionRow
+                            icon="open-in-new"
+                            label="Open in Browser"
+                            style={[
+                              styles.segmentedActionRow,
+                              { backgroundColor: rowSurface },
+                              getSegmentedItemRadius(actionIdx++, actionCount),
+                            ]}
+                            onPress={() => {
+                              closeAll();
+                              void openBookmarkInBrowser(activeBookmark, router);
+                            }}
+                          />
+                        ) : null}
                         {showDetails ? (
                           <ActionRow
                             icon="information-outline"

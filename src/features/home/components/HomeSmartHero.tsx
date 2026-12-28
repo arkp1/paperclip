@@ -14,13 +14,25 @@ import Animated, {
 import { resolvePreviewImageUri } from "@/core/files/previewFileStore";
 import type { HomeBookmarkView } from "@/features/home/data/homeRepository";
 import type {
+  HeroArticleKind,
   HeroCard,
   HeroHighlightCard,
 } from "@/features/home/smartHero";
 import { annotationTints } from "@/features/reader/services/annotationService";
 import { AppText } from "@/shared/ui/AppText";
-import { MaterialCommunityIcons } from "@/shared/ui/icons";
+import { MaterialCommunityIcons, type IconName } from "@/shared/ui/icons";
 import { shapes, spacing, useTheme } from "@/theme";
+
+const HERO_BADGE_CONFIG: Record<
+  Exclude<HeroArticleKind, "continue">,
+  { label: string; icon: IconName }
+> = {
+  quick: { label: "QUICK READ", icon: "lightning-bolt-outline" },
+  rediscover: { label: "REDISCOVER", icon: "creation-outline" },
+  deep: { label: "DEEP DIVE", icon: "book-open-page-variant-outline" },
+  worth: { label: "WORTH A LOOK", icon: "compass-outline" },
+  reread: { label: "READ AGAIN", icon: "refresh" },
+};
 
 export const HERO_CARD_HEIGHT = 248;
 const PARALLAX_RATIO = 0.32;
@@ -178,7 +190,12 @@ export const HeroDeckCard = memo(function HeroDeckCard({
             badgeLabel={
               card.kind === "continue"
                 ? `CONTINUE READING · ${card.progressPercent}%`
-                : "REDISCOVER"
+                : HERO_BADGE_CONFIG[card.kind].label
+            }
+            badgeIcon={
+              card.kind === "continue"
+                ? null
+                : HERO_BADGE_CONFIG[card.kind].icon
             }
             isContinue={card.kind === "continue"}
             progressPercent={card.kind === "continue" ? card.progressPercent : null}
@@ -199,6 +216,7 @@ export const HeroDeckCard = memo(function HeroDeckCard({
 function ArticleHeroCard({
   bookmark,
   badgeLabel,
+  badgeIcon,
   isContinue,
   progressPercent,
   readTimeMinutes,
@@ -211,6 +229,7 @@ function ArticleHeroCard({
 }: {
   bookmark: HomeBookmarkView;
   badgeLabel: string;
+  badgeIcon: IconName | null;
   isContinue: boolean;
   progressPercent: number | null;
   readTimeMinutes: number | null;
@@ -309,7 +328,7 @@ function ArticleHeroCard({
           />
         ) : (
           <MaterialCommunityIcons
-            name="creation-outline"
+            name={badgeIcon ?? "creation-outline"}
             size={12}
             color={hasImage ? "#FFFFFF" : theme.colors.onAccentContainer}
           />

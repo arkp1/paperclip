@@ -44,11 +44,22 @@ export const styles = StyleSheet.create({
   metaRow: {
     flexDirection: "row",
     alignItems: "center",
+    minWidth: 0,
   },
   metaRowWithAction: {
     paddingRight: 32,
   },
-  metaText: {
+  metaIcon: {
+    flexShrink: 0,
+    marginRight: 4,
+  },
+  metaDomain: {
+    flexShrink: 1,
+    minWidth: 0,
+    fontVariant: ["tabular-nums"],
+  },
+  metaTrailing: {
+    flexShrink: 0,
     fontVariant: ["tabular-nums"],
   },
   matchContext: {

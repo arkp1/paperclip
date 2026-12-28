@@ -36,6 +36,10 @@ import { resetPrivateVault } from "@/core/database/privateVault";
 import { resetLegacyPrivateDataInPublicDatabase } from "@/core/database/vaultTransfers";
 import { lockPrivateSpace } from "@/core/security/privateSpaceSession";
 import { getSetting, setSetting } from "@/core/preferences/appSettingsRepository";
+import {
+  normalizeOpenMode,
+  type LinkOpenMode,
+} from "@/shared/utils/linkClassifier";
 
 const THEME_OPTIONS: { label: string; mode: ThemeMode }[] = [
   { label: "System", mode: "system" },
@@ -49,10 +53,24 @@ const THEME_SEGMENT_OPTIONS = THEME_OPTIONS.map((option) => ({
   accessibilityLabel: `${option.label} theme`,
 }));
 
-const OPEN_LINK_OPTIONS = [
-  { value: "reader" as const, label: "Reader", accessibilityLabel: "Open in reader" },
-  { value: "browser" as const, label: "Browser", accessibilityLabel: "Open in browser" },
+const OPEN_LINK_OPTIONS: {
+  value: LinkOpenMode;
+  label: string;
+  accessibilityLabel: string;
+}[] = [
+  { value: "smart", label: "Smart", accessibilityLabel: "Open links smartly" },
+  { value: "reader", label: "Reader", accessibilityLabel: "Open in reader" },
+  { value: "browser", label: "Browser", accessibilityLabel: "Open in browser" },
 ];
+
+const OPEN_LINK_HELPERS: Record<LinkOpenMode, string> = {
+  smart:
+    "Articles open in Reader; videos, posts, and web links open in your browser. Private links always stay in the protected Reader.",
+  reader:
+    "All links open in Reader when possible. Private links always stay in the protected Reader.",
+  browser:
+    "Public links open in your browser or native app. Private links always stay in the protected Reader.",
+};
 
 const ACCENT_SWATCH_OPTIONS: ColorSwatchOption<AccentKey>[] = accentOptions.map(
   (option) => ({
@@ -79,7 +97,7 @@ export function SettingsScreen() {
   const bottomInset = useFloatingNavigationInset();
   const contentBottomPadding = Math.max(bottomInset + 24, insets.bottom + 120);
   const version = Constants.expoConfig?.version ?? "1.0.0";
-  const [openLinks, setOpenLinks] = useState<"reader" | "browser">("reader");
+  const [openLinks, setOpenLinks] = useState<LinkOpenMode>("smart");
   const [resetDialogPhase, setResetDialogPhase] = useState<
     "closed" | "confirm" | "done" | "error"
   >("closed");
@@ -154,9 +172,9 @@ export function SettingsScreen() {
   useEffect(() => {
     void getSetting("reader_open_links")
       .then((value) => {
-        setOpenLinks(value === "browser" ? "browser" : "reader");
+        setOpenLinks(normalizeOpenMode(value));
       })
-      .catch(() => setOpenLinks("reader"));
+      .catch(() => setOpenLinks("smart"));
   }, []);
 
   const surfaceFill = theme.colors.surfaceContainer;
@@ -378,7 +396,7 @@ export function SettingsScreen() {
                     variant="bodySmall"
                     color={theme.colors.onSurfaceVariant}
                   >
-                    Private links always use the protected reader.
+                    Choose where saved links open.
                   </AppText>
                 </View>
               </View>
@@ -394,6 +412,14 @@ export function SettingsScreen() {
                   });
                 }}
               />
+
+              <AppText
+                variant="bodySmall"
+                color={theme.colors.onSurfaceVariant}
+                style={{ lineHeight: 18 }}
+              >
+                {OPEN_LINK_HELPERS[openLinks]}
+              </AppText>
             </View>
           </SegmentedListGroup>
         </View>

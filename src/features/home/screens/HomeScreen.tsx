@@ -35,6 +35,7 @@ import { BookmarkActionsDialog } from "@/features/bookmarks/components/BookmarkA
 import { refreshMissingPreviews } from "@/features/bookmarks/services/previewService";
 import type { BookmarkView } from "@/features/bookmarks/types";
 import { openBookmarkDestination } from "@/features/bookmarks/utils/openBookmarkDestination";
+import { classifyLink } from "@/shared/utils/linkClassifier";
 import { PaperFolderIcon } from "@/features/folders/components/PaperFolderIcon";
 import type { Folder } from "@/features/folders/types";
 import { HomeFilterChip } from "@/features/home/components/HomeFilterChip";
@@ -119,6 +120,7 @@ export function HomeScreen() {
   const {
     bookmarks,
     continueCandidates,
+    rediscoverCandidates,
     highlights,
     status: bookmarksStatus,
     errorMessage: bookmarksError,
@@ -152,13 +154,28 @@ export function HomeScreen() {
         )
       : undefined;
 
+  const recentTop3Ids = useMemo(
+    () => new Set(bookmarks.slice(0, 3).map((bookmark) => bookmark.id)),
+    [bookmarks]
+  );
+
   const { cards: heroCards, heroBookmarkIds } = useMemo(
     () =>
       buildSmartHeroDeck(bookmarks, highlights, {
         dateKey: todayKey,
         continueCandidates,
+        rediscoverCandidates,
+        recentTop3Ids,
+        classifier: classifyLink,
       }),
-    [bookmarks, continueCandidates, highlights, todayKey]
+    [
+      bookmarks,
+      continueCandidates,
+      highlights,
+      recentTop3Ids,
+      rediscoverCandidates,
+      todayKey,
+    ]
   );
 
   useEffect(() => {
@@ -647,6 +664,7 @@ export function HomeScreen() {
       <BookmarkActionsDialog
         bookmark={selectedBookmark}
         visible={selectedBookmark !== null}
+        isPrivate={false}
         onClose={() => setSelectedBookmark(null)}
         onChanged={() => {
           void reloadBookmarks();

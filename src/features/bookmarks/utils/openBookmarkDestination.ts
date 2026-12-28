@@ -5,19 +5,29 @@ import {
   getSetting,
 } from "@/core/preferences/appSettingsRepository";
 import { getBookmarkPrivacy } from "@/core/database/privateVaultRepository";
-import { isReadableArticleUrl } from "@/features/reader/utils/isReadableArticleUrl";
+import {
+  normalizeOpenMode,
+  resolveOpenTarget,
+} from "@/shared/utils/linkClassifier";
 import { openExternalUrl } from "@/shared/utils/openExternalUrl";
 
 type AppRouter = ReturnType<typeof useRouter>;
 
-type OpenableBookmark = {
+export type OpenableBookmark = {
   id: string;
   originalUrl: string;
+  canonicalUrl?: string | null;
   title?: string | null;
   domain?: string | null;
+  wordCount?: number | null;
+  previewStatus?: string | null;
+  isPrivate?: boolean | null;
 };
 
-function pushReader(bookmark: OpenableBookmark, router: AppRouter): void {
+export function openBookmarkInReader(
+  bookmark: OpenableBookmark,
+  router: AppRouter
+): void {
   const params: {
     bookmarkId: string;
     title?: string;
@@ -36,39 +46,60 @@ function pushReader(bookmark: OpenableBookmark, router: AppRouter): void {
 }
 
 /**
- * Article-like links open in the distraction-free reader. Social, video, and
- * media links keep opening in their native app/browser.
+ * Explicitly opens a public bookmark in the external browser/app.
+ * Private bookmarks are strictly routed to the protected in-app Reader.
+ */
+export async function openBookmarkInBrowser(
+  bookmark: OpenableBookmark,
+  router: AppRouter
+): Promise<void> {
+  if (bookmark.isPrivate === true) {
+    openBookmarkInReader(bookmark, router);
+    return;
+  }
+  const privacy = await getBookmarkPrivacy(bookmark.id).catch(
+    () => "unavailable" as const
+  );
+  if (privacy !== "public") {
+    openBookmarkInReader(bookmark, router);
+    return;
+  }
+  await openExternalUrl(bookmark.originalUrl);
+}
+
+/**
+ * Routes a bookmark tap according to privacy rules and the user's
+ * `Smart` / `Reader` / `Browser` opening preference.
  *
- * When `reader_open_links` is already cached as `"reader"` (the default),
- * navigates synchronously on frame 0 without awaiting SQLite.
+ * When the cached preference resolves immediately to `"reader"`, navigates
+ * synchronously on frame 0 without awaiting SQLite.
  */
 export async function openBookmarkDestination(
   bookmark: OpenableBookmark,
   router: AppRouter
 ): Promise<void> {
-  if (!isReadableArticleUrl(bookmark.originalUrl)) {
-    await openExternalUrl(bookmark.originalUrl);
+  if (bookmark.isPrivate === true) {
+    openBookmarkInReader(bookmark, router);
     return;
   }
 
   const cachedPreference = getCachedReaderOpenLinks();
-  if (cachedPreference === "reader") {
-    pushReader(bookmark, router);
+  if (
+    cachedPreference != null &&
+    resolveOpenTarget(bookmark, cachedPreference) === "reader"
+  ) {
+    openBookmarkInReader(bookmark, router);
     return;
   }
 
   const preference =
-    cachedPreference ?? (await getSetting("reader_open_links").catch(() => null));
-  const bypassReader = preference === "browser";
-  if (bypassReader) {
-    const privacy = await getBookmarkPrivacy(bookmark.id).catch(
-      () => "unavailable" as const
-    );
-    if (privacy === "public") {
-      await openExternalUrl(bookmark.originalUrl);
-      return;
-    }
+    cachedPreference ??
+    normalizeOpenMode(await getSetting("reader_open_links").catch(() => null));
+
+  if (resolveOpenTarget(bookmark, preference) === "browser") {
+    await openBookmarkInBrowser(bookmark, router);
+    return;
   }
 
-  pushReader(bookmark, router);
+  openBookmarkInReader(bookmark, router);
 }

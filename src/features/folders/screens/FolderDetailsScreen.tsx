@@ -252,9 +252,12 @@ export function FolderDetailsScreen({ folderId }: FolderDetailsScreenProps) {
 
   const openBookmark = useCallback(
     (bookmark: Bookmark) => {
-      void openBookmarkDestination(bookmark, router);
+      void openBookmarkDestination(
+        folder?.isPrivate ? { ...bookmark, isPrivate: true } : bookmark,
+        router
+      );
     },
-    [router]
+    [folder?.isPrivate, router]
   );
 
   const rowKeyExtractor = useCallback(
@@ -545,6 +548,7 @@ export function FolderDetailsScreen({ folderId }: FolderDetailsScreenProps) {
       <BookmarkActionsDialog
         bookmark={selectedBookmark}
         visible={selectedBookmark !== null}
+        isPrivate={Boolean(folder?.isPrivate)}
         onClose={() => setSelectedBookmark(null)}
         onChanged={() => {
           void reloadBookmarks();

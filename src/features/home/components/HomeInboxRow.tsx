@@ -1,5 +1,5 @@
 import { Image } from "expo-image";
-import { memo, useRef } from "react";
+import { memo, useMemo, useRef } from "react";
 import { StyleSheet, View } from "react-native";
 
 import { resolvePreviewImageUri } from "@/core/files/previewFileStore";
@@ -9,6 +9,7 @@ import { AppText } from "@/shared/ui/AppText";
 import { ExpressivePressable } from "@/shared/ui/ExpressivePressable";
 import { MaterialCommunityIcons } from "@/shared/ui/icons";
 import { formatRelativeTime } from "@/shared/utils/formatRelativeTime";
+import { classifyLink, getLinkTypeMeta } from "@/shared/utils/linkClassifier";
 import { getSegmentedItemRadius, spacing, useTheme } from "@/theme";
 
 type HomeInboxRowProps = {
@@ -46,16 +47,36 @@ function HomeInboxRowComponent({
   const radius = getSegmentedItemRadius(index, count);
   const domain = getDisplayDomain(bookmark);
   const savedAt = formatRelativeTime(bookmark.createdAt);
-  const readMinutes = estimateReadTimeMinutes(bookmark.wordCount);
+  const linkType = useMemo(
+    () =>
+      classifyLink({
+        originalUrl: bookmark.originalUrl,
+        canonicalUrl: bookmark.canonicalUrl,
+        domain: bookmark.domain,
+        wordCount: bookmark.wordCount,
+        previewStatus: bookmark.previewStatus,
+      }),
+    [
+      bookmark.canonicalUrl,
+      bookmark.domain,
+      bookmark.originalUrl,
+      bookmark.previewStatus,
+      bookmark.wordCount,
+    ]
+  );
+  const isArticle = linkType === "article";
+  const linkTypeMeta = getLinkTypeMeta(linkType);
+  const readMinutes = isArticle ? estimateReadTimeMinutes(bookmark.wordCount) : null;
   const displayTitle = bookmark.title.trim() || domain;
-  const metaParts = [
-    domain,
-    savedAt,
-    readMinutes != null ? `${readMinutes}m` : null,
-  ].filter(Boolean);
-  const metaText = metaParts.join(" · ");
+  const metaSuffix = isArticle
+    ? readMinutes != null
+      ? `${readMinutes}m`
+      : null
+    : linkTypeMeta.label;
+  const trailingMeta = [savedAt, metaSuffix].filter(Boolean).join(" · ");
+  const metaText = [domain, trailingMeta].filter(Boolean).join(" · ");
   const progress = bookmark.readingProgress ?? 0;
-  const showProgress = Number.isFinite(progress) && progress > 0;
+  const showProgress = isArticle && Number.isFinite(progress) && progress > 0;
   const progressPercent = Math.min(100, Math.max(0, progress * 100));
   const uri = bookmark.previewImagePath
     ? resolvePreviewImageUri(bookmark.previewImagePath)
@@ -139,14 +160,36 @@ function HomeInboxRowComponent({
           {displayTitle}
         </AppText>
 
-        <AppText
-          variant="bodySmall"
-          color={theme.colors.onSurfaceVariant}
-          numberOfLines={1}
-          style={styles.meta}
-        >
-          {metaText}
-        </AppText>
+        <View style={styles.metaRow}>
+          {!isArticle ? (
+            <MaterialCommunityIcons
+              name={linkTypeMeta.icon}
+              size={12}
+              color={theme.colors.onSurfaceVariant}
+              style={styles.metaIcon}
+              accessible={false}
+            />
+          ) : null}
+          <AppText
+            variant="bodySmall"
+            color={theme.colors.onSurfaceVariant}
+            numberOfLines={1}
+            ellipsizeMode="tail"
+            style={styles.metaDomain}
+          >
+            {domain}
+          </AppText>
+          {trailingMeta ? (
+            <AppText
+              variant="bodySmall"
+              color={theme.colors.onSurfaceVariant}
+              numberOfLines={1}
+              style={styles.metaTrailing}
+            >
+              {` · ${trailingMeta}`}
+            </AppText>
+          ) : null}
+        </View>
 
         {showProgress ? (
           <View
@@ -237,7 +280,22 @@ const styles = StyleSheet.create({
     fontWeight: "600",
     lineHeight: 19,
   },
-  meta: {
+  metaRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    minWidth: 0,
+  },
+  metaIcon: {
+    flexShrink: 0,
+    marginRight: 4,
+  },
+  metaDomain: {
+    flexShrink: 1,
+    minWidth: 0,
+    fontVariant: ["tabular-nums"],
+  },
+  metaTrailing: {
+    flexShrink: 0,
     fontVariant: ["tabular-nums"],
   },
   progressTrack: {

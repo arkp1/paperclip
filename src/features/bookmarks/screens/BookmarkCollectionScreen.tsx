@@ -300,6 +300,7 @@ export function BookmarkCollectionScreen({ collection, title }: BookmarkCollecti
       <BookmarkActionsDialog
         bookmark={selectedBookmark}
         visible={selectedBookmark !== null}
+        isPrivate={false}
         onClose={() => setSelectedBookmark(null)}
         onChanged={() => {
           void reload();
