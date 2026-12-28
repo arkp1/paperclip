@@ -50,6 +50,7 @@ import {
   openBookmarkInReader,
 } from "@/features/bookmarks/utils/openBookmarkDestination";
 import { getBookmarkPrivacy } from "@/core/database/privateVaultRepository";
+import { isReadableArticleUrl } from "@/features/reader/utils/isReadableArticleUrl";
 import { classifyLink } from "@/shared/utils/linkClassifier";
 import { haptics } from "@/shared/utils/haptics";
 import { getAllFolders } from "@/features/folders/data/folderRepository";
@@ -915,7 +916,10 @@ export function BookmarkActionsDialog({
   });
   const isActiveArticle = activeLinkType === "article";
   const showOpenInBrowser = !resolvedIsPrivate && isActiveArticle;
-  const showOpenInReader = !isActiveArticle;
+  const showOpenInReader =
+    !isActiveArticle &&
+    (isReadableArticleUrl(activeBookmark.originalUrl) ||
+      (activeBookmark.wordCount ?? 0) > 0);
   const hasAlternateOpenAction = showOpenInBrowser || showOpenInReader;
   const actionCount = (hasAlternateOpenAction ? 1 : 0) + (showDetails ? 4 : 3);
   let actionIdx = 0;

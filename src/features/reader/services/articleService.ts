@@ -299,7 +299,8 @@ async function saveArticle(
   bookmarkId: string,
   article: CachedArticle
 ): Promise<void> {
-  return withPrivacyWriteLock(async () => {
+  let wrotePublic = false;
+  await withPrivacyWriteLock(async () => {
     const privacy = await getBookmarkPrivacy(bookmarkId);
     if (privacy === "unavailable") {
       throw new Error("The private vault is locked.");
@@ -352,7 +353,11 @@ async function saveArticle(
       article.fetchedAt,
       ARTICLE_CACHE_VERSION
     );
+    wrotePublic = true;
   });
+  if (wrotePublic) {
+    emitBookmarkChanged(bookmarkId);
+  }
 }
 
 function countArticleWords(blocks: ArticleBlock[]): number {

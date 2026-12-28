@@ -8,7 +8,7 @@ type ReaderActionMenuProps = {
   completed: boolean;
   onClose: () => void;
   onDelete: () => void;
-  onOpenBrowser: () => void;
+  onOpenBrowser?: () => void;
   onShare: () => void;
   onMove: () => void;
   onSearch: () => void;
@@ -57,7 +57,9 @@ export function ReaderActionMenu({
         onPress={() => run(onToggleCompleted)}
       />
       <ActionRow icon="folder-move-outline" label="Move to folder" trailing="chevron" onPress={() => run(onMove)} />
-      <ActionRow icon="open-in-new" label="Open in browser" onPress={() => run(onOpenBrowser)} />
+      {onOpenBrowser ? (
+        <ActionRow icon="open-in-new" label="Open in browser" onPress={() => run(onOpenBrowser)} />
+      ) : null}
       <ActionRow icon="share-variant" label="Share" onPress={() => run(onShare)} />
       <ActionRow icon="delete-outline" label="Delete" destructive onPress={() => run(onDelete)} />
     </OverflowMenu>

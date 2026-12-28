@@ -39,10 +39,14 @@ import {
 } from "react-native-webview";
 
 import { moveBookmark } from "@/features/bookmarks/data/bookmarkRepository";
+import { openBookmarkInBrowser } from "@/features/bookmarks/utils/openBookmarkDestination";
 import { deleteBookmarkWithAssets } from "@/features/bookmarks/services/previewService";
 import { usePrivateSpaceSession } from "@/core/security/privateSpaceSession";
 import { usePrivateScreenCapture } from "@/core/security/usePrivateScreenCapture";
-import { isVaultBookmark } from "@/core/database/privateVaultRepository";
+import {
+  getBookmarkPrivacy,
+  isVaultBookmark,
+} from "@/core/database/privateVaultRepository";
 import { resolvePreviewImageUri } from "@/core/files/previewFileStore";
 import { FolderPickerContent } from "@/features/folders/components/FolderPickerDialog";
 import { getAllFolders } from "@/features/folders/data/folderRepository";
@@ -105,7 +109,6 @@ import { Screen } from "@/shared/ui/Screen";
 import { appAlert as Alert } from "@/shared/ui/appAlert";
 import { appSnackbar } from "@/shared/ui/appSnackbar";
 import { TopAppBar } from "@/shared/ui/TopAppBar";
-import * as WebBrowser from "expo-web-browser";
 import { openExternalUrl } from "@/shared/utils/openExternalUrl";
 import { styles } from "@/styles/features/reader/ReaderScreen.styles";
 import { spacing } from "@/theme";
@@ -394,6 +397,7 @@ export function ReaderScreen({
   const { isUnlocked } = usePrivateSpaceSession();
   const previousUnlocked = useRef(isUnlocked);
   const [bookmarkIsPrivate, setBookmarkIsPrivate] = useState(false);
+  const [canOpenInBrowser, setCanOpenInBrowser] = useState(false);
   const capture = usePrivateScreenCapture(bookmarkIsPrivate);
   const captureBlocked = bookmarkIsPrivate && !capture.isReady;
 
@@ -1546,10 +1550,25 @@ export function ReaderScreen({
   // Private vault guard
   useEffect(() => {
     let active = true;
+    setCanOpenInBrowser(false);
+    void getBookmarkPrivacy(bookmarkId)
+      .then((privacy) => {
+        if (active) {
+          setCanOpenInBrowser(privacy === "public");
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setCanOpenInBrowser(false);
+        }
+      });
     if (isUnlocked) {
       void isVaultBookmark(bookmarkId).then((isPrivate) => {
         if (active) {
           setBookmarkIsPrivate(isPrivate);
+          if (isPrivate) {
+            setCanOpenInBrowser(false);
+          }
         }
       });
     }
@@ -1903,14 +1922,12 @@ export function ReaderScreen({
           messageColor={palette.muted}
           actions={
             <View style={{ alignItems: "center", gap: 10, width: "100%" }}>
-              {bookmark ? (
+              {bookmark && canOpenInBrowser ? (
                 <Button
                   label="Open in browser"
                   variant="filled"
                   onPress={() => {
-                    void WebBrowser.openBrowserAsync(bookmark.originalUrl).catch(
-                      () => openExternalUrl(bookmark.originalUrl)
-                    );
+                    void openBookmarkInBrowser(bookmark, router);
                   }}
                 />
               ) : null}
@@ -2126,11 +2143,13 @@ export function ReaderScreen({
         completed={completed}
         onClose={() => setActionsVisible(false)}
         onDelete={confirmDelete}
-        onOpenBrowser={() => {
-          if (bookmark) {
-            void openExternalUrl(bookmark.originalUrl);
-          }
-        }}
+        onOpenBrowser={
+          canOpenInBrowser && bookmark
+            ? () => {
+                void openBookmarkInBrowser(bookmark, router);
+              }
+            : undefined
+        }
         onShare={() => {
           void share();
         }}

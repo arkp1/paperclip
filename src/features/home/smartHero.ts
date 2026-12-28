@@ -412,14 +412,17 @@ export function buildSmartHeroDeck<T extends HomeBookmarkLike>(
     if (!added) break;
   }
 
-  // Final anchor order: `continue` first, `highlight` last.
-  const ordered: HeroCard<T>[] = [];
+  // Final anchor order: `continue` cards first (preserving selection order),
+  // `highlight` last.
+  const continueCards: HeroCard<T>[] = [];
+  const middleCards: HeroCard<T>[] = [];
   let highlightCard: HeroHighlightCard | null = null;
   for (const card of cards) {
-    if (card.kind === "continue") ordered.unshift(card);
+    if (card.kind === "continue") continueCards.push(card);
     else if (card.kind === "highlight") highlightCard = card;
-    else ordered.push(card);
+    else middleCards.push(card);
   }
+  const ordered: HeroCard<T>[] = [...continueCards, ...middleCards];
   if (highlightCard) ordered.push(highlightCard);
 
   return { cards: ordered, heroBookmarkIds: usedIds };

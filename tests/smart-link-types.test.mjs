@@ -539,6 +539,20 @@ test("buildSmartHeroDeck 2-pass backfill handles no highlights, no quick reads, 
   assert.equal(safeDeck.cards[0]?.bookmark.id, "pub1");
   assert.ok(!safeDeck.heroBookmarkIds.has("priv1"));
   assert.ok(!safeDeck.heroBookmarkIds.has("tw1"));
+  // 6. CodeRabbit regression: multiple Continue backfill cards preserve most-recent-first order
+  const twoMidRead = [
+    art("older", { wordCount: 1400, readingProgress: 0.5, createdAt: nowMs - DAY, readingUpdatedAt: nowMs - 2 * 3_600_000 }),
+    art("latest", { wordCount: 1400, readingProgress: 0.5, createdAt: nowMs - DAY, readingUpdatedAt: nowMs - 3_600_000 }),
+  ];
+  const continueOrder = buildSmartHeroDeck(twoMidRead, [], {
+    dateKey: "2026-12-28",
+    nowMs,
+    classifier: classifyLink,
+  });
+  assert.deepEqual(
+    continueOrder.cards.map((c) => c.bookmark.id),
+    ["latest", "older"]
+  );
 });
 
 test("guardrails: no SQLite migrations or native changes; UI wires honest cards, 3-way Settings, and safe dialog", () => {
@@ -573,6 +587,27 @@ test("guardrails: no SQLite migrations or native changes; UI wires honest cards,
     "utf8"
   );
   assert.match(dialogSrc, /const showOpenInBrowser = !resolvedIsPrivate && isActiveArticle/);
+  assert.match(dialogSrc, /isReadableArticleUrl\(activeBookmark\.originalUrl\)/);
   assert.match(dialogSrc, /label="Open in Reader"/);
   assert.match(dialogSrc, /label="Open in Browser"/);
+
+  const readerSrc = readFileSync(
+    new URL("../src/features/reader/screens/ReaderScreen.tsx", import.meta.url),
+    "utf8"
+  );
+  assert.match(readerSrc, /bookmark && canOpenInBrowser/);
+  assert.match(readerSrc, /openBookmarkInBrowser\(bookmark, router\)/);
+  assert.doesNotMatch(readerSrc, /WebBrowser\.openBrowserAsync/);
+
+  const articleServiceSrc = readFileSync(
+    new URL("../src/features/reader/services/articleService.ts", import.meta.url),
+    "utf8"
+  );
+  assert.match(articleServiceSrc, /if \(wrotePublic\) \{\s*emitBookmarkChanged\(bookmarkId\);/);
+
+  const folderRepoSrc = readFileSync(
+    new URL("../src/features/folders/data/folderRepository.ts", import.meta.url),
+    "utf8"
+  );
+  assert.match(folderRepoSrc, /movePublicFolderToVault\(folderId\);[\s\S]{0,400}emitBookmarkChanged\(`folder:\$\{folderId\}`\)/);
 });
