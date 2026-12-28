@@ -66,7 +66,7 @@
     "ios": "expo run:ios",
     "web": "expo start --web",
     "typecheck": "tsc --noEmit",
-    "test": "node --test tests/safe-network.test.mjs tests/folder-validation.test.mjs tests/run-with-concurrency.test.mjs tests/reader-pagination.test.mjs tests/reader-selection.test.mjs tests/reader-webview-html.test.mjs tests/safe-log.test.mjs tests/share-payload.test.mjs tests/github-preview.test.mjs tests/private-vault-regression.test.mjs tests/format-relative-time.test.mjs tests/delete-bookmark.test.mjs tests/data-integrity.test.mjs tests/vault-reset-and-dialogs.test.mjs tests/backup-roundtrip.test.mjs tests/home-redesign.test.mjs tests/phase2-filters.test.mjs tests/main-tab-route-sync.test.mjs tests/screen-capture-scope.test.mjs",
+    "test": "node --test tests/safe-network.test.mjs tests/folder-validation.test.mjs tests/run-with-concurrency.test.mjs tests/reader-pagination.test.mjs tests/reader-selection.test.mjs tests/reader-webview-html.test.mjs tests/safe-log.test.mjs tests/share-payload.test.mjs tests/github-preview.test.mjs tests/private-vault-regression.test.mjs tests/format-relative-time.test.mjs tests/delete-bookmark.test.mjs tests/data-integrity.test.mjs tests/vault-reset-and-dialogs.test.mjs tests/backup-roundtrip.test.mjs tests/home-redesign.test.mjs tests/phase2-filters.test.mjs tests/main-tab-route-sync.test.mjs tests/screen-capture-scope.test.mjs tests/smart-link-types.test.mjs",
     "test:vault": "node --test tests/private-vault-regression.test.mjs",
     "lint": "expo lint"
   },

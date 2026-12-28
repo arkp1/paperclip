@@ -269,8 +269,9 @@ export async function setFolderPrivate(
         await movePublicFolderToVault(folderId);
       } finally {
         // beginFolderTransfer commits before copying, so even a failed move
-        // changes which rows public queries return and must invalidate caches.
-        bumpLibraryRevision();
+        // changes which rows public queries return and must immediately evict
+        // cached Home snapshots (including rediscoverCandidates & highlights).
+        emitBookmarkChanged(`folder:${folderId}`);
       }
       return;
     }
@@ -279,7 +280,7 @@ export async function setFolderPrivate(
       try {
         await moveVaultFolderToPublic(folderId);
       } finally {
-        bumpLibraryRevision();
+        emitBookmarkChanged(`folder:${folderId}`);
       }
       return;
     }
@@ -294,7 +295,7 @@ export async function setFolderPrivate(
     if (result.changes === 0) {
       throw new FolderNotFoundError();
     }
-    bumpLibraryRevision();
+    emitBookmarkChanged(`folder:${folderId}`);
   });
 }
 

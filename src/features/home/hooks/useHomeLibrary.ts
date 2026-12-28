@@ -8,6 +8,7 @@ import {
   listHomeContinueCandidates,
   listHomePublicBookmarks,
   listHomePublicHighlights,
+  listHomeRediscoverCandidates,
   type HomeBookmarkView,
 } from "@/features/home/data/homeRepository";
 import type { HomeHighlightItem } from "@/features/home/smartHero";
@@ -17,6 +18,7 @@ import { subscribeReadingProgress } from "@/features/reader/services/readingProg
 type HomeLibraryState = {
   bookmarks: HomeBookmarkView[];
   continueCandidates: HomeBookmarkView[];
+  rediscoverCandidates: HomeBookmarkView[];
   highlights: HomeHighlightItem[];
   status: "loading" | "ready" | "error";
   errorMessage: string | null;
@@ -26,6 +28,7 @@ export function useHomeLibrary() {
   const [state, setState] = useState<HomeLibraryState>({
     bookmarks: [],
     continueCandidates: [],
+    rediscoverCandidates: [],
     highlights: [],
     status: "loading",
     errorMessage: null,
@@ -37,21 +40,27 @@ export function useHomeLibrary() {
     const startRevision = getLibraryRevision();
     let secondaryFailed = false;
     try {
-      const [bookmarks, continueCandidates, highlights] = await Promise.all([
-        listHomePublicBookmarks(60),
-        listHomeContinueCandidates().catch(() => {
-          secondaryFailed = true;
-          return [] as HomeBookmarkView[];
-        }),
-        listHomePublicHighlights().catch(() => {
-          secondaryFailed = true;
-          return [] as HomeHighlightItem[];
-        }),
-      ]);
+      const [bookmarks, continueCandidates, rediscoverCandidates, highlights] =
+        await Promise.all([
+          listHomePublicBookmarks(60),
+          listHomeContinueCandidates().catch(() => {
+            secondaryFailed = true;
+            return [] as HomeBookmarkView[];
+          }),
+          listHomeRediscoverCandidates().catch(() => {
+            secondaryFailed = true;
+            return [] as HomeBookmarkView[];
+          }),
+          listHomePublicHighlights().catch(() => {
+            secondaryFailed = true;
+            return [] as HomeHighlightItem[];
+          }),
+        ]);
       loadedRevisionRef.current = secondaryFailed ? -1 : startRevision;
       setState({
         bookmarks,
         continueCandidates,
+        rediscoverCandidates,
         highlights,
         status: "ready",
         errorMessage: null,
@@ -59,11 +68,12 @@ export function useHomeLibrary() {
     } catch (error) {
       loadedRevisionRef.current = -1;
       console.warn("Could not load Home library.", error);
-      // Clear cached hero highlights/continue candidates on reload failure so
+      // Clear cached hero highlights/candidates on reload failure so
       // a newly-private item can never remain visible on a capturable screen.
       setState((previous) => ({
         ...previous,
         continueCandidates: [],
+        rediscoverCandidates: [],
         highlights: [],
         status: "error",
         errorMessage: "Could not load your recently saved links.",
@@ -128,6 +138,15 @@ export function useHomeLibrary() {
                 }
               : bookmark
           ),
+          rediscoverCandidates: previous.rediscoverCandidates.map((bookmark) =>
+            bookmark.id === bookmarkId
+              ? {
+                  ...bookmark,
+                  readingProgress: progress,
+                  readingUpdatedAt: now,
+                }
+              : bookmark
+          ),
         }));
       }),
     []
@@ -152,6 +171,10 @@ export function useHomeLibrary() {
                 !bookmark.folderId || !privateFolderIds.has(bookmark.folderId)
             ),
             continueCandidates: previous.continueCandidates.filter(
+              (bookmark) =>
+                !bookmark.folderId || !privateFolderIds.has(bookmark.folderId)
+            ),
+            rediscoverCandidates: previous.rediscoverCandidates.filter(
               (bookmark) =>
                 !bookmark.folderId || !privateFolderIds.has(bookmark.folderId)
             ),

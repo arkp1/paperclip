@@ -112,7 +112,7 @@ test("buildSmartHeroDeck prioritizes most recently opened in-progress link as Co
   assert.ok(heroBookmarkIds.has("latest-in-progress"));
 });
 
-test("buildSmartHeroDeck picks up to 2 Rediscover cards preferring image + extracted text and stays deterministic per date", () => {
+test("buildSmartHeroDeck fills up to 4 rich article cards deterministically per date", () => {
   const bookmarks = [
     makeBookmark({ id: "plain1", createdAt: 100 }),
     makeBookmark({ id: "imgOnly", previewImagePath: "a.jpg", createdAt: 200 }),
@@ -149,8 +149,8 @@ test("buildSmartHeroDeck picks up to 2 Rediscover cards preferring image + extra
     run1.cards.map((card) => card.key),
     run2.cards.map((card) => card.key)
   );
-  assert.equal(run1.cards.length, 2);
-  assert.ok(run1.cards.every((card) => card.kind === "rediscover"));
+  assert.equal(run1.cards.length, 4);
+  assert.equal(new Set(run1.cards.map((card) => card.bookmark.id)).size, 4);
   assert.ok(
     run1.cards.every(
       (card) => card.bookmark.previewImagePath && (card.bookmark.wordCount ?? 0) > 0
@@ -223,14 +223,11 @@ test("buildSmartHeroDeck includes Highlight Slip and deduplicates default All in
   assert.ok(heroBookmarkIds.has("highlighted"));
 
   const allFiltered = filterHomeBookmarks(bookmarks, "all", heroBookmarkIds);
-  assert.ok(allFiltered.length > 0);
+  assert.equal(allFiltered.length, 1);
   assert.ok(
     allFiltered.every((b) => !heroBookmarkIds.has(b.id)),
     "Default All inbox must never repeat any bookmark featured in Smart Hero Deck"
   );
-  // Newest unread (unread1) was skipped for Rediscover so it stays in Recently saved.
-  assert.ok(allFiltered.some((b) => b.id === "unread1"));
-  assert.ok(allFiltered.some((b) => b.id === "inbox-only"));
 
   const unreadFiltered = filterHomeBookmarks(bookmarks, "unread", heroBookmarkIds);
   assert.ok(unreadFiltered.some((b) => b.id === "unread1"));

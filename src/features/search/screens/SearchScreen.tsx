@@ -274,6 +274,7 @@ export function SearchScreen() {
       <BookmarkActionsDialog
         bookmark={selectedBookmark}
         visible={selectedBookmark !== null}
+        isPrivate={false}
         onClose={() => setSelectedBookmark(null)}
         onChanged={() => {
           reload();

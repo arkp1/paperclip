@@ -5,10 +5,12 @@ export type HomeBookmarkLike = {
   title: string;
   domain: string | null;
   originalUrl: string;
+  canonicalUrl?: string | null;
   previewImagePath: string | null;
   readingProgress?: number | null;
   readingUpdatedAt?: number | null;
   wordCount?: number | null;
+  isPrivate?: boolean | null;
   createdAt: number;
   updatedAt: number;
 };
@@ -21,21 +23,23 @@ export type HomeHighlightItem = {
   text: string;
   note: string;
   color: HomeHighlightColor;
+  isPrivate?: boolean | null;
   createdAt: number;
 };
 
-export type HeroContinueCard<T extends HomeBookmarkLike> = {
-  kind: "continue";
+export type HeroArticleKind =
+  | "continue"
+  | "quick"
+  | "rediscover"
+  | "deep"
+  | "worth"
+  | "reread";
+
+export type HeroArticleCard<T extends HomeBookmarkLike> = {
+  kind: HeroArticleKind;
   key: string;
   bookmark: T;
   progressPercent: number;
-  readTimeMinutes: number | null;
-};
-
-export type HeroRediscoverCard<T extends HomeBookmarkLike> = {
-  kind: "rediscover";
-  key: string;
-  bookmark: T;
   readTimeMinutes: number | null;
 };
 
@@ -46,17 +50,94 @@ export type HeroHighlightCard = {
 };
 
 export type HeroCard<T extends HomeBookmarkLike> =
-  | HeroContinueCard<T>
-  | HeroRediscoverCard<T>
+  | HeroArticleCard<T>
   | HeroHighlightCard;
 
 export type HomeInboxFilter = "all" | "unread" | "quick";
 
+export const HERO_MAX_CARDS = 4;
 export const CONTINUE_MIN_PROGRESS = 0.03;
-export const CONTINUE_MAX_PROGRESS = 0.92;
+export const CONTINUE_MAX_PROGRESS = 0.95;
 export const QUICK_READ_MAX_MINUTES = 5;
+export const DEEP_DIVE_MIN_MINUTES = 8;
+export const REDISCOVER_MIN_AGE_MS = 3 * 86_400_000;
+export const MIN_ARTICLE_WORD_COUNT = 150;
 export const WORDS_PER_MINUTE = 220;
-export const MAX_REDISCOVER_CARDS = 2;
+
+const CODE_HOST_DOMAINS = [
+  "github.com",
+  "gist.github.com",
+  "raw.githubusercontent.com",
+  "gitlab.com",
+  "bitbucket.org",
+  "codeberg.org",
+];
+
+function parseHostPath(rawUrl: string | null | undefined): {
+  host: string;
+  path: string;
+} | null {
+  if (!rawUrl || typeof rawUrl !== "string") return null;
+  try {
+    const parsed = new URL(rawUrl.trim());
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
+    return {
+      host: parsed.hostname
+        .trim()
+        .toLowerCase()
+        .replace(/^www\./, "")
+        .replace(/\.+$/, ""),
+      path: parsed.pathname.toLowerCase(),
+    };
+  } catch {
+    return null;
+  }
+}
+
+function isVideoUrl(rawUrl: string | null | undefined): boolean {
+  const parsed = parseHostPath(rawUrl);
+  if (!parsed) return false;
+  const { host, path } = parsed;
+  const match = (target: string) => host === target || host.endsWith(`.${target}`);
+  if (match("youtube.com")) {
+    return (
+      path === "/watch" ||
+      path.startsWith("/watch/") ||
+      path === "/shorts" ||
+      path.startsWith("/shorts/") ||
+      path.startsWith("/live/")
+    );
+  }
+  if (host === "youtu.be" || host === "dai.ly") return /^\/[^/]+/.test(path);
+  if (host === "vimeo.com") return /^\/(?:video\/)?\d+(?:\/|$)/.test(path);
+  if (host === "player.vimeo.com") return /^\/video\/\d+(?:\/|$)/.test(path);
+  if (match("twitch.tv")) return true;
+  if (match("dailymotion.com")) return path.startsWith("/video/");
+  if (match("tiktok.com")) return /\/video\//.test(path);
+  return false;
+}
+
+function isCodeHostUrl(rawUrl: string | null | undefined): boolean {
+  const parsed = parseHostPath(rawUrl);
+  if (!parsed) return false;
+  const { host } = parsed;
+  if (!host || host === "github.io" || host.endsWith(".github.io")) return false;
+  return CODE_HOST_DOMAINS.includes(host);
+}
+
+function defaultIsArticle(bookmark: HomeBookmarkLike): boolean {
+  if (isVideoUrl(bookmark.originalUrl) || isVideoUrl(bookmark.canonicalUrl)) {
+    return false;
+  }
+  if (isCodeHostUrl(bookmark.originalUrl) || isCodeHostUrl(bookmark.canonicalUrl)) {
+    return false;
+  }
+  return (
+    typeof bookmark.wordCount === "number" &&
+    Number.isFinite(bookmark.wordCount) &&
+    bookmark.wordCount >= MIN_ARTICLE_WORD_COUNT
+  );
+}
 
 export function estimateReadTimeMinutes(
   wordCount: number | null | undefined
@@ -85,23 +166,20 @@ export function seededHash(input: string): number {
   return hash >>> 0;
 }
 
-export function isContinueReadingCandidate(
-  bookmark: Pick<HomeBookmarkLike, "readingProgress">
-): boolean {
+function dailyJitter(todayKey: string, id: string): number {
+  return (seededHash(`${todayKey}:${id}`) & 0xffff) / 0x10000;
+}
+
+function normalizedProgress(bookmark: Pick<HomeBookmarkLike, "readingProgress">): number {
   const p = bookmark.readingProgress;
-  return (
-    typeof p === "number" &&
-    Number.isFinite(p) &&
-    p > CONTINUE_MIN_PROGRESS &&
-    p < CONTINUE_MAX_PROGRESS
-  );
+  if (typeof p !== "number" || !Number.isFinite(p) || p <= 0) return 0;
+  return Math.min(1, p);
 }
 
 export function isUnreadBookmark(
   bookmark: Pick<HomeBookmarkLike, "readingProgress">
 ): boolean {
-  const p = bookmark.readingProgress;
-  return p == null || !Number.isFinite(p) || p <= CONTINUE_MIN_PROGRESS;
+  return normalizedProgress(bookmark) <= CONTINUE_MIN_PROGRESS;
 }
 
 export function countUnreadBookmarks(
@@ -109,32 +187,48 @@ export function countUnreadBookmarks(
 ): number {
   let count = 0;
   for (const bookmark of bookmarks) {
-    if (isUnreadBookmark(bookmark)) {
-      count += 1;
-    }
+    if (isUnreadBookmark(bookmark)) count += 1;
   }
   return count;
 }
 
-function rediscoverTier(bookmark: HomeBookmarkLike): number {
-  const hasImage = Boolean(bookmark.previewImagePath);
-  const hasText = typeof bookmark.wordCount === "number" && bookmark.wordCount > 0;
-  if (hasImage && hasText) {
-    return 0;
+/** Single O(N) linear scan picking the highest-scoring eligible entry. */
+function pickBest<T>(
+  pool: readonly T[],
+  skip: (item: T) => boolean,
+  predicate: (item: T) => boolean,
+  scoreFn: (item: T) => number
+): T | null {
+  let winner: T | null = null;
+  let bestScore = -Infinity;
+  for (let i = 0; i < pool.length; i += 1) {
+    const item = pool[i];
+    if (skip(item) || !predicate(item)) continue;
+    const score = scoreFn(item);
+    if (score > bestScore) {
+      bestScore = score;
+      winner = item;
+    }
   }
-  if (hasImage || hasText) {
-    return 1;
-  }
-  return 2;
+  return winner;
 }
 
+type TaggedArticle<T extends HomeBookmarkLike> = {
+  bookmark: T;
+  progress: number;
+  readMinutes: number | null;
+  lastOpenedAt: number;
+  ageMs: number;
+  baseScore: number;
+};
+
 /**
- * Pure selector for Home's Smart Hero Deck.
- * - Card 1: Most recently opened in-progress public link (0.03 < progress < 0.92).
- * - Cards 2–3: Up to 2 unread public links saved earlier, preferring items with
- *   preview image + extracted article text, ordered deterministically by local date.
- * - Optional Highlight Slip card: 1 public highlight slip when available.
- * Returns `heroBookmarkIds` so the default "Recently saved" preview never repeats them.
+ * Compact 2-pass "4 Slots + Cross-Type Backfill" hero deck builder.
+ * - Single-pass hard gate keeps strictly non-private `article` items.
+ * - Pass 1: [continue, quick, rediscover, highlight].
+ * - Pass 2: cycles [deep, rediscover, quick, continue, worth, reread] until
+ *   4 unique cards or exhaustion.
+ * - Final anchor order: `continue` first, `highlight` last.
  */
 export function buildSmartHeroDeck<T extends HomeBookmarkLike>(
   bookmarks: readonly T[],
@@ -143,117 +237,195 @@ export function buildSmartHeroDeck<T extends HomeBookmarkLike>(
     dateKey?: string;
     nowMs?: number;
     continueCandidates?: readonly T[];
+    rediscoverCandidates?: readonly T[];
+    recentTop3Ids?: ReadonlySet<string>;
+    classifier?: (bookmark: T) => string;
   }
 ): { cards: HeroCard<T>[]; heroBookmarkIds: Set<string> } {
-  const dateKey = options?.dateKey ?? localDateKey(options?.nowMs);
+  const nowMs = options?.nowMs ?? Date.now();
+  const todayKey = options?.dateKey ?? localDateKey(nowMs);
+  const recentTop3Ids =
+    options?.recentTop3Ids ??
+    new Set(bookmarks.slice(0, 3).map((bookmark) => bookmark.id));
+  const isArticle = options?.classifier
+    ? (b: T) => options.classifier!(b) === "article"
+    : defaultIsArticle;
+
+  // Single-pass dedupe + classify once per bookmark across all candidate pools.
+  const seenIds = new Set<string>();
+  const articlePool: TaggedArticle<T>[] = [];
+  const articleIdSet = new Set<string>();
+  const ingest = (list?: readonly T[]) => {
+    if (!list) return;
+    for (let i = 0; i < list.length; i += 1) {
+      const bookmark = list[i];
+      if (seenIds.has(bookmark.id)) continue;
+      seenIds.add(bookmark.id);
+      if (bookmark.isPrivate === true || !isArticle(bookmark)) continue;
+      const progress = normalizedProgress(bookmark);
+      const baseScore =
+        (progress === 0 ? 4 : 0) +
+        (bookmark.previewImagePath ? 3 : 0) +
+        (!recentTop3Ids.has(bookmark.id) ? 2 : 0) +
+        dailyJitter(todayKey, bookmark.id);
+      articleIdSet.add(bookmark.id);
+      articlePool.push({
+        bookmark,
+        progress,
+        readMinutes: estimateReadTimeMinutes(bookmark.wordCount),
+        lastOpenedAt: bookmark.readingUpdatedAt || bookmark.updatedAt || bookmark.createdAt,
+        ageMs: Math.max(0, nowMs - bookmark.createdAt),
+        baseScore,
+      });
+    }
+  };
+  ingest(options?.continueCandidates);
+  ingest(bookmarks);
+  ingest(options?.rediscoverCandidates);
+
   const cards: HeroCard<T>[] = [];
-  const heroBookmarkIds = new Set<string>();
-
-  const continuePool =
-    options?.continueCandidates && options.continueCandidates.length > 0
-      ? options.continueCandidates
-      : bookmarks;
-
-  if (bookmarks.length === 0 && continuePool.length === 0) {
-    return { cards, heroBookmarkIds };
+  const usedIds = new Set<string>();
+  if (articlePool.length === 0) {
+    return { cards, heroBookmarkIds: usedIds };
   }
 
-  // 1. Continue reading (scans full public continue candidates when provided)
-  const continueCandidates = continuePool
-    .filter(isContinueReadingCandidate)
-    .sort((a, b) => {
-      const aTime = a.readingUpdatedAt || a.updatedAt || a.createdAt;
-      const bTime = b.readingUpdatedAt || b.updatedAt || b.createdAt;
-      if (bTime !== aTime) {
-        return bTime - aTime;
-      }
-      return a.id.localeCompare(b.id);
-    });
-
-  const continuePick = continueCandidates[0];
-  if (continuePick) {
-    const rawProgress = continuePick.readingProgress ?? 0;
-    cards.push({
-      kind: "continue",
-      key: `continue:${continuePick.id}`,
-      bookmark: continuePick,
-      progressPercent: Math.round(Math.max(0, Math.min(1, rawProgress)) * 100),
-      readTimeMinutes: estimateReadTimeMinutes(continuePick.wordCount),
-    });
-    heroBookmarkIds.add(continuePick.id);
-  }
-
-  // 2. Rediscover (up to 2 unread public links saved earlier)
-  const unreadPool = bookmarks.filter(
-    (bookmark) => !heroBookmarkIds.has(bookmark.id) && isUnreadBookmark(bookmark)
-  );
-
-  // If the library has plenty of unread items, skip the single newest saved item
-  // so Rediscover favors earlier saves over what the user just clipped.
-  const newestUnreadId =
-    unreadPool.length >= 4
-      ? unreadPool.reduce((newest, current) =>
-          current.createdAt > newest.createdAt ? current : newest
-        ).id
-      : null;
-
-  const rediscoverPool = newestUnreadId
-    ? unreadPool.filter((bookmark) => bookmark.id !== newestUnreadId)
-    : unreadPool;
-
-  const rankedRediscover = [...rediscoverPool].sort((a, b) => {
-    const tierDiff = rediscoverTier(a) - rediscoverTier(b);
-    if (tierDiff !== 0) {
-      return tierDiff;
-    }
-    const hashA = seededHash(`${dateKey}:rediscover:${a.id}`);
-    const hashB = seededHash(`${dateKey}:rediscover:${b.id}`);
-    if (hashA !== hashB) {
-      return hashA - hashB;
-    }
-    return a.id.localeCompare(b.id);
+  const skipArticle = (entry: TaggedArticle<T>) => usedIds.has(entry.bookmark.id);
+  const makeArticleCard = (
+    kind: HeroArticleKind,
+    entry: TaggedArticle<T>
+  ): HeroArticleCard<T> => ({
+    kind,
+    key: `${kind}:${entry.bookmark.id}`,
+    bookmark: entry.bookmark,
+    progressPercent: Math.round(entry.progress * 100),
+    readTimeMinutes: entry.readMinutes,
   });
 
-  for (const pick of rankedRediscover.slice(0, MAX_REDISCOVER_CARDS)) {
-    cards.push({
-      kind: "rediscover",
-      key: `rediscover:${pick.id}`,
-      bookmark: pick,
-      readTimeMinutes: estimateReadTimeMinutes(pick.wordCount),
-    });
-    heroBookmarkIds.add(pick.id);
-  }
+  const articlePickers: Record<HeroArticleKind, () => HeroArticleCard<T> | null> = {
+    continue: () => {
+      const hit = pickBest(
+        articlePool,
+        skipArticle,
+        (e) => e.progress > 0 && e.progress < CONTINUE_MAX_PROGRESS,
+        (e) => e.lastOpenedAt
+      );
+      return hit ? makeArticleCard("continue", hit) : null;
+    },
+    quick: () => {
+      const hit = pickBest(
+        articlePool,
+        skipArticle,
+        (e) =>
+          e.progress < CONTINUE_MAX_PROGRESS &&
+          e.readMinutes != null &&
+          e.readMinutes > 0 &&
+          e.readMinutes <= QUICK_READ_MAX_MINUTES,
+        (e) => e.baseScore
+      );
+      return hit ? makeArticleCard("quick", hit) : null;
+    },
+    rediscover: () => {
+      const hit = pickBest(
+        articlePool,
+        skipArticle,
+        (e) => e.progress < CONTINUE_MAX_PROGRESS && e.ageMs >= REDISCOVER_MIN_AGE_MS,
+        (e) => e.baseScore
+      );
+      return hit ? makeArticleCard("rediscover", hit) : null;
+    },
+    deep: () => {
+      const hit = pickBest(
+        articlePool,
+        skipArticle,
+        (e) =>
+          e.progress < CONTINUE_MAX_PROGRESS &&
+          e.readMinutes != null &&
+          e.readMinutes >= DEEP_DIVE_MIN_MINUTES,
+        (e) => e.baseScore
+      );
+      return hit ? makeArticleCard("deep", hit) : null;
+    },
+    worth: () => {
+      const hit = pickBest(
+        articlePool,
+        skipArticle,
+        (e) => e.progress < CONTINUE_MAX_PROGRESS,
+        (e) => e.baseScore
+      );
+      return hit ? makeArticleCard("worth", hit) : null;
+    },
+    reread: () => {
+      const hit = pickBest(
+        articlePool,
+        skipArticle,
+        (e) => e.progress >= CONTINUE_MAX_PROGRESS,
+        (e) => e.baseScore
+      );
+      return hit ? makeArticleCard("reread", hit) : null;
+    },
+  };
 
-  // 3. Optional Highlight Slip card (only for valid public highlights with quote text)
-  const publicBookmarkIds = new Set(bookmarks.map((bookmark) => bookmark.id));
-  const validHighlights = highlights.filter(
-    (highlight) =>
-      publicBookmarkIds.has(highlight.bookmarkId) &&
-      highlight.text.trim().length > 0
-  );
+  const pickHighlight = (): HeroHighlightCard | null => {
+    const chosen = pickBest(
+      highlights,
+      (h) => usedIds.has(h.bookmarkId),
+      (h) =>
+        h.isPrivate !== true &&
+        articleIdSet.has(h.bookmarkId) &&
+        h.text.trim().length > 0,
+      (h) => dailyJitter(todayKey, `highlight:${h.id}`)
+    );
+    return chosen
+      ? { kind: "highlight", key: `highlight:${chosen.id}`, highlight: chosen }
+      : null;
+  };
 
-  if (validHighlights.length > 0) {
-    const rankedHighlights = [...validHighlights].sort((a, b) => {
-      const hashA = seededHash(`${dateKey}:highlight:${a.id}`);
-      const hashB = seededHash(`${dateKey}:highlight:${b.id}`);
-      if (hashA !== hashB) {
-        return hashA - hashB;
-      }
-      return a.id.localeCompare(b.id);
-    });
+  const pushCard = (card: HeroCard<T> | null): boolean => {
+    if (!card || cards.length >= HERO_MAX_CARDS) return false;
+    cards.push(card);
+    usedIds.add(card.kind === "highlight" ? card.highlight.bookmarkId : card.bookmark.id);
+    return true;
+  };
 
-    const chosen = rankedHighlights[0];
-    if (chosen) {
-      cards.push({
-        kind: "highlight",
-        key: `highlight:${chosen.id}`,
-        highlight: chosen,
-      });
-      heroBookmarkIds.add(chosen.bookmarkId);
+  // Pass 1: primary variety (pick highlight before quick/rediscover so a single
+  // highlighted article isn't consumed first and lost; anchor order runs last)
+  pushCard(articlePickers.continue());
+  pushCard(pickHighlight());
+  pushCard(articlePickers.quick());
+  pushCard(articlePickers.rediscover());
+
+  // Pass 2: cross-type backfill until full or exhausted
+  const backfillOrder: readonly HeroArticleKind[] = [
+    "deep",
+    "rediscover",
+    "quick",
+    "continue",
+    "worth",
+    "reread",
+  ];
+  while (cards.length < HERO_MAX_CARDS) {
+    let added = false;
+    for (const kind of backfillOrder) {
+      if (cards.length >= HERO_MAX_CARDS) break;
+      if (pushCard(articlePickers[kind]())) added = true;
     }
+    if (!added) break;
   }
 
-  return { cards, heroBookmarkIds };
+  // Final anchor order: `continue` cards first (preserving selection order),
+  // `highlight` last.
+  const continueCards: HeroCard<T>[] = [];
+  const middleCards: HeroCard<T>[] = [];
+  let highlightCard: HeroHighlightCard | null = null;
+  for (const card of cards) {
+    if (card.kind === "continue") continueCards.push(card);
+    else if (card.kind === "highlight") highlightCard = card;
+    else middleCards.push(card);
+  }
+  const ordered: HeroCard<T>[] = [...continueCards, ...middleCards];
+  if (highlightCard) ordered.push(highlightCard);
+
+  return { cards: ordered, heroBookmarkIds: usedIds };
 }
 
 /**
@@ -273,6 +445,7 @@ export function filterHomeBookmarks<T extends HomeBookmarkLike>(
     result = bookmarks.filter(isUnreadBookmark);
   } else if (filter === "quick") {
     result = bookmarks.filter((bookmark) => {
+      if (!defaultIsArticle(bookmark)) return false;
       const minutes = estimateReadTimeMinutes(bookmark.wordCount);
       return minutes != null && minutes <= QUICK_READ_MAX_MINUTES;
     });

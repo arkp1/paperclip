@@ -204,6 +204,22 @@ export async function listHomeContinueCandidates(): Promise<HomeBookmarkView[]> 
 }
 
 /**
+ * Loads public extracted articles (`word_count >= 150`) across the entire
+ * public library so Rediscover is not restricted to the newest 60 saves.
+ */
+export async function listHomeRediscoverCandidates(): Promise<HomeBookmarkView[]> {
+  const database = await getDatabase();
+  const rows = await database.getAllAsync<HomeBookmarkRow>(
+    `${HOME_BOOKMARK_SELECT}
+     WHERE ${PUBLIC_BOOKMARKS_FILTER}
+       AND ac.word_count >= 150
+     ORDER BY b.created_at DESC`
+  );
+
+  return rows.map(mapHomeBookmarkRow);
+}
+
+/**
  * Read-only query for public highlights stored in `app_settings` under
  * `reader_annotations:<bookmarkId>`. Strictly joined against public bookmarks
  * so private vault highlights can never appear on Home.

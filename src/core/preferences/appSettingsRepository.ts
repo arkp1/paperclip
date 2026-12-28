@@ -1,4 +1,8 @@
 import { getDatabase } from "@/core/database/database";
+import {
+  normalizeOpenMode,
+  type LinkOpenMode,
+} from "@/shared/utils/linkClassifier";
 
 export type AppSettingKey =
   | "theme_mode"
@@ -21,15 +25,15 @@ export type AppSettingKey =
   | `reader_progress:${string}`
   | `reader_annotations:${string}`;
 
-let cachedOpenLinksPreference: "reader" | "browser" | null = null;
+let cachedOpenLinksPreference: LinkOpenMode | null = null;
 
 /**
  * Returns the cached `reader_open_links` preference when already loaded, or
  * `null` if it hasn't been read from SQLite yet. Allows article taps to
- * navigate on frame 0 without awaiting SQLite when the default reader mode
- * is active.
+ * navigate on frame 0 without awaiting SQLite when the cached mode routes to
+ * the in-app Reader.
  */
-export function getCachedReaderOpenLinks(): "reader" | "browser" | null {
+export function getCachedReaderOpenLinks(): LinkOpenMode | null {
   return cachedOpenLinksPreference;
 }
 
@@ -41,7 +45,7 @@ export async function getSetting(key: AppSettingKey): Promise<string | null> {
   );
   const value = row?.value ?? null;
   if (key === "reader_open_links") {
-    cachedOpenLinksPreference = value === "browser" ? "browser" : "reader";
+    cachedOpenLinksPreference = normalizeOpenMode(value);
   }
   return value;
 }
@@ -57,6 +61,6 @@ export async function setSetting(key: AppSettingKey, value: string): Promise<voi
     Date.now()
   );
   if (key === "reader_open_links") {
-    cachedOpenLinksPreference = value === "browser" ? "browser" : "reader";
+    cachedOpenLinksPreference = normalizeOpenMode(value);
   }
 }

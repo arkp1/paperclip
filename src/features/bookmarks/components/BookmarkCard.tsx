@@ -1,5 +1,5 @@
 import { Image } from "expo-image";
-import { memo, useRef } from "react";
+import { memo, useMemo, useRef } from "react";
 import { View, type ImageStyle, type StyleProp } from "react-native";
 
 import { resolvePreviewImageUri } from "@/core/files/previewFileStore";
@@ -11,6 +11,7 @@ import { ReadingProgressBar } from "@/shared/ui/ReadingProgressBar";
 import { ExpressivePressable } from "@/shared/ui/ExpressivePressable";
 import { MaterialCommunityIcons } from "@/shared/ui/icons";
 import { formatRelativeTime } from "@/shared/utils/formatRelativeTime";
+import { classifyLink, getLinkTypeMeta } from "@/shared/utils/linkClassifier";
 import { styles } from "@/styles/features/bookmarks/BookmarkCard.styles";
 import { useTheme, type SegmentedItemRadius } from "@/theme";
 
@@ -38,8 +39,28 @@ function BookmarkCardComponent({
   const domain = getDisplayDomain(bookmark);
   const folderName = "folderName" in bookmark ? bookmark.folderName : null;
   const savedAt = formatRelativeTime(bookmark.createdAt);
-  const readMinutes = estimateReadMinutes(bookmark.wordCount);
+  const linkType = useMemo(
+    () =>
+      classifyLink({
+        originalUrl: bookmark.originalUrl,
+        canonicalUrl: bookmark.canonicalUrl,
+        domain: bookmark.domain,
+        wordCount: bookmark.wordCount,
+        previewStatus: bookmark.previewStatus,
+      }),
+    [
+      bookmark.canonicalUrl,
+      bookmark.domain,
+      bookmark.originalUrl,
+      bookmark.previewStatus,
+      bookmark.wordCount,
+    ]
+  );
+  const isArticle = linkType === "article";
+  const linkTypeMeta = getLinkTypeMeta(linkType);
+  const readMinutes = isArticle ? estimateReadMinutes(bookmark.wordCount) : null;
   const readLabel = readMinutes != null ? `${readMinutes}m` : null;
+  const typeLabel = isArticle ? null : linkTypeMeta.label;
   const rawTitle = bookmark.title.trim();
   const isDuplicateDomainTitle = isTitleMissingOrDomain(
     rawTitle,
@@ -51,13 +72,22 @@ function BookmarkCardComponent({
   const isGrid = variant === "grid";
   const isCards = variant === "cards";
   const hasActions = Boolean(onLongPress || onMorePress);
-  const metaText = isGrid
-    ? [isDuplicateDomainTitle ? savedAt : domain, readLabel]
-        .filter(Boolean)
-        .join(" · ")
+  const metaSuffix = readLabel ?? typeLabel;
+  const leadingMeta = isGrid
+    ? isDuplicateDomainTitle
+      ? savedAt
+      : domain
     : isDuplicateDomainTitle
-      ? [folderName, savedAt, readLabel].filter(Boolean).join(" · ")
-      : [domain, savedAt, readLabel].filter(Boolean).join(" · ");
+      ? folderName ?? savedAt
+      : domain;
+  const trailingMeta = isGrid
+    ? metaSuffix
+    : isDuplicateDomainTitle
+      ? folderName
+        ? [savedAt, metaSuffix].filter(Boolean).join(" · ")
+        : metaSuffix
+      : [savedAt, metaSuffix].filter(Boolean).join(" · ");
+  const metaText = [leadingMeta, trailingMeta].filter(Boolean).join(" · ");
   const matchContext = getMatchContext(
     bookmark,
     displayTitle,
@@ -65,7 +95,7 @@ function BookmarkCardComponent({
     folderName,
     highlightQuery ?? ""
   );
-  const readingProgress = bookmark.readingProgress ?? null;
+  const readingProgress = isArticle ? (bookmark.readingProgress ?? null) : null;
   const lastLongPressAt = useRef(0);
 
   const handlePress = () => {
@@ -165,21 +195,43 @@ function BookmarkCardComponent({
                 : styles.listMetaStack
           }
         >
-          {metaText ? (
+          {leadingMeta || trailingMeta ? (
             <View
               style={[
                 styles.metaRow,
                 !isList && hasActions ? styles.metaRowWithAction : null,
               ]}
             >
-              <HighlightedText
-                text={metaText}
-                query={highlightQuery ?? ""}
-                variant="bodySmall"
-                color={theme.colors.onSurfaceVariant}
-                numberOfLines={1}
-                style={styles.metaText}
-              />
+              {!isArticle ? (
+                <MaterialCommunityIcons
+                  name={linkTypeMeta.icon}
+                  size={12}
+                  color={theme.colors.onSurfaceVariant}
+                  style={styles.metaIcon}
+                  accessible={false}
+                />
+              ) : null}
+              {leadingMeta ? (
+                <HighlightedText
+                  text={leadingMeta}
+                  query={highlightQuery ?? ""}
+                  variant="bodySmall"
+                  color={theme.colors.onSurfaceVariant}
+                  numberOfLines={1}
+                  ellipsizeMode="tail"
+                  style={styles.metaDomain}
+                />
+              ) : null}
+              {trailingMeta ? (
+                <AppText
+                  variant="bodySmall"
+                  color={theme.colors.onSurfaceVariant}
+                  numberOfLines={1}
+                  style={styles.metaTrailing}
+                >
+                  {leadingMeta ? ` · ${trailingMeta}` : trailingMeta}
+                </AppText>
+              ) : null}
             </View>
           ) : null}
 
@@ -194,13 +246,15 @@ function BookmarkCardComponent({
             </AppText>
           ) : null}
 
-          <ReadingProgressBar
-            progress={readingProgress}
-            style={[
-              isList ? styles.progressBar : styles.progressBar,
-              !isList && hasActions ? styles.progressBarWithAction : null,
-            ]}
-          />
+          {isArticle ? (
+            <ReadingProgressBar
+              progress={readingProgress}
+              style={[
+                styles.progressBar,
+                !isList && hasActions ? styles.progressBarWithAction : null,
+              ]}
+            />
+          ) : null}
         </View>
       </View>
 

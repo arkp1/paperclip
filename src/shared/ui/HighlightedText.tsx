@@ -29,6 +29,7 @@ type HighlightedTextProps = {
   variant?: TypographyVariant;
   color?: string;
   numberOfLines?: number;
+  ellipsizeMode?: "head" | "middle" | "tail" | "clip";
   style?: StyleProp<TextStyle>;
   highlightColor?: string;
   highlightTextColor?: string;
@@ -44,6 +45,7 @@ export function HighlightedText({
   variant = "bodyMedium",
   color,
   numberOfLines,
+  ellipsizeMode,
   style,
   highlightColor,
   highlightTextColor,
@@ -60,6 +62,7 @@ export function HighlightedText({
         variant={variant}
         color={color}
         numberOfLines={numberOfLines}
+        ellipsizeMode={ellipsizeMode}
         style={style}
       >
         {text}
@@ -91,6 +94,7 @@ export function HighlightedText({
       variant={variant}
       color={color}
       numberOfLines={numberOfLines}
+      ellipsizeMode={ellipsizeMode}
       style={style}
     >
       {parts.map((part, index) =>
