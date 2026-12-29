@@ -18,6 +18,16 @@ import Animated, {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { SaveLinkScreen } from "@/features/save-link/screens/SaveLinkScreen";
+import {
+  getSheetBorderStyle,
+  getSheetHandleColor,
+  getSheetRadiusStyle,
+  getSheetSurfaceColor,
+  SHEET_HANDLE_HEIGHT,
+  SHEET_HANDLE_RADIUS,
+  SHEET_HANDLE_WIDTH,
+  SHEET_HEADER_HEIGHT,
+} from "@/features/save-link/components/sheetChrome";
 import { useKeyboardInset } from "@/shared/hooks/useKeyboardInset";
 import { useReducedMotion } from "@/shared/hooks/useReducedMotion";
 import { dismissKeyboard } from "@/shared/utils/dismissKeyboard";
@@ -368,14 +378,9 @@ export function SaveLinkSheet({
           styles.sheet,
           {
             height: expandedHeight,
-            backgroundColor: theme.colors.surfaceContainerHigh,
-            borderColor:
-              amoled && isDark
-                ? "rgba(255, 255, 255, 0.1)"
-                : "transparent",
-            borderTopWidth: amoled && isDark ? 1 : 0,
-            borderTopLeftRadius: theme.shapes.sheet,
-            borderTopRightRadius: theme.shapes.sheet,
+            backgroundColor: getSheetSurfaceColor(theme, isDark),
+            ...getSheetBorderStyle(isDark, amoled),
+            ...getSheetRadiusStyle(theme),
           },
           sheetStyle,
         ]}
@@ -386,11 +391,7 @@ export function SaveLinkSheet({
                 <View
                   style={[
                     styles.handle,
-                    {
-                      backgroundColor: isDark
-                        ? "rgba(255, 255, 255, 0.24)"
-                        : "rgba(40, 36, 49, 0.22)",
-                    },
+                    { backgroundColor: getSheetHandleColor(isDark) },
                   ]}
                 />
               </View>
@@ -429,21 +430,21 @@ const styles = StyleSheet.create({
     elevation: 20,
   },
   header: {
-    height: 36,
+    height: SHEET_HEADER_HEIGHT,
     paddingHorizontal: 20,
     flexDirection: "row",
     alignItems: "center",
   },
   dragArea: {
     flex: 1,
-    height: 36,
+    height: SHEET_HEADER_HEIGHT,
     alignItems: "center",
     justifyContent: "center",
   },
   handle: {
-    width: 36,
-    height: 4,
-    borderRadius: 2,
+    width: SHEET_HANDLE_WIDTH,
+    height: SHEET_HANDLE_HEIGHT,
+    borderRadius: SHEET_HANDLE_RADIUS,
     backgroundColor: "rgba(128, 120, 138, 0.45)",
   },
   content: {

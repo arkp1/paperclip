@@ -412,28 +412,15 @@ export function AppDialog({
   const badgeColors =
     display.tone === "destructive"
       ? {
-          halo: isDark
-            ? amoled
-              ? "rgba(236, 156, 147, 0.14)"
-              : "rgba(236, 156, 147, 0.16)"
-            : "rgba(184, 66, 58, 0.12)",
           background: colors.errorContainer,
           foreground: colors.onErrorContainer,
         }
       : display.tone === "accent"
         ? {
-            halo: isDark
-              ? amoled
-                ? "rgba(185, 168, 226, 0.14)"
-                : "rgba(185, 168, 226, 0.18)"
-              : "rgba(104, 83, 184, 0.12)",
             background: colors.primaryContainer,
             foreground: colors.onPrimaryContainer,
           }
         : {
-            halo: isDark
-              ? "rgba(255, 255, 255, 0.08)"
-              : "rgba(40, 36, 49, 0.07)",
             background: isDark
               ? amoled
                 ? "#2A2A2E"
@@ -568,24 +555,17 @@ export function AppDialog({
                     ) : resolvedIcon ? (
                       <View
                         style={[
-                          styles.iconHalo,
-                          { backgroundColor: badgeColors.halo },
+                          styles.iconBadge,
+                          { backgroundColor: badgeColors.background },
                         ]}
                         accessible={false}
                         importantForAccessibility="no-hide-descendants"
                       >
-                        <View
-                          style={[
-                            styles.iconBadge,
-                            { backgroundColor: badgeColors.background },
-                          ]}
-                        >
-                          <MaterialCommunityIcons
-                            name={resolvedIcon}
-                            size={22}
-                            color={badgeColors.foreground}
-                          />
-                        </View>
+                        <MaterialCommunityIcons
+                          name={resolvedIcon}
+                          size={24}
+                          color={badgeColors.foreground}
+                        />
                       </View>
                     ) : null}
                     {display.title ? (

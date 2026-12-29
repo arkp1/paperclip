@@ -1041,40 +1041,18 @@ export function BookmarkActionsDialog({
                 <View style={styles.moveContainer}>
                   <View style={styles.deleteHeader}>
                     <View
-                      style={{
-                        width: 56,
-                        height: 56,
-                        borderRadius: 20,
-                        alignItems: "center",
-                        justifyContent: "center",
-                        marginBottom: spacing[1],
-                        backgroundColor: isDark
-                          ? amoled
-                            ? "rgba(236, 156, 147, 0.14)"
-                            : "rgba(236, 156, 147, 0.16)"
-                          : "rgba(184, 66, 58, 0.12)",
-                      }}
+                      style={[
+                        styles.deleteBadge,
+                        { backgroundColor: theme.colors.errorContainer },
+                      ]}
                       accessible={false}
                       importantForAccessibility="no-hide-descendants"
                     >
-                      <View
-                        style={[
-                          styles.deleteBadge,
-                          {
-                            width: 44,
-                            height: 44,
-                            borderRadius: 14,
-                            marginBottom: 0,
-                            backgroundColor: theme.colors.errorContainer,
-                          },
-                        ]}
-                      >
-                        <MaterialCommunityIcons
-                          name="delete-outline"
-                          size={22}
-                          color={theme.colors.onErrorContainer}
-                        />
-                      </View>
+                      <MaterialCommunityIcons
+                        name="delete-outline"
+                        size={24}
+                        color={theme.colors.onErrorContainer}
+                      />
                     </View>
                     <View style={styles.deleteCopy}>
                       <AppText
