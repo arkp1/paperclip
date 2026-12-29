@@ -1,12 +1,20 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from "react";
 import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentRef,
+} from "react";
+import {
+  AccessibilityInfo,
   ActivityIndicator,
   Animated,
   BackHandler,
+  Dimensions,
   Easing,
-  Keyboard,
   NativeModules,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -32,16 +40,38 @@ import {
   emitBookmarkChanged,
   subscribeBookmarkChanges,
 } from "@/features/bookmarks/services/bookmarkEvents";
+import { PaperFolderIcon } from "@/features/folders/components/PaperFolderIcon";
 import { getAllFolders } from "@/features/folders/data/folderRepository";
-import { enqueueShareRetry } from "@/features/save-link/services/shareRetryQueue";
 import type { Folder } from "@/features/folders/types";
+import {
+  getSheetBorderStyle,
+  getSheetHandleColor,
+  getSheetRadiusStyle,
+  getSheetSurfaceColor,
+  SHEET_HANDLE_HEIGHT,
+  SHEET_HANDLE_RADIUS,
+  SHEET_HANDLE_WIDTH,
+  SHEET_HEADER_HEIGHT,
+} from "@/features/save-link/components/sheetChrome";
 import { quickSaveLink } from "@/features/save-link/services/quickSaveService";
+import { enqueueShareRetry } from "@/features/save-link/services/shareRetryQueue";
 import { extractSharedUrl } from "@/features/save-link/utils/sharePayload";
-import { haptics } from "@/shared/utils/haptics";
+import { useKeyboardInset } from "@/shared/hooks/useKeyboardInset";
+import { useReducedMotion } from "@/shared/hooks/useReducedMotion";
+import { ExpressivePressable } from "@/shared/ui/ExpressivePressable";
 import { dismissKeyboard } from "@/shared/utils/dismissKeyboard";
+import { haptics } from "@/shared/utils/haptics";
 import { validateHttpUrl } from "@/shared/utils/url";
-import { ThemeProvider, useTheme } from "@/theme";
-import { folderTone } from "@/theme/folderTones";
+import {
+  getSegmentedItemRadius,
+  motion,
+  pickFolderColorKey,
+  spacing,
+  ThemeProvider,
+  typography,
+  useTheme,
+  type FolderColorKey,
+} from "@/theme";
 
 type ShareOverlayProps = {
   sharedText?: string;
@@ -61,17 +91,31 @@ type ExpandedPanel = "none" | "folder" | "note";
 
 const AUTO_DISMISS_MS = 2800;
 const ACTION_DONE_DISMISS_MS = 480;
+const INITIAL_SHEET_TRAVEL = 360;
+const SHEET_ENTER_EASE = Easing.bezier(0.2, 0, 0, 1);
+const SHEET_EXIT_EASE = Easing.out(Easing.cubic);
+const FONT_FAMILY = "GoogleSansFlex-Regular";
 
 type ShareOverlayNativeModule = {
   finish?: () => void;
+  setNavigationBarAppearance?: (isLight: boolean) => void;
 };
 
+function getShareOverlayModule(): ShareOverlayNativeModule | undefined {
+  return NativeModules.ShareOverlay as ShareOverlayNativeModule | undefined;
+}
+
 function finishNativeOverlay(): void {
-  const nativeModule = NativeModules.ShareOverlay as
-    | ShareOverlayNativeModule
-    | undefined;
+  const nativeModule = getShareOverlayModule();
   if (typeof nativeModule?.finish === "function") {
     nativeModule.finish();
+  }
+}
+
+function syncNavigationBarAppearance(isLight: boolean): void {
+  const nativeModule = getShareOverlayModule();
+  if (typeof nativeModule?.setNavigationBarAppearance === "function") {
+    nativeModule.setNavigationBarAppearance(isLight);
   }
 }
 
@@ -112,48 +156,90 @@ function ShareOverlayContent({
   launchId = "",
 }: ShareOverlayProps) {
   const { theme, isDark, amoled } = useTheme();
+  const { colors, shapes } = theme;
   const insets = useSafeAreaInsets();
+  const reduceMotion = useReducedMotion();
+  const {
+    keyboardOpen,
+    keyboardInset,
+    containerHeight,
+    onContainerLayout,
+  } = useKeyboardInset();
+
   const isAmoled = amoled && isDark;
-  const sheetBorderColor = isAmoled
-    ? "rgba(255, 255, 255, 0.11)"
-    : theme.colors.popupBorder;
+  const sheetSurfaceColor = getSheetSurfaceColor(theme, isDark, true);
+  const tonalSurfaceColor = colors.surfaceContainer;
+  const subtleButtonBg = isDark
+    ? isAmoled
+      ? "#2A2A2E"
+      : colors.surfaceContainerHighest
+    : colors.surfaceContainer;
   const dividerColor = isAmoled
     ? "rgba(255, 255, 255, 0.1)"
-    : theme.colors.outlineVariant;
-  const tileBackground = theme.colors.primaryContainer;
-  const tileForeground = theme.colors.onPrimaryContainer;
-  const tileBorder = isAmoled ? "rgba(255, 255, 255, 0.08)" : "transparent";
+    : colors.outlineVariant;
+  const subtleBorderColor = isAmoled
+    ? "rgba(255, 255, 255, 0.08)"
+    : "transparent";
 
   const [phase, setPhase] = useState<SavePhase>("saving");
   const [actionDoneLabel, setActionDoneLabel] = useState("");
   const [bookmarkId, setBookmarkId] = useState<string | null>(null);
   const [currentFolderId, setCurrentFolderId] = useState<string | null>(null);
+  const [domainLabel, setDomainLabel] = useState("");
   const [subtitle, setSubtitle] = useState("");
   const [expanded, setExpanded] = useState<ExpandedPanel>("none");
   const [folders, setFolders] = useState<Folder[] | null>(null);
   const [foldersError, setFoldersError] = useState(false);
   const [noteText, setNoteText] = useState("");
+  const [noteFocused, setNoteFocused] = useState(false);
   const [busyAction, setBusyAction] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
-  const [keyboardOffset, setKeyboardOffset] = useState(0);
 
   const dismissedRef = useRef(false);
   const interactedRef = useRef(false);
   const autoDismissTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const closeFallbackRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const noteInputRef = useRef<ComponentRef<typeof TextInput>>(null);
   const noteFocusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const maxContainerHeightRef = useRef(0);
-  const currentContainerHeightRef = useRef(0);
   const activeBookmarkIdRef = useRef<string | null>(null);
+  const measuredSheetHeightRef = useRef(INITIAL_SHEET_TRAVEL);
+  const reduceMotionRef = useRef(reduceMotion);
+  const entryAnimationRef = useRef<Animated.CompositeAnimation | null>(null);
+  const entryStartedRef = useRef(false);
 
   const backdropOpacity = useRef(new Animated.Value(0)).current;
-  const sheetTranslateY = useRef(new Animated.Value(40)).current;
-  const sheetOpacity = useRef(new Animated.Value(0)).current;
+  const sheetTranslateY = useRef(
+    new Animated.Value(reduceMotion ? 0 : INITIAL_SHEET_TRAVEL)
+  ).current;
+  const sheetOpacity = useRef(new Animated.Value(reduceMotion ? 0 : 1)).current;
+
+  useLayoutEffect(() => {
+    reduceMotionRef.current = reduceMotion;
+  }, [reduceMotion]);
+
+  // Keep native Android navigation bar icons matched to the docked sheet fill.
+  useEffect(() => {
+    syncNavigationBarAppearance(!isDark);
+  }, [isDark]);
 
   const clearAutoDismiss = useCallback(() => {
     if (autoDismissTimerRef.current) {
       clearTimeout(autoDismissTimerRef.current);
       autoDismissTimerRef.current = null;
+    }
+  }, []);
+
+  const clearCloseFallback = useCallback(() => {
+    if (closeFallbackRef.current) {
+      clearTimeout(closeFallbackRef.current);
+      closeFallbackRef.current = null;
+    }
+  }, []);
+
+  const clearNoteFocusTimer = useCallback(() => {
+    if (noteFocusTimerRef.current) {
+      clearTimeout(noteFocusTimerRef.current);
+      noteFocusTimerRef.current = null;
     }
   }, []);
 
@@ -168,43 +254,80 @@ function ShareOverlayContent({
       .catch(() => undefined);
   }, []);
 
+  const finishOnce = useCallback(() => {
+    clearCloseFallback();
+    finishNativeOverlay();
+  }, [clearCloseFallback]);
+
   const dismiss = useCallback(() => {
     if (dismissedRef.current) {
       return;
     }
     dismissedRef.current = true;
+    entryAnimationRef.current?.stop();
+    entryAnimationRef.current = null;
     clearAutoDismiss();
-    if (noteFocusTimerRef.current) {
-      clearTimeout(noteFocusTimerRef.current);
-      noteFocusTimerRef.current = null;
-    }
+    clearNoteFocusTimer();
     dismissKeyboard(noteInputRef.current);
-
     refreshWidgetsSoon();
 
+    const useFade = reduceMotionRef.current;
+    const exitDuration = useFade ? motion.reduceMotionFade : motion.sheetOut;
+    const travel = Math.max(INITIAL_SHEET_TRAVEL, measuredSheetHeightRef.current);
+
+    clearCloseFallback();
+    closeFallbackRef.current = setTimeout(() => {
+      finishOnce();
+    }, exitDuration + 120);
+
+    if (useFade) {
+      Animated.parallel([
+        Animated.timing(backdropOpacity, {
+          toValue: 0,
+          duration: exitDuration,
+          easing: SHEET_EXIT_EASE,
+          useNativeDriver: true,
+        }),
+        Animated.timing(sheetOpacity, {
+          toValue: 0,
+          duration: exitDuration,
+          easing: SHEET_EXIT_EASE,
+          useNativeDriver: true,
+        }),
+      ]).start(() => {
+        finishOnce();
+      });
+      return;
+    }
+
+    // Keep the sheet surface strictly opaque during slide-out to avoid ghosting.
+    sheetOpacity.setValue(1);
     Animated.parallel([
       Animated.timing(backdropOpacity, {
         toValue: 0,
-        duration: 150,
-        easing: Easing.out(Easing.cubic),
-        useNativeDriver: true,
-      }),
-      Animated.timing(sheetOpacity, {
-        toValue: 0,
-        duration: 150,
-        easing: Easing.out(Easing.cubic),
+        duration: exitDuration,
+        easing: SHEET_EXIT_EASE,
         useNativeDriver: true,
       }),
       Animated.timing(sheetTranslateY, {
-        toValue: 28,
-        duration: 160,
-        easing: Easing.in(Easing.cubic),
+        toValue: travel,
+        duration: exitDuration,
+        easing: SHEET_EXIT_EASE,
         useNativeDriver: true,
       }),
     ]).start(() => {
-      finishNativeOverlay();
+      finishOnce();
     });
-  }, [backdropOpacity, clearAutoDismiss, sheetOpacity, sheetTranslateY]);
+  }, [
+    backdropOpacity,
+    clearAutoDismiss,
+    clearCloseFallback,
+    clearNoteFocusTimer,
+    finishOnce,
+    refreshWidgetsSoon,
+    sheetOpacity,
+    sheetTranslateY,
+  ]);
 
   const scheduleAutoDismiss = useCallback(
     (delayMs: number) => {
@@ -216,74 +339,136 @@ function ShareOverlayContent({
     [clearAutoDismiss, dismiss]
   );
 
-  // Entry animation on mount
+  // Wait for the OS reduced-motion preference before starting entry so cold
+  // launches with "Remove animations" enabled never play the slide translation.
   useEffect(() => {
-    Animated.parallel([
-      Animated.timing(backdropOpacity, {
-        toValue: 1,
-        duration: 180,
-        easing: Easing.out(Easing.cubic),
-        useNativeDriver: true,
-      }),
-      Animated.timing(sheetOpacity, {
-        toValue: 1,
-        duration: 180,
-        easing: Easing.out(Easing.cubic),
-        useNativeDriver: true,
-      }),
-      Animated.timing(sheetTranslateY, {
-        toValue: 0,
-        duration: 210,
-        easing: Easing.out(Easing.cubic),
-        useNativeDriver: true,
-      }),
-    ]).start();
+    let active = true;
+    const startEntry = (shouldReduceMotion: boolean) => {
+      if (!active || dismissedRef.current || entryStartedRef.current) {
+        return;
+      }
+      entryStartedRef.current = true;
+      reduceMotionRef.current = shouldReduceMotion;
+
+      if (shouldReduceMotion) {
+        sheetTranslateY.setValue(0);
+        sheetOpacity.setValue(0);
+        const anim = Animated.parallel([
+          Animated.timing(backdropOpacity, {
+            toValue: 1,
+            duration: motion.reduceMotionFade,
+            easing: Easing.out(Easing.quad),
+            useNativeDriver: true,
+          }),
+          Animated.timing(sheetOpacity, {
+            toValue: 1,
+            duration: motion.reduceMotionFade,
+            easing: Easing.out(Easing.quad),
+            useNativeDriver: true,
+          }),
+        ]);
+        entryAnimationRef.current = anim;
+        anim.start(() => {
+          if (entryAnimationRef.current === anim) {
+            entryAnimationRef.current = null;
+          }
+        });
+        return;
+      }
+
+      sheetOpacity.setValue(1);
+      const anim = Animated.parallel([
+        Animated.timing(backdropOpacity, {
+          toValue: 1,
+          duration: motion.dialogScrimIn,
+          easing: Easing.out(Easing.quad),
+          useNativeDriver: true,
+        }),
+        Animated.timing(sheetTranslateY, {
+          toValue: 0,
+          duration: 240,
+          easing: SHEET_ENTER_EASE,
+          useNativeDriver: true,
+        }),
+      ]);
+      entryAnimationRef.current = anim;
+      anim.start(() => {
+        if (entryAnimationRef.current === anim) {
+          entryAnimationRef.current = null;
+        }
+      });
+    };
+
+    if (reduceMotionRef.current) {
+      startEntry(true);
+    } else {
+      void AccessibilityInfo.isReduceMotionEnabled()
+        .then((enabled) => {
+          startEntry(Boolean(enabled));
+        })
+        .catch(() => {
+          startEntry(false);
+        });
+    }
+
+    return () => {
+      active = false;
+      entryAnimationRef.current?.stop();
+      entryAnimationRef.current = null;
+    };
   }, [backdropOpacity, sheetOpacity, sheetTranslateY]);
 
-  // Android Back button immediately dismisses the overlay
+  // Cancel any in-flight slide immediately if reduced-motion flips on.
+  useEffect(() => {
+    if (!reduceMotion || dismissedRef.current) {
+      return;
+    }
+    if (entryAnimationRef.current) {
+      entryAnimationRef.current.stop();
+      entryAnimationRef.current = null;
+      sheetTranslateY.setValue(0);
+      sheetOpacity.setValue(1);
+      backdropOpacity.setValue(1);
+    }
+  }, [backdropOpacity, reduceMotion, sheetOpacity, sheetTranslateY]);
+
+  useEffect(() => {
+    return () => {
+      clearAutoDismiss();
+      clearCloseFallback();
+      clearNoteFocusTimer();
+    };
+  }, [clearAutoDismiss, clearCloseFallback, clearNoteFocusTimer]);
+
+  // Android Back collapses nested folder/note panels first, otherwise exits cleanly.
   useEffect(() => {
     const subscription = BackHandler.addEventListener(
       "hardwareBackPress",
       () => {
+        if (expanded !== "none") {
+          clearNoteFocusTimer();
+          dismissKeyboard(noteInputRef.current);
+          setExpanded("none");
+          return true;
+        }
         dismiss();
         return true;
       }
     );
     return () => subscription.remove();
-  }, [dismiss]);
+  }, [clearNoteFocusTimer, dismiss, expanded]);
 
-  // Keyboard tracking that adapts whether adjustResize already shrunk the root view
-  useEffect(() => {
-    if (Platform.OS !== "android") {
+  const loadFoldersIfNeeded = useCallback(() => {
+    if (folders !== null) {
       return;
     }
-    const showSub = Keyboard.addListener("keyboardDidShow", (event) => {
-      const keyboardHeight = event.endCoordinates?.height ?? 0;
-      const layoutShrink = Math.max(
-        0,
-        maxContainerHeightRef.current - currentContainerHeightRef.current
-      );
-      const residual = Math.max(0, keyboardHeight - layoutShrink);
-      setKeyboardOffset(residual);
-    });
-    const hideSub = Keyboard.addListener("keyboardDidHide", () => {
-      setKeyboardOffset(0);
-    });
-    return () => {
-      showSub.remove();
-      hideSub.remove();
-    };
-  }, []);
+    setFoldersError(false);
+    void getAllFolders()
+      .then((list) => setFolders(list))
+      .catch(() => setFoldersError(true));
+  }, [folders]);
 
-  const handleRootLayout = useCallback((event: LayoutChangeEvent) => {
-    const height = event.nativeEvent.layout.height;
-    currentContainerHeightRef.current = height;
-    if (height > maxContainerHeightRef.current) {
-      maxContainerHeightRef.current = height;
-    }
-  }, []);
-
-  // Instant save as soon as the overlay mounts
+  // Instant save as soon as the overlay mounts (preserves extraction & background enrichment).
   useEffect(() => {
     let active = true;
     dismissedRef.current = false;
@@ -296,6 +481,7 @@ function ShareOverlayContent({
 
     if (!validation.valid) {
       setPhase("invalid");
+      setDomainLabel("");
       setSubtitle(rawPayload || "No link found");
       scheduleAutoDismiss(AUTO_DISMISS_MS);
       return () => {
@@ -304,6 +490,7 @@ function ShareOverlayContent({
     }
 
     setPhase("saving");
+    setDomainLabel(validation.domain);
     setSubtitle(validation.domain);
 
     void quickSaveLink(validation.url).then((result) => {
@@ -315,17 +502,34 @@ function ShareOverlayContent({
         setBookmarkId(result.bookmarkId);
         setCurrentFolderId(result.folderId);
         setNoteText(result.note ?? "");
+        setDomainLabel(result.domain || validation.domain);
         setSubtitle(
           getDisplaySubtitle(result.title, result.domain, validation.domain)
         );
         setPhase(result.status);
         haptics.success();
         refreshWidgetsSoon();
+        if (result.folderId !== null) {
+          setFoldersError(false);
+          void getAllFolders()
+            .then((list) => {
+              if (active) {
+                setFolders(list);
+              }
+            })
+            .catch(() => {
+              if (active) {
+                setFoldersError(true);
+              }
+            });
+        }
       } else if (result.status === "invalid") {
         setPhase("invalid");
+        setDomainLabel("");
         setSubtitle(rawPayload || "No link found");
       } else {
         setPhase("error");
+        setDomainLabel(validation.domain);
         setSubtitle(validation.domain);
         void enqueueShareRetry(validation.url);
         haptics.error();
@@ -349,7 +553,7 @@ function ShareOverlayContent({
     sharedText,
   ]);
 
-  // Update the 1-line subtitle if background metadata resolves while open
+  // Update the preview subtitle if background metadata resolves while open.
   useEffect(() => {
     return subscribeBookmarkChanges((changedIds) => {
       const id = activeBookmarkIdRef.current;
@@ -359,6 +563,9 @@ function ShareOverlayContent({
       void getBookmarkById(id)
         .then((bookmark) => {
           if (bookmark) {
+            if (bookmark.domain) {
+              setDomainLabel(bookmark.domain);
+            }
             setSubtitle(
               getDisplaySubtitle(bookmark.title, bookmark.domain, "")
             );
@@ -370,10 +577,8 @@ function ShareOverlayContent({
 
   useEffect(() => {
     if (expanded !== "note" || dismissedRef.current) {
-      if (noteFocusTimerRef.current) {
-        clearTimeout(noteFocusTimerRef.current);
-        noteFocusTimerRef.current = null;
-      }
+      clearNoteFocusTimer();
+      setNoteFocused(false);
       dismissKeyboard(noteInputRef.current);
       return;
     }
@@ -383,15 +588,10 @@ function ShareOverlayContent({
         noteInputRef.current?.focus();
       }
     }, 80);
-    return () => {
-      if (noteFocusTimerRef.current) {
-        clearTimeout(noteFocusTimerRef.current);
-        noteFocusTimerRef.current = null;
-      }
-    };
-  }, [expanded]);
+    return clearNoteFocusTimer;
+  }, [clearNoteFocusTimer, expanded]);
 
-  const handleOpenFolders = useCallback(() => {
+  const handleToggleFolders = useCallback(() => {
     cancelAutoDismiss();
     setActionError(null);
     if (expanded === "folder") {
@@ -400,15 +600,10 @@ function ShareOverlayContent({
     }
     dismissKeyboard(noteInputRef.current);
     setExpanded("folder");
-    if (folders === null) {
-      setFoldersError(false);
-      void getAllFolders()
-        .then((list) => setFolders(list))
-        .catch(() => setFoldersError(true));
-    }
-  }, [cancelAutoDismiss, expanded, folders]);
+    loadFoldersIfNeeded();
+  }, [cancelAutoDismiss, expanded, loadFoldersIfNeeded]);
 
-  const handleOpenNote = useCallback(() => {
+  const handleToggleNote = useCallback(() => {
     cancelAutoDismiss();
     setActionError(null);
     if (expanded === "note") {
@@ -447,7 +642,13 @@ function ShareOverlayContent({
           setBusyAction(false);
         });
     },
-    [bookmarkId, busyAction, cancelAutoDismiss, refreshWidgetsSoon, scheduleAutoDismiss]
+    [
+      bookmarkId,
+      busyAction,
+      cancelAutoDismiss,
+      refreshWidgetsSoon,
+      scheduleAutoDismiss,
+    ]
   );
 
   const handleSaveNote = useCallback(() => {
@@ -462,7 +663,7 @@ function ShareOverlayContent({
     void updateBookmarkNote(bookmarkId, trimmed.length > 0 ? trimmed : null)
       .then(() => {
         emitBookmarkChanged(bookmarkId);
-        Keyboard.dismiss();
+        dismissKeyboard(noteInputRef.current);
         haptics.success();
         setExpanded("none");
         setActionDoneLabel(trimmed.length > 0 ? "Note saved" : "Note cleared");
@@ -477,6 +678,13 @@ function ShareOverlayContent({
         setBusyAction(false);
       });
   }, [bookmarkId, busyAction, cancelAutoDismiss, noteText, scheduleAutoDismiss]);
+
+  const handleSheetLayout = useCallback((event: LayoutChangeEvent) => {
+    const height = Math.ceil(event.nativeEvent.layout.height);
+    if (height > 0) {
+      measuredSheetHeightRef.current = height;
+    }
+  }, []);
 
   const statusTitle = useMemo(() => {
     switch (phase) {
@@ -495,292 +703,504 @@ function ShareOverlayContent({
     }
   }, [actionDoneLabel, phase]);
 
+  const selectedFolder = useMemo(
+    () => folders?.find((folder) => folder.id === currentFolderId) ?? null,
+    [currentFolderId, folders]
+  );
+  const selectedFolderLabel = useMemo(() => {
+    if (currentFolderId === null) {
+      return "Uncategorized";
+    }
+    if (selectedFolder) {
+      return selectedFolder.name;
+    }
+    if (folders === null) {
+      return foldersError ? "Saved folder" : "Loading folder…";
+    }
+    return "Saved folder";
+  }, [currentFolderId, folders, foldersError, selectedFolder]);
+  const selectedFolderMeta = useMemo(() => {
+    if (currentFolderId === null) {
+      return "No folder";
+    }
+    if (selectedFolder) {
+      return `${selectedFolder.bookmarkCount ?? 0} saved`;
+    }
+    if (folders === null) {
+      return foldersError
+        ? "Folder unavailable · tap to change"
+        : "Checking folder…";
+    }
+    return "Tap to change folder";
+  }, [currentFolderId, folders, foldersError, selectedFolder]);
+  const selectedFolderColorKey: FolderColorKey = selectedFolder
+    ? (selectedFolder.colorKey ?? pickFolderColorKey(selectedFolder.id))
+    : currentFolderId !== null
+      ? pickFolderColorKey(currentFolderId)
+      : "butter";
+
   const canAct =
-    bookmarkId !== null &&
-    (phase === "saved" || phase === "duplicate");
-
-  const bottomPadding =
-    keyboardOffset > 0 ? keyboardOffset + 12 : insets.bottom + 14;
-
+    bookmarkId !== null && (phase === "saved" || phase === "duplicate");
   const isErrorState = phase === "invalid" || phase === "error";
-  const badgeBg = isErrorState
-    ? theme.colors.errorContainer
-    : theme.colors.primaryContainer;
-  const badgeIconColor = isErrorState
-    ? theme.colors.onErrorContainer
-    : theme.colors.onPrimaryContainer;
+  const hasNote = noteText.trim().length > 0;
 
-  return (
-    <View style={styles.root} onLayout={handleRootLayout}>
-      <StatusBar style={isDark ? "light" : "dark"} />
-      <Animated.View
+  const badgeColors = isErrorState
+    ? {
+        background: colors.errorContainer,
+        foreground: colors.onErrorContainer,
+      }
+    : {
+        background: colors.accentContainer,
+        foreground: colors.onAccentContainer,
+      };
+
+  const hostHeight =
+    containerHeight > 0 ? containerHeight : Dimensions.get("screen").height;
+  const maxSheetHeight = Math.max(260, hostHeight - insets.top - spacing[6]);
+  const sheetBottomPadding = keyboardOpen
+    ? keyboardInset > 0
+      ? keyboardInset + spacing[3]
+      : spacing[3]
+    : Math.max(insets.bottom + spacing[2], spacing[5]);
+
+  const folderItems = useMemo(() => {
+    const base: {
+      id: string | null;
+      title: string;
+      subtitle: string;
+      colorKey: FolderColorKey;
+      iconKey?: string | null;
+      disabled: boolean;
+    }[] = [
+      {
+        id: null,
+        title: "Uncategorized",
+        subtitle: "No folder",
+        colorKey: "butter",
+        disabled: false,
+      },
+    ];
+    if (folders) {
+      for (const folder of folders) {
+        const isLocked = folder.isPrivate;
+        base.push({
+          id: folder.id,
+          title: folder.name,
+          subtitle: isLocked
+            ? "Locked private folder"
+            : `${folder.bookmarkCount ?? 0} saved`,
+          colorKey: folder.colorKey ?? pickFolderColorKey(folder.id),
+          iconKey: folder.iconKey,
+          disabled: isLocked,
+        });
+      }
+    }
+    return base;
+  }, [folders]);
+
+  const headerRowNode = (
+    <View style={styles.headerRow}>
+      <View
         style={[
-          styles.backdrop,
-          { opacity: backdropOpacity },
+          styles.statusBadge,
+          { backgroundColor: badgeColors.background },
+        ]}
+        accessible={false}
+        importantForAccessibility="no-hide-descendants"
+      >
+        {phase === "saving" ? (
+          <ActivityIndicator size="small" color={badgeColors.foreground} />
+        ) : (
+          <MaterialCommunityIcons
+            name={isErrorState ? "alert-circle-outline" : "check"}
+            size={24}
+            color={badgeColors.foreground}
+          />
+        )}
+      </View>
+
+      <View style={styles.headerText}>
+        <Text
+          numberOfLines={1}
+          accessibilityRole="header"
+          style={[styles.title, { color: colors.onSurface }]}
+        >
+          {statusTitle}
+        </Text>
+        {!canAct && subtitle ? (
+          <Text
+            numberOfLines={2}
+            style={[styles.subtitle, { color: colors.onSurfaceVariant }]}
+          >
+            {subtitle}
+          </Text>
+        ) : (
+          <Text
+            numberOfLines={1}
+            style={[styles.subtitle, { color: colors.onSurfaceVariant }]}
+          >
+            Adjust folder or add a note below.
+          </Text>
+        )}
+      </View>
+
+      <ExpressivePressable
+        accessibilityRole="button"
+        accessibilityLabel="Close share sheet"
+        rippleVariant="borderless"
+        rippleRadius={21}
+        hitSlop={6}
+        onPress={dismiss}
+        style={styles.closeButton}
+      >
+        <MaterialCommunityIcons
+          name="close"
+          size={22}
+          color={colors.onSurfaceVariant}
+        />
+      </ExpressivePressable>
+    </View>
+  );
+
+  const previewCardNode = canAct ? (
+    <View
+      style={[
+        styles.previewCard,
+        {
+          backgroundColor: tonalSurfaceColor,
+          borderColor: subtleBorderColor,
+          borderWidth: isAmoled ? StyleSheet.hairlineWidth : 0,
+        },
+      ]}
+    >
+      <View
+        style={[
+          styles.previewTile,
+          { backgroundColor: colors.accentContainer },
         ]}
       >
-        <Pressable
-          style={StyleSheet.absoluteFill}
-          onPress={dismiss}
-          accessibilityRole="button"
-          accessibilityLabel="Dismiss"
+        <MaterialCommunityIcons
+          name="link-variant"
+          size={20}
+          color={colors.onAccentContainer}
         />
-      </Animated.View>
-
-      <View
-        pointerEvents="box-none"
-        style={[styles.sheetAnchor, { paddingBottom: bottomPadding }]}
-      >
-        <Animated.View
-          needsOffscreenAlphaCompositing
-          renderToHardwareTextureAndroid
-          onTouchStart={cancelAutoDismiss}
-          style={[
-            styles.card,
-            {
-              backgroundColor: theme.colors.popup,
-              borderColor: sheetBorderColor,
-              opacity: sheetOpacity,
-              transform: [{ translateY: sheetTranslateY }],
-            },
-          ]}
+      </View>
+      <View style={styles.previewCopy}>
+        <Text
+          numberOfLines={1}
+          style={[styles.previewTitle, { color: colors.onSurface }]}
         >
-          <View style={styles.headerRow}>
-            <View style={[styles.badge, { backgroundColor: badgeBg }]}>
-              {phase === "saving" ? (
-                <ActivityIndicator size="small" color={badgeIconColor} />
-              ) : (
-                <MaterialCommunityIcons
-                  name={isErrorState ? "alert-circle-outline" : "check"}
-                  size={18}
-                  color={badgeIconColor}
-                />
-              )}
-            </View>
-            <View style={styles.headerText}>
-              <Text
-                numberOfLines={1}
-                style={[styles.title, { color: theme.colors.onSurface }]}
-              >
-                {statusTitle}
-              </Text>
-              <Text
-                numberOfLines={1}
+          {subtitle || domainLabel}
+        </Text>
+        <Text
+          numberOfLines={1}
+          style={[styles.previewDomain, { color: colors.onSurfaceVariant }]}
+        >
+          {domainLabel || "Saved link"}
+        </Text>
+      </View>
+    </View>
+  ) : null;
+
+  return (
+    <View style={styles.root} onLayout={onContainerLayout}>
+      <StatusBar style={isDark ? "light" : "dark"} />
+
+      <Animated.View
+        pointerEvents="none"
+        style={[
+          StyleSheet.absoluteFill,
+          {
+            backgroundColor: colors.scrim,
+            opacity: backdropOpacity,
+          },
+        ]}
+      />
+      <Pressable
+        style={StyleSheet.absoluteFill}
+        onPress={dismiss}
+        accessibilityRole="button"
+        accessibilityLabel="Dismiss share sheet"
+      />
+
+      <Animated.View
+        accessibilityViewIsModal
+        needsOffscreenAlphaCompositing={reduceMotion}
+        renderToHardwareTextureAndroid={reduceMotion}
+        onLayout={handleSheetLayout}
+        onTouchStart={cancelAutoDismiss}
+        style={[
+          styles.sheet,
+          {
+            maxHeight: maxSheetHeight,
+            backgroundColor: sheetSurfaceColor,
+            paddingBottom: sheetBottomPadding,
+            opacity: sheetOpacity,
+            transform: [{ translateY: sheetTranslateY }],
+            ...getSheetBorderStyle(isDark, amoled),
+            ...getSheetRadiusStyle(theme),
+          },
+        ]}
+      >
+        <View
+          style={styles.handleHeader}
+          accessible={false}
+          importantForAccessibility="no-hide-descendants"
+        >
+          <View
+            style={[
+              styles.handle,
+              { backgroundColor: getSheetHandleColor(isDark) },
+            ]}
+          />
+        </View>
+
+        {canAct && expanded === "note" ? (
+          <View style={[styles.body, styles.constrainedBody]}>
+            <ScrollView
+              style={styles.constrainedScroll}
+              contentContainerStyle={styles.noteScrollContent}
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+            >
+              {headerRowNode}
+              {previewCardNode}
+
+              <View style={styles.noteFieldWrapper}>
+                <View
+                  style={[
+                    styles.noteField,
+                    {
+                      backgroundColor: sheetSurfaceColor,
+                      borderColor: noteFocused
+                        ? colors.primary
+                        : colors.outlineVariant,
+                      borderWidth: noteFocused ? 1.5 : 1,
+                      borderRadius: shapes.inputMultiline,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.noteFloatingLabel,
+                      {
+                        backgroundColor: sheetSurfaceColor,
+                        color: noteFocused
+                          ? colors.primary
+                          : colors.onSurfaceVariant,
+                      },
+                    ]}
+                  >
+                    Note (optional)
+                  </Text>
+                  <TextInput
+                    ref={noteInputRef}
+                    value={noteText}
+                    onChangeText={(value) => {
+                      cancelAutoDismiss();
+                      setNoteText(value);
+                    }}
+                    onFocus={() => {
+                      cancelAutoDismiss();
+                      setNoteFocused(true);
+                    }}
+                    onBlur={() => setNoteFocused(false)}
+                    editable={expanded === "note" && !busyAction}
+                    showSoftInputOnFocus={expanded === "note" && !busyAction}
+                    multiline
+                    placeholder="Why are you saving this?"
+                    placeholderTextColor={colors.onSurfaceVariant}
+                    selectionColor={colors.primary}
+                    cursorColor={colors.primary}
+                    textAlignVertical="top"
+                    accessibilityLabel="Note"
+                    style={[styles.noteInput, { color: colors.onSurface }]}
+                  />
+                </View>
+              </View>
+
+              {actionError ? (
+                <Text style={[styles.helperText, { color: colors.error }]}>
+                  {actionError}
+                </Text>
+              ) : null}
+            </ScrollView>
+
+            <View style={styles.actionRow}>
+              <ExpressivePressable
+                accessibilityRole="button"
+                accessibilityLabel="Cancel note"
+                onPress={() => {
+                  clearNoteFocusTimer();
+                  dismissKeyboard(noteInputRef.current);
+                  setExpanded("none");
+                }}
                 style={[
-                  styles.subtitle,
-                  { color: theme.colors.onSurfaceVariant },
+                  styles.pillButton,
+                  styles.flexButton,
+                  { backgroundColor: subtleButtonBg },
                 ]}
               >
-                {subtitle}
-              </Text>
+                <Text
+                  style={[
+                    styles.pillButtonLabel,
+                    { color: colors.onSurface },
+                  ]}
+                >
+                  Cancel
+                </Text>
+              </ExpressivePressable>
+              <ExpressivePressable
+                accessibilityRole="button"
+                accessibilityLabel="Save note"
+                disabled={busyAction}
+                onContainerColor={colors.onPrimary}
+                onPress={handleSaveNote}
+                style={[
+                  styles.pillButton,
+                  styles.flexButton,
+                  { backgroundColor: colors.primary },
+                  busyAction ? styles.disabledRow : null,
+                ]}
+              >
+                {busyAction ? (
+                  <ActivityIndicator size="small" color={colors.onPrimary} />
+                ) : (
+                  <Text
+                    style={[
+                      styles.pillButtonLabel,
+                      { color: colors.onPrimary },
+                    ]}
+                  >
+                    Save note
+                  </Text>
+                )}
+              </ExpressivePressable>
             </View>
           </View>
+        ) : canAct && expanded === "folder" ? (
+          <View style={[styles.body, styles.constrainedBody]}>
+            {headerRowNode}
+            {previewCardNode}
 
-          {canAct ? (
-            <View style={styles.pillRow}>
-              <Pressable
-                onPress={handleOpenFolders}
-                disabled={busyAction}
-                style={({ pressed }) => [
-                  styles.pill,
-                  {
-                    backgroundColor:
-                      expanded === "folder"
-                        ? theme.colors.primary
-                        : tileBackground,
-                    borderColor:
-                      expanded === "folder" ? "transparent" : tileBorder,
-                    borderWidth: isAmoled ? StyleSheet.hairlineWidth : 0,
-                    opacity: pressed ? 0.8 : 1,
-                  },
-                ]}
-                accessibilityRole="button"
-                accessibilityLabel="Move to folder"
-              >
-                <MaterialCommunityIcons
-                  name="folder-outline"
-                  size={16}
-                  color={
-                    expanded === "folder"
-                      ? theme.colors.onPrimary
-                      : tileForeground
-                  }
-                />
+            <View style={[styles.expandedSection, styles.constrainedScroll]}>
+              <View style={styles.expandedHeader}>
                 <Text
-                  numberOfLines={1}
                   style={[
-                    styles.pillLabel,
-                    {
-                      color:
-                        expanded === "folder"
-                          ? theme.colors.onPrimary
-                          : tileForeground,
-                    },
+                    styles.sectionLabel,
+                    { color: colors.onSurfaceVariant },
                   ]}
                 >
-                  Move to folder
+                  Choose a folder
                 </Text>
-              </Pressable>
+              </View>
 
-              <Pressable
-                onPress={handleOpenNote}
-                disabled={busyAction}
-                style={({ pressed }) => [
-                  styles.pill,
-                  {
-                    backgroundColor:
-                      expanded === "note"
-                        ? theme.colors.primary
-                        : tileBackground,
-                    borderColor:
-                      expanded === "note" ? "transparent" : tileBorder,
-                    borderWidth: isAmoled ? StyleSheet.hairlineWidth : 0,
-                    opacity: pressed ? 0.8 : 1,
-                  },
-                ]}
-                accessibilityRole="button"
-                accessibilityLabel="Add note"
-              >
-                <MaterialCommunityIcons
-                  name="note-text-outline"
-                  size={16}
-                  color={
-                    expanded === "note"
-                      ? theme.colors.onPrimary
-                      : tileForeground
-                  }
-                />
-                <Text
-                  numberOfLines={1}
-                  style={[
-                    styles.pillLabel,
-                    {
-                      color:
-                        expanded === "note"
-                          ? theme.colors.onPrimary
-                          : tileForeground,
-                    },
-                  ]}
-                >
-                  Add note
-                </Text>
-              </Pressable>
-            </View>
-          ) : null}
-
-          {expanded === "folder" ? (
-            <View
-              style={[
-                styles.expandedSection,
-                { borderTopColor: dividerColor },
-              ]}
-            >
               {foldersError ? (
-                <Text
-                  style={[
-                    styles.helperText,
-                    { color: theme.colors.error },
-                  ]}
-                >
+                <Text style={[styles.helperText, { color: colors.error }]}>
                   Could not load folders.
                 </Text>
               ) : folders === null ? (
                 <View style={styles.loadingRow}>
-                  <ActivityIndicator
-                    size="small"
-                    color={theme.colors.primary}
-                  />
+                  <ActivityIndicator size="small" color={colors.primary} />
                 </View>
               ) : (
                 <ScrollView
-                  style={styles.folderList}
+                  style={[styles.folderList, styles.constrainedScroll]}
+                  contentContainerStyle={styles.folderListContent}
                   showsVerticalScrollIndicator={false}
                   keyboardShouldPersistTaps="handled"
                 >
-                  <Pressable
-                    onPress={() => handlePickFolder(null, "Uncategorized")}
-                    disabled={busyAction}
-                    style={({ pressed }) => [
-                      styles.folderRow,
-                      {
-                        backgroundColor: pressed
-                          ? theme.colors.surfaceContainerHigh
-                          : currentFolderId === null
-                            ? theme.colors.surfaceContainer
-                            : "transparent",
-                      },
-                    ]}
-                  >
-                    <MaterialCommunityIcons
-                      name="inbox-outline"
-                      size={18}
-                      color={theme.colors.onSurfaceVariant}
-                    />
-                    <Text
-                      numberOfLines={1}
-                      style={[
-                        styles.folderName,
-                        { color: theme.colors.onSurface },
-                      ]}
-                    >
-                      Uncategorized
-                    </Text>
-                    {currentFolderId === null ? (
-                      <MaterialCommunityIcons
-                        name="check"
-                        size={17}
-                        color={theme.colors.primary}
-                      />
-                    ) : null}
-                  </Pressable>
-
-                  {folders.map((folder) => {
-                    const selected = currentFolderId === folder.id;
-                    const tint = folder.colorKey
-                      ? folderTone(
-                          folder.colorKey,
-                          theme.scheme,
-                          theme.colors.background
-                        ).icon
-                      : theme.colors.primary;
+                  {folderItems.map((item, index) => {
+                    const selected = currentFolderId === item.id;
+                    const radiusStyle = getSegmentedItemRadius(
+                      index,
+                      folderItems.length,
+                      shapes.groupOuterRadius,
+                      shapes.groupInnerRadius
+                    );
                     return (
-                      <Pressable
-                        key={folder.id}
-                        onPress={() => handlePickFolder(folder.id, folder.name)}
-                        disabled={busyAction}
-                        style={({ pressed }) => [
-                          styles.folderRow,
+                      <ExpressivePressable
+                        key={item.id ?? "__uncategorized__"}
+                        accessibilityRole="radio"
+                        accessibilityLabel={`${item.title}. ${item.subtitle}.`}
+                        accessibilityState={{
+                          checked: selected,
+                          disabled: item.disabled || busyAction,
+                        }}
+                        disabled={item.disabled || busyAction}
+                        onContainerColor={
+                          selected ? colors.onAccentContainer : undefined
+                        }
+                        onPress={() => {
+                          if (!item.disabled) {
+                            handlePickFolder(item.id, item.title);
+                          }
+                        }}
+                        style={[
+                          styles.segmentedFolderRow,
+                          radiusStyle,
                           {
-                            backgroundColor: pressed
-                              ? theme.colors.surfaceContainerHigh
-                              : selected
-                                ? theme.colors.surfaceContainer
-                                : "transparent",
+                            backgroundColor: selected
+                              ? colors.accentContainer
+                              : tonalSurfaceColor,
+                            borderColor: selected
+                              ? "transparent"
+                              : subtleBorderColor,
+                            borderWidth:
+                              isAmoled && !selected
+                                ? StyleSheet.hairlineWidth
+                                : 0,
                           },
+                          item.disabled ? styles.disabledRow : null,
                         ]}
                       >
-                        <MaterialCommunityIcons
-                          name="folder"
-                          size={18}
-                          color={tint}
+                        <PaperFolderIcon
+                          colorKey={item.colorKey}
+                          iconKey={item.iconKey}
+                          size={36}
                         />
-                        <Text
-                          numberOfLines={1}
-                          style={[
-                            styles.folderName,
-                            { color: theme.colors.onSurface },
-                          ]}
-                        >
-                          {folder.name}
-                        </Text>
-                        {selected ? (
-                          <MaterialCommunityIcons
-                            name="check"
-                            size={17}
-                            color={theme.colors.primary}
-                          />
-                        ) : null}
-                      </Pressable>
+                        <View style={styles.folderCopy}>
+                          <Text
+                            numberOfLines={1}
+                            style={[
+                              styles.folderName,
+                              {
+                                color: selected
+                                  ? colors.onAccentContainer
+                                  : colors.onSurface,
+                              },
+                            ]}
+                          >
+                            {item.title}
+                          </Text>
+                          <Text
+                            numberOfLines={1}
+                            style={[
+                              styles.folderMeta,
+                              {
+                                color: selected
+                                  ? colors.onAccentContainer
+                                  : colors.onSurfaceVariant,
+                              },
+                            ]}
+                          >
+                            {item.subtitle}
+                          </Text>
+                        </View>
+                        <MaterialCommunityIcons
+                          name={
+                            item.disabled
+                              ? "lock-outline"
+                              : selected
+                                ? "radiobox-marked"
+                                : "radiobox-blank"
+                          }
+                          size={22}
+                          color={
+                            selected ? colors.primary : colors.onSurfaceVariant
+                          }
+                        />
+                      </ExpressivePressable>
                     );
                   })}
 
@@ -788,117 +1208,194 @@ function ShareOverlayContent({
                     <Text
                       style={[
                         styles.helperText,
-                        { color: theme.colors.onSurfaceVariant },
+                        { color: colors.onSurfaceVariant },
                       ]}
                     >
-                      No folders yet.
+                      No custom folders yet.
                     </Text>
                   ) : null}
                 </ScrollView>
               )}
+
               {actionError ? (
-                <Text
-                  style={[styles.helperText, { color: theme.colors.error }]}
-                >
+                <Text style={[styles.helperText, { color: colors.error }]}>
                   {actionError}
                 </Text>
               ) : null}
             </View>
-          ) : null}
 
-          {expanded === "note" ? (
             <View
               style={[
-                styles.expandedSection,
+                styles.pickerFooter,
                 { borderTopColor: dividerColor },
               ]}
             >
-              <TextInput
-                ref={noteInputRef}
-                value={noteText}
-                onChangeText={(value) => {
-                  cancelAutoDismiss();
-                  setNoteText(value);
-                }}
-                editable={expanded === "note"}
-                showSoftInputOnFocus={expanded === "note"}
-                multiline
-                placeholder="Write a quick note…"
-                placeholderTextColor={theme.colors.onSurfaceVariant}
-                textAlignVertical="top"
+              <ExpressivePressable
+                accessibilityRole="button"
+                accessibilityLabel="Done choosing folder"
+                onContainerColor={colors.onAccentContainer}
+                onPress={() => setExpanded("none")}
                 style={[
-                  styles.noteInput,
-                  {
-                    color: theme.colors.onSurface,
-                    backgroundColor: theme.colors.surfaceContainer,
-                    borderColor: theme.colors.outlineVariant,
-                  },
+                  styles.pillButton,
+                  styles.fullWidthButton,
+                  { backgroundColor: colors.accentContainer },
                 ]}
-              />
-              {actionError ? (
+              >
                 <Text
-                  style={[styles.helperText, { color: theme.colors.error }]}
-                >
-                  {actionError}
-                </Text>
-              ) : null}
-              <View style={styles.noteActions}>
-                <Pressable
-                  onPress={() => {
-                    Keyboard.dismiss();
-                    setExpanded("none");
-                  }}
-                  style={({ pressed }) => [
-                    styles.cancelButton,
-                    { opacity: pressed ? 0.7 : 1 },
+                  style={[
+                    styles.pillButtonLabel,
+                    { color: colors.onAccentContainer },
                   ]}
                 >
-                  <Text
-                    style={[
-                      styles.pillLabel,
-                      { color: theme.colors.onSurfaceVariant },
-                    ]}
-                  >
-                    Cancel
-                  </Text>
-                </Pressable>
-                <Pressable
-                  onPress={handleSaveNote}
+                  Done
+                </Text>
+              </ExpressivePressable>
+            </View>
+          </View>
+        ) : (
+          <ScrollView
+            style={styles.constrainedScroll}
+            contentContainerStyle={styles.body}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+          >
+            {headerRowNode}
+            {previewCardNode}
+
+            {canAct ? (
+              <View style={styles.folderSection}>
+                <Text
+                  style={[
+                    styles.sectionLabel,
+                    { color: colors.onSurfaceVariant },
+                  ]}
+                >
+                  Save to folder
+                </Text>
+                <ExpressivePressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Save to folder: ${selectedFolderLabel}`}
                   disabled={busyAction}
-                  style={({ pressed }) => [
-                    styles.saveNotePill,
+                  onPress={handleToggleFolders}
+                  style={[
+                    styles.folderSelectorRow,
                     {
-                      backgroundColor: theme.colors.primary,
-                      opacity: pressed || busyAction ? 0.8 : 1,
+                      backgroundColor: tonalSurfaceColor,
+                      borderColor: subtleBorderColor,
+                      borderWidth: isAmoled ? StyleSheet.hairlineWidth : 0,
                     },
                   ]}
                 >
-                  {busyAction ? (
-                    <ActivityIndicator
-                      size="small"
-                      color={theme.colors.onPrimary}
-                    />
-                  ) : (
+                  <PaperFolderIcon
+                    colorKey={selectedFolderColorKey}
+                    iconKey={selectedFolder?.iconKey}
+                    size={36}
+                  />
+                  <View style={styles.folderCopy}>
                     <Text
+                      numberOfLines={1}
+                      style={[styles.folderName, { color: colors.onSurface }]}
+                    >
+                      {selectedFolderLabel}
+                    </Text>
+                    <Text
+                      numberOfLines={1}
                       style={[
-                        styles.pillLabel,
-                        { color: theme.colors.onPrimary },
+                        styles.folderMeta,
+                        { color: colors.onSurfaceVariant },
                       ]}
                     >
-                      Save note
+                      {selectedFolderMeta}
                     </Text>
-                  )}
-                </Pressable>
+                  </View>
+                  <MaterialCommunityIcons
+                    name="chevron-down"
+                    size={22}
+                    color={colors.onSurfaceVariant}
+                  />
+                </ExpressivePressable>
               </View>
-            </View>
-          ) : null}
-        </Animated.View>
-      </View>
+            ) : null}
+
+            {canAct ? (
+              <View style={styles.actionRow}>
+                <ExpressivePressable
+                  accessibilityRole="button"
+                  accessibilityLabel={hasNote ? "Edit note" : "Add note"}
+                  disabled={busyAction}
+                  onContainerColor={colors.onAccentContainer}
+                  onPress={handleToggleNote}
+                  style={[
+                    styles.pillButton,
+                    styles.flexButton,
+                    { backgroundColor: colors.accentContainer },
+                  ]}
+                >
+                  <MaterialCommunityIcons
+                    name="note-text-outline"
+                    size={18}
+                    color={colors.onAccentContainer}
+                  />
+                  <Text
+                    numberOfLines={1}
+                    style={[
+                      styles.pillButtonLabel,
+                      { color: colors.onAccentContainer },
+                    ]}
+                  >
+                    {hasNote ? "Edit note" : "Add note"}
+                  </Text>
+                </ExpressivePressable>
+
+                <ExpressivePressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Done"
+                  onContainerColor={colors.onPrimary}
+                  onPress={dismiss}
+                  style={[
+                    styles.pillButton,
+                    styles.flexButton,
+                    { backgroundColor: colors.primary },
+                  ]}
+                >
+                  <Text
+                    numberOfLines={1}
+                    style={[
+                      styles.pillButtonLabel,
+                      { color: colors.onPrimary },
+                    ]}
+                  >
+                    Done
+                  </Text>
+                </ExpressivePressable>
+              </View>
+            ) : null}
+
+            {isErrorState ? (
+              <ExpressivePressable
+                accessibilityRole="button"
+                accessibilityLabel="Close"
+                onContainerColor={colors.onPrimary}
+                onPress={dismiss}
+                style={[
+                  styles.pillButton,
+                  styles.fullWidthButton,
+                  { backgroundColor: colors.primary },
+                ]}
+              >
+                <Text
+                  style={[styles.pillButtonLabel, { color: colors.onPrimary }]}
+                >
+                  Close
+                </Text>
+              </ExpressivePressable>
+            ) : null}
+          </ScrollView>
+        )}
+      </Animated.View>
     </View>
   );
 }
-
-const FONT_FAMILY = "GoogleSansFlex-Regular";
 
 const styles = StyleSheet.create({
   root: {
@@ -906,139 +1403,218 @@ const styles = StyleSheet.create({
     backgroundColor: "transparent",
     justifyContent: "flex-end",
   },
-  backdrop: {
-    position: "absolute",
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    backgroundColor: "rgba(0, 0, 0, 0.35)",
-  },
-  sheetAnchor: {
-    paddingHorizontal: 16,
-  },
-  card: {
-    borderRadius: 22,
-    borderWidth: StyleSheet.hairlineWidth,
-    paddingHorizontal: 14,
-    paddingVertical: 14,
-    elevation: 10,
+  sheet: {
+    width: "100%",
+    overflow: "hidden",
+    elevation: 20,
     shadowColor: "#000000",
-    shadowOpacity: 0.22,
-    shadowRadius: 16,
-    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.24,
+    shadowRadius: 18,
+    shadowOffset: { width: 0, height: -4 },
+  },
+  handleHeader: {
+    height: SHEET_HEADER_HEIGHT,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  handle: {
+    width: SHEET_HANDLE_WIDTH,
+    height: SHEET_HANDLE_HEIGHT,
+    borderRadius: SHEET_HANDLE_RADIUS,
+  },
+  body: {
+    paddingHorizontal: spacing[5],
+    paddingTop: spacing[1],
+    gap: spacing[4],
+  },
+  constrainedBody: {
+    flexShrink: 1,
+  },
+  constrainedScroll: {
+    flexShrink: 1,
+  },
+  noteScrollContent: {
+    gap: spacing[4],
+    paddingBottom: spacing[1],
   },
   headerRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 11,
+    gap: spacing[3],
   },
-  badge: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
+  statusBadge: {
+    width: 48,
+    height: 48,
+    borderRadius: 16,
+    borderWidth: 0,
+    elevation: 0,
     alignItems: "center",
     justifyContent: "center",
   },
   headerText: {
     flex: 1,
-    gap: 1,
+    gap: 2,
   },
   title: {
+    ...typography.titleLarge,
     fontFamily: FONT_FAMILY,
-    fontSize: 15,
-    fontWeight: "600",
-    lineHeight: 20,
+    fontWeight: "700",
   },
   subtitle: {
+    ...typography.bodySmall,
     fontFamily: FONT_FAMILY,
-    fontSize: 13,
-    lineHeight: 17,
   },
-  pillRow: {
-    flexDirection: "row",
-    gap: 8,
-    marginTop: 12,
-  },
-  pill: {
-    flex: 1,
-    height: 38,
-    borderRadius: 19,
-    flexDirection: "row",
+  closeButton: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
     alignItems: "center",
     justifyContent: "center",
-    gap: 6,
-    paddingHorizontal: 12,
   },
-  pillLabel: {
+  previewCard: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing[3],
+    padding: spacing[2] + 2,
+    borderRadius: 20,
+  },
+  previewTile: {
+    width: 44,
+    height: 44,
+    borderRadius: 14,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  previewCopy: {
+    flex: 1,
+    gap: 2,
+    paddingRight: spacing[1],
+  },
+  previewTitle: {
+    ...typography.titleSmall,
     fontFamily: FONT_FAMILY,
-    fontSize: 13,
     fontWeight: "600",
   },
+  previewDomain: {
+    ...typography.bodySmall,
+    fontFamily: FONT_FAMILY,
+  },
+  folderSection: {
+    gap: spacing[2],
+  },
+  sectionLabel: {
+    ...typography.bodySmall,
+    fontFamily: FONT_FAMILY,
+    fontWeight: "500",
+    paddingHorizontal: spacing[1],
+  },
+  folderSelectorRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing[3],
+    padding: spacing[3],
+    borderRadius: 22,
+  },
+  folderCopy: {
+    flex: 1,
+    gap: 1,
+  },
+  folderName: {
+    ...typography.titleSmall,
+    fontFamily: FONT_FAMILY,
+    fontWeight: "600",
+  },
+  folderMeta: {
+    ...typography.bodySmall,
+    fontFamily: FONT_FAMILY,
+  },
   expandedSection: {
-    marginTop: 12,
-    paddingTop: 10,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    gap: 8,
+    gap: spacing[3],
+  },
+  expandedHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
   },
   loadingRow: {
-    paddingVertical: 14,
+    paddingVertical: spacing[6],
     alignItems: "center",
   },
   folderList: {
-    maxHeight: 210,
+    maxHeight: 280,
   },
-  folderRow: {
+  folderListContent: {
+    gap: 2,
+  },
+  segmentedFolderRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 10,
-    minHeight: 40,
-    borderRadius: 12,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
+    gap: spacing[3],
+    paddingHorizontal: spacing[3],
+    paddingVertical: spacing[3],
   },
-  folderName: {
-    flex: 1,
+  disabledRow: {
+    opacity: 0.55,
+  },
+  pickerFooter: {
+    paddingTop: spacing[3],
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  noteFieldWrapper: {
+    paddingTop: 8,
+  },
+  noteField: {
+    position: "relative",
+    minHeight: 96,
+    paddingHorizontal: spacing[4],
+    paddingTop: spacing[3],
+    paddingBottom: spacing[3],
+  },
+  noteFloatingLabel: {
+    ...typography.labelMedium,
     fontFamily: FONT_FAMILY,
-    fontSize: 14,
-    fontWeight: "500",
+    position: "absolute",
+    top: -9,
+    left: 16,
+    paddingHorizontal: 6,
   },
   noteInput: {
     fontFamily: FONT_FAMILY,
-    fontSize: 14,
-    lineHeight: 20,
+    fontSize: 15,
+    lineHeight: 22,
     minHeight: 72,
-    maxHeight: 132,
-    borderRadius: 14,
-    borderWidth: StyleSheet.hairlineWidth,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
+    maxHeight: 140,
+    paddingVertical: 0,
   },
-  noteActions: {
+  actionRow: {
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "flex-end",
-    gap: 8,
+    gap: spacing[2],
   },
-  cancelButton: {
-    height: 36,
-    borderRadius: 18,
-    paddingHorizontal: 14,
+  pillButton: {
+    height: 48,
+    borderRadius: 999,
+    flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
+    gap: spacing[2],
+    paddingHorizontal: spacing[4],
   },
-  saveNotePill: {
-    height: 36,
-    borderRadius: 18,
-    paddingHorizontal: 16,
-    minWidth: 96,
-    alignItems: "center",
-    justifyContent: "center",
+  flexButton: {
+    flex: 1,
+  },
+  fullWidthButton: {
+    width: "100%",
+  },
+  pillButtonLabel: {
+    ...typography.labelLarge,
+    fontFamily: FONT_FAMILY,
+    fontWeight: "600",
+    letterSpacing: -0.2,
   },
   helperText: {
+    ...typography.bodySmall,
     fontFamily: FONT_FAMILY,
-    fontSize: 12,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
+    paddingHorizontal: spacing[2],
   },
 });

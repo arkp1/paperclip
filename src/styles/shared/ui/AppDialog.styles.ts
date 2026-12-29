@@ -59,6 +59,7 @@ export const styles = StyleSheet.create({
     height: 48,
     borderRadius: 16,
     borderWidth: 0,
+    elevation: 0,
     alignItems: "center",
     justifyContent: "center",
     marginBottom: spacing[1],

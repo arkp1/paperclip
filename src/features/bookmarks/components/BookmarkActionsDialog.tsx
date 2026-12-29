@@ -1043,14 +1043,7 @@ export function BookmarkActionsDialog({
                     <View
                       style={[
                         styles.deleteBadge,
-                        {
-                          width: 48,
-                          height: 48,
-                          borderRadius: 16,
-                          borderWidth: 0,
-                          marginBottom: spacing[1],
-                          backgroundColor: theme.colors.errorContainer,
-                        },
+                        { backgroundColor: theme.colors.errorContainer },
                       ]}
                       accessible={false}
                       importantForAccessibility="no-hide-descendants"
