@@ -84,7 +84,7 @@ export function getSmartTilePalette(
         tileBg: isDark ? baseCard : mixHex("#FFFFFF", "#F7DCE2", 0.36),
         tileBorder,
         ink,
-        paddingHorizontal: 12,
+        paddingHorizontal: 10,
         paddingTop: 10,
         paddingBottom: 10,
         tiltDeg: 1.5,
@@ -104,7 +104,7 @@ export function getSmartTilePalette(
         tileBg: isDark ? baseCard : mixHex("#FFFFFF", "#F0E5D1", 0.42),
         tileBorder,
         ink,
-        paddingHorizontal: 12,
+        paddingHorizontal: 10,
         paddingTop: 10,
         paddingBottom: 10,
         tiltDeg: -1.5,
@@ -124,7 +124,7 @@ export function getSmartTilePalette(
         tileBg: isDark ? baseCard : mixHex("#FFFFFF", "#E1E7F0", 0.45),
         tileBorder,
         ink,
-        paddingHorizontal: 12,
+        paddingHorizontal: 10,
         paddingTop: 10,
         paddingBottom: 10,
         tiltDeg: 0,
@@ -148,7 +148,7 @@ export function getSmartTilePalette(
           : mixHex("#FFFFFF", accentContainer, 0.42),
         tileBorder,
         ink: onAccentContainer,
-        paddingHorizontal: 12,
+        paddingHorizontal: 10,
         paddingTop: 10,
         paddingBottom: 10,
         tiltDeg: 0,
@@ -157,7 +157,7 @@ export function getSmartTilePalette(
   }
 }
 
-const BADGE_SIZE = 40;
+const BADGE_SIZE = 34;
 
 export const SmartCollectionCard = memo(function SmartCollectionCard({
   icon,
@@ -217,7 +217,7 @@ export const SmartCollectionCard = memo(function SmartCollectionCard({
         />
         <MaterialCommunityIcons
           name={icon}
-          size={19}
+          size={17}
           color={palette.ink}
           style={tone === "private" ? styles.privateGlyphOffset : undefined}
         />
@@ -226,6 +226,8 @@ export const SmartCollectionCard = memo(function SmartCollectionCard({
       <View style={styles.copy}>
         <AppText
           numberOfLines={1}
+          adjustsFontSizeToFit
+          minimumFontScale={0.85}
           color={theme.colors.onSurface}
           style={styles.title}
         >
@@ -252,7 +254,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     borderRadius: 22,
     borderWidth: 1,
-    gap: 10,
+    gap: 8,
   },
   badgeWrap: {
     width: BADGE_SIZE,
@@ -262,7 +264,7 @@ const styles = StyleSheet.create({
     flexShrink: 0,
   },
   privateGlyphOffset: {
-    marginTop: -2,
+    marginTop: -1,
   },
   copy: {
     flex: 1,
@@ -270,10 +272,10 @@ const styles = StyleSheet.create({
     gap: 1,
   },
   title: {
-    fontSize: 13.5,
-    lineHeight: 17,
+    fontSize: 12.5,
+    lineHeight: 16,
     fontWeight: "600",
-    letterSpacing: -0.1,
+    letterSpacing: -0.2,
   },
   meta: {
     fontSize: 12,

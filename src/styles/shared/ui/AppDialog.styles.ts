@@ -54,20 +54,14 @@ export const styles = StyleSheet.create({
     alignItems: "center",
     gap: spacing[2],
   },
-  iconHalo: {
-    width: 56,
-    height: 56,
-    borderRadius: 20,
+  iconBadge: {
+    width: 48,
+    height: 48,
+    borderRadius: 16,
+    borderWidth: 0,
     alignItems: "center",
     justifyContent: "center",
     marginBottom: spacing[1],
-  },
-  iconBadge: {
-    width: 44,
-    height: 44,
-    borderRadius: 14,
-    alignItems: "center",
-    justifyContent: "center",
   },
   contextBadgeWrap: {
     alignItems: "center",

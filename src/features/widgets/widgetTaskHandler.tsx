@@ -1,35 +1,11 @@
 import type { WidgetTaskHandlerProps } from "react-native-android-widget";
 
 import {
-  PaperclipLargeWidget,
-  PaperclipMediumWidget,
-  PaperclipSmallWidget,
-} from "@/features/widgets/PaperclipWidgets";
-import { getCachedWidgetData, loadWidgetData } from "@/features/widgets/widgetData";
-
-function renderForWidget(
-  widgetName: string,
-  data: Awaited<ReturnType<typeof loadWidgetData>>,
-  renderWidget: WidgetTaskHandlerProps["renderWidget"]
-) {
-  const light =
-    widgetName === "PaperclipSmall" ? (
-      <PaperclipSmallWidget data={data} theme="light" />
-    ) : widgetName === "PaperclipMedium" ? (
-      <PaperclipMediumWidget data={data} theme="light" />
-    ) : (
-      <PaperclipLargeWidget data={data} theme="light" />
-    );
-  const dark =
-    widgetName === "PaperclipSmall" ? (
-      <PaperclipSmallWidget data={data} theme="dark" />
-    ) : widgetName === "PaperclipMedium" ? (
-      <PaperclipMediumWidget data={data} theme="dark" />
-    ) : (
-      <PaperclipLargeWidget data={data} theme="dark" />
-    );
-  renderWidget({ light, dark });
-}
+  getCachedWidgetBundle,
+  loadWidgetBundle,
+  resolveEffectivePalettes,
+} from "@/features/widgets/widgetData";
+import { renderPaperclipWidgetTree } from "@/features/widgets/widgetUpdater";
 
 export async function widgetTaskHandler(props: WidgetTaskHandlerProps) {
   const { widgetInfo, widgetAction } = props;
@@ -38,9 +14,26 @@ export async function widgetTaskHandler(props: WidgetTaskHandlerProps) {
     return;
   }
 
-  const data =
+  const bundle =
     widgetAction === "WIDGET_RESIZED"
-      ? getCachedWidgetData() ?? (await loadWidgetData())
-      : await loadWidgetData();
-  renderForWidget(widgetInfo.widgetName, data, props.renderWidget);
+      ? (getCachedWidgetBundle() ?? (await loadWidgetBundle()))
+      : await loadWidgetBundle();
+  const palettes = resolveEffectivePalettes(bundle.themePrefs);
+
+  props.renderWidget({
+    light: renderPaperclipWidgetTree(
+      widgetInfo.widgetName,
+      bundle.snapshot,
+      palettes.light,
+      widgetInfo.width,
+      widgetInfo.height
+    ),
+    dark: renderPaperclipWidgetTree(
+      widgetInfo.widgetName,
+      bundle.snapshot,
+      palettes.dark,
+      widgetInfo.width,
+      widgetInfo.height
+    ),
+  });
 }
