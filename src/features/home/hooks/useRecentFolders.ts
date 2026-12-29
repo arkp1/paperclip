@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useFocusEffect } from "expo-router";
 
 import { getLibraryRevision } from "@/core/database/libraryRevision";
+import { subscribeBookmarkChanges } from "@/features/bookmarks/services/bookmarkEvents";
 import { scheduleAfterTransition } from "@/shared/utils/scheduleAfterTransition";
 import { getRecentFolders } from "@/features/folders/data/folderRepository";
 import type { Folder } from "@/features/folders/types";
@@ -22,21 +23,29 @@ export function useRecentFolders() {
   });
   const [refreshing, setRefreshing] = useState(false);
   const loadedRevisionRef = useRef(-1);
+  const loadTokenRef = useRef(0);
 
   const load = useCallback(async () => {
     const startRevision = getLibraryRevision();
+    const loadToken = ++loadTokenRef.current;
     try {
       const folders = await getRecentFolders(RECENT_FOLDER_LIMIT);
+      if (loadToken !== loadTokenRef.current) {
+        return;
+      }
       loadedRevisionRef.current = startRevision;
       setState({ folders, status: "ready", errorMessage: null });
     } catch (error) {
+      if (loadToken !== loadTokenRef.current) {
+        return;
+      }
       loadedRevisionRef.current = -1;
       console.warn("Could not load recent folders.", error);
-      setState((previous) => ({
-        folders: previous.folders,
+      setState({
+        folders: [],
         status: "error",
         errorMessage: "Could not load your recent folders.",
-      }));
+      });
     }
   }, []);
 
@@ -72,6 +81,32 @@ export function useRecentFolders() {
     wasTabActiveRef.current = tabActive;
     return cancel;
   }, [scheduleLoadIfStale, tabActive]);
+
+  useEffect(
+    () =>
+      subscribeBookmarkChanges((changedIds) => {
+        const changedFolderIds = new Set<string>();
+        for (const id of changedIds) {
+          if (id.startsWith("folder:")) {
+            changedFolderIds.add(id.slice("folder:".length));
+          }
+        }
+        if (changedFolderIds.size === 0) {
+          return;
+        }
+        // Invalidate any in-flight load and immediately drop moved/updated folders
+        // so a newly private folder cover URI is never requested while reloading.
+        loadTokenRef.current += 1;
+        setState((previous) => ({
+          ...previous,
+          folders: previous.folders.filter(
+            (folder) => !changedFolderIds.has(folder.id)
+          ),
+        }));
+        void load();
+      }),
+    [load]
+  );
 
   const refresh = useCallback(async () => {
     setRefreshing(true);

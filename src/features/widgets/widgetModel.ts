@@ -403,7 +403,7 @@ export function buildWidgetSnapshot(
   };
 }
 
-export type BentoGridMode = "grid2x2" | "row1x2" | "col2x1";
+export type BentoGridMode = "grid2x2" | "row1x2" | "col2x1" | "single";
 
 export type MagazineBentoLayout = {
   mode: BentoGridMode;
@@ -427,7 +427,8 @@ export type MagazineBentoLayout = {
  * Selects weighted grid geometry for Magazine Bento (`PaperclipLarge`):
  * - `grid2x2`: standard (`4×3`, `4×4`, `4×5`, `3×3`) — 4 equal-weight cover tiles.
  * - `row1x2`: short wide (`height < 210` & `width >= 220`, e.g. `4×2` / `3×2`) — 2 side-by-side tiles.
- * - `col2x1`: narrow tall (`width < 220`) — 2 stacked tiles.
+ * - `col2x1`: narrow tall (`width < 220` & `height >= 180`) — 2 stacked tiles.
+ * - `single`: ultra-compact narrow (`width < 220` & `height < 180`) — 1 tile so stacked covers never clip.
  */
 export function getMagazineBentoLayout(
   widthDp: number,
@@ -437,10 +438,16 @@ export function getMagazineBentoLayout(
   const safeHeight = Number.isFinite(heightDp) && heightDp > 0 ? heightDp : 240;
 
   const mode: BentoGridMode =
-    safeWidth < 220 ? "col2x1" : safeHeight < 210 ? "row1x2" : "grid2x2";
+    safeWidth < 220
+      ? safeHeight < 180
+        ? "single"
+        : "col2x1"
+      : safeHeight < 210
+        ? "row1x2"
+        : "grid2x2";
 
-  const rows = mode === "row1x2" ? 1 : 2;
-  const cols = mode === "col2x1" ? 1 : 2;
+  const rows = mode === "row1x2" || mode === "single" ? 1 : 2;
+  const cols = mode === "col2x1" || mode === "single" ? 1 : 2;
   const maxTiles = rows * cols;
   const showUnreadPill = safeWidth >= 235;
   const padding = safeWidth < 220 ? 12 : 13;
@@ -450,18 +457,18 @@ export function getMagazineBentoLayout(
   const cornerRadius = 26;
   const tileRadius = 16;
 
-  const gridWidth = Math.max(80, safeWidth - padding * 2);
+  const gridWidth = Math.max(40, safeWidth - padding * 2);
   const gridHeight = Math.max(
-    80,
+    40,
     safeHeight - padding * 2 - headerHeight - headerGap
   );
   const tileWidthDp = Math.max(
-    60,
-    Math.round((gridWidth - gap * (cols - 1)) / cols)
+    40,
+    Math.floor((gridWidth - gap * (cols - 1)) / cols)
   );
   const tileHeightDp = Math.max(
-    60,
-    Math.round((gridHeight - gap * (rows - 1)) / rows)
+    32,
+    Math.floor((gridHeight - gap * (rows - 1)) / rows)
   );
 
   const isCompactTile = tileHeightDp < 96 || tileWidthDp < 115;

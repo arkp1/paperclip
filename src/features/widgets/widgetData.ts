@@ -184,14 +184,26 @@ async function loadThemePrefs(): Promise<WidgetThemePrefs> {
 export async function loadWidgetBundle(): Promise<WidgetBundle> {
   try {
     await getDatabase();
+    let continueFailed = false;
     const [themePrefs, totalCount, recentRows, continueRows, rediscoverRows] =
       await Promise.all([
         loadThemePrefs(),
         countPublicBookmarks("all"),
         listHomePublicBookmarks(16),
-        listHomeContinueCandidates().catch(() => [] as HomeBookmarkView[]),
+        listHomeContinueCandidates().catch(() => {
+          continueFailed = true;
+          return [] as HomeBookmarkView[];
+        }),
         listHomeRediscoverCandidates().catch(() => [] as HomeBookmarkView[]),
       ]);
+
+    if (continueFailed) {
+      // Never treat a failed reading-progress query as "0 started/read".
+      if (cachedBundle) {
+        return { ...cachedBundle, themePrefs };
+      }
+      throw new Error("Could not load reading progress for widgets.");
+    }
 
     const recentInputs = recentRows.map(toWidgetBookmarkInput);
     const continueInputs = continueRows.map(toWidgetBookmarkInput);
@@ -311,49 +323,53 @@ async function readWidgetCoverImage(
     if (!uri) {
       return rememberImage(cache, cacheKey, undefined);
     }
-    const { manipulateAsync, SaveFormat } = await import(
+    const { ImageManipulator, SaveFormat } = await import(
       "expo-image-manipulator"
     );
-    // Clamp the longest edge (landscape OR portrait) to stay strictly Binder-safe.
-    const probe = await manipulateAsync(uri, [], {
-      compress: 1,
-      format: SaveFormat.JPEG,
+    // Downsample while decoding so the full-resolution image is never written to disk.
+    const context = ImageManipulator.manipulate(uri, {
+      maxWidth: maxEdge,
+      maxHeight: maxEdge,
     });
-    const target = computeWidgetImageResize(
-      probe.width,
-      probe.height,
-      maxEdge
-    );
-    let resized = await manipulateAsync(
-      uri,
-      [{ resize: { width: target.width, height: target.height } }],
-      { compress, format: SaveFormat.JPEG }
-    );
-    let file = new File(resized.uri);
-    if (!file.exists) {
-      return rememberImage(cache, cacheKey, undefined);
-    }
-    if (!isWidgetImageWithinBudget(file.size, maxBytes)) {
-      const tighter = computeWidgetImageResize(
-        target.width,
-        target.height,
-        Math.round(maxEdge * 0.7)
-      );
-      resized = await manipulateAsync(
-        uri,
-        [{ resize: { width: tighter.width, height: tighter.height } }],
-        { compress: Math.max(0.42, compress - 0.14), format: SaveFormat.JPEG }
-      );
-      file = new File(resized.uri);
-      if (!file.exists || !isWidgetImageWithinBudget(file.size, maxBytes)) {
+    let imageRef: Awaited<ReturnType<typeof context.renderAsync>> | null = null;
+    try {
+      imageRef = await context.renderAsync();
+      let saved = await imageRef.saveAsync({
+        compress,
+        format: SaveFormat.JPEG,
+      });
+      let file = new File(saved.uri);
+      if (!file.exists) {
         return rememberImage(cache, cacheKey, undefined);
       }
+      if (!isWidgetImageWithinBudget(file.size, maxBytes)) {
+        const tighter = computeWidgetImageResize(
+          imageRef.width,
+          imageRef.height,
+          Math.round(maxEdge * 0.7)
+        );
+        imageRef.release();
+        imageRef = null;
+        context.resize({ width: tighter.width, height: tighter.height });
+        imageRef = await context.renderAsync();
+        saved = await imageRef.saveAsync({
+          compress: Math.max(0.42, compress - 0.14),
+          format: SaveFormat.JPEG,
+        });
+        file = new File(saved.uri);
+        if (!file.exists || !isWidgetImageWithinBudget(file.size, maxBytes)) {
+          return rememberImage(cache, cacheKey, undefined);
+        }
+      }
+      return rememberImage(
+        cache,
+        cacheKey,
+        `data:image/jpeg;base64,${await file.base64()}` as const
+      );
+    } finally {
+      imageRef?.release();
+      context.release();
     }
-    return rememberImage(
-      cache,
-      cacheKey,
-      `data:image/jpeg;base64,${await file.base64()}` as const
-    );
   } catch {
     return rememberImage(cache, cacheKey, undefined);
   }

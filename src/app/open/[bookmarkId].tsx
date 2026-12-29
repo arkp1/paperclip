@@ -32,12 +32,24 @@ export default function OpenBookmarkRoute() {
           router.replace("/");
           return;
         }
-        // Replace this transient route with Home first or navigate straight
-        // to the destination while keeping privacy strictly enforced.
+        // Replace this transient route on both Reader and Browser paths
+        // (including handled external-open failures) so returning to Paperclip
+        // never leaves the user stranded on "Opening link…".
+        let navigated = false;
         await openBookmarkDestination(bookmark, {
           ...router,
-          push: router.replace,
+          push: (href) => {
+            navigated = true;
+            router.replace(href);
+          },
+          replace: (href) => {
+            navigated = true;
+            router.replace(href);
+          },
         });
+        if (!cancelled && !navigated) {
+          router.replace("/");
+        }
       })
       .catch(() => {
         if (!cancelled) {

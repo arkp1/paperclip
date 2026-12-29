@@ -69,7 +69,7 @@
               "label": "Magazine Bento",
               "description": "Visual 2×2 cover grid of your latest saved links",
               "minWidth": "180dp",
-              "minHeight": "110dp",
+              "minHeight": "180dp",
               "targetCellWidth": 4,
               "targetCellHeight": 3,
               "maxResizeWidth": "720dp",

@@ -194,13 +194,23 @@ test("Magazine Bento, Paperclip Dock, and Spotlight layout selectors cover all b
   assert.equal(bento3x2.mode, "row1x2");
   assert.equal(bento3x2.maxTiles, 2);
 
-  // Magazine Bento: narrow tall (width < 220) -> 2x1 vertical stack (2 tiles)
+  // Magazine Bento: narrow tall (width < 220, height >= 180) -> 2x1 vertical stack (2 tiles)
   const bentoNarrow = getMagazineBentoLayout(190, 260);
   assert.equal(bentoNarrow.mode, "col2x1");
   assert.equal(bentoNarrow.rows, 2);
   assert.equal(bentoNarrow.cols, 1);
   assert.equal(bentoNarrow.maxTiles, 2);
   assert.equal(bentoNarrow.showUnreadPill, false);
+  const narrowAvailableH = 260 - bentoNarrow.padding * 2 - bentoNarrow.headerHeight - 8;
+  assert.ok(bentoNarrow.tileHeightDp * 2 + bentoNarrow.gap <= narrowAvailableH);
+
+  // Magazine Bento: ultra-compact narrow (180x110) -> single tile so stacked covers never clip
+  const bentoUltraCompact = getMagazineBentoLayout(180, 110);
+  assert.equal(bentoUltraCompact.mode, "single");
+  assert.equal(bentoUltraCompact.rows, 1);
+  assert.equal(bentoUltraCompact.maxTiles, 1);
+  const compactAvailableH = 110 - bentoUltraCompact.padding * 2 - bentoUltraCompact.headerHeight - 8;
+  assert.ok(bentoUltraCompact.tileHeightDp <= compactAvailableH);
 
   // Paperclip Dock: 2x2 square, 4x1 wide bar, 2x1 compact pill
   const dockSquare = getPaperclipDockLayout(160, 160);

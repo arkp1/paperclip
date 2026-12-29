@@ -19,14 +19,17 @@ const LIVE_DEBOUNCE_MS = 480;
 export function WidgetRefreshBridge() {
   const { mode, accent, amoled, isDark } = useTheme();
   const dirty = useRef(false);
+  const pendingThemeOverrideRef = useRef(false);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mountedThemeKeyRef = useRef<string | null>(null);
   const themePrefsRef = useRef<WidgetThemePrefs>({ mode, accent, amoled });
   themePrefsRef.current = { mode, accent, amoled };
 
   const triggerRefresh = useCallback((useThemeOverride = false) => {
+    const shouldOverride = useThemeOverride || pendingThemeOverrideRef.current;
     dirty.current = false;
-    const override = useThemeOverride ? themePrefsRef.current : undefined;
+    pendingThemeOverrideRef.current = false;
+    const override = shouldOverride ? themePrefsRef.current : undefined;
     void import("@/features/widgets/widgetUpdater")
       .then((module) =>
         module.refreshPaperclipWidgets(
@@ -39,12 +42,15 @@ export function WidgetRefreshBridge() {
   const scheduleRefresh = useCallback(
     (useThemeOverride = false) => {
       dirty.current = true;
+      if (useThemeOverride) {
+        pendingThemeOverrideRef.current = true;
+      }
       if (timerRef.current) {
         clearTimeout(timerRef.current);
       }
       timerRef.current = setTimeout(() => {
         timerRef.current = null;
-        triggerRefresh(useThemeOverride);
+        triggerRefresh(false);
       }, LIVE_DEBOUNCE_MS);
     },
     [triggerRefresh]
