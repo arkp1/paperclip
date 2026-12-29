@@ -10,11 +10,15 @@ import Animated, {
 } from "react-native-reanimated";
 
 import { useReducedMotion } from "@/shared/hooks/useReducedMotion";
-import { getBarBottomOffset } from "@/shared/ui/FloatingBottomNavigation";
 import { ExpressivePressable } from "@/shared/ui/ExpressivePressable";
+import { getBarBottomOffset } from "@/shared/ui/FloatingBottomNavigation";
 import { MaterialCommunityIcons } from "@/shared/ui/icons";
 import { haptics } from "@/shared/utils/haptics";
-import { spacing, shapes, springs, useTheme } from "@/theme";
+import {
+  CAPSULE_HEIGHT,
+  DOCK_SIDE_MARGIN,
+} from "@/styles/shared/ui/FloatingBottomNavigation.styles";
+import { shapes, springs, useTheme } from "@/theme";
 
 export type FloatingActionMode = "save" | "create" | "hidden";
 
@@ -29,21 +33,24 @@ const FAB_PRESS_SPRING = {
   mass: 0.7,
 } as const;
 
+const PRESS_EASING = Easing.bezier(0.2, 0, 0, 1);
+
 /**
- * One persistent M3 Expressive primary FAB (squircle `18px` radius morphing
- * subtly on press). It transitions continuously between Save (+) and Create
- * folder (folder+) and smoothly scales & fades out on Settings.
+ * Persistent M3 Expressive 56dp primary FAB (squircle `18px` radius morphing
+ * subtly on press with `scale: 0.96`). Transitions cleanly between Save (+)
+ * and Create folder (folder+) and fades/scales out on Settings.
  */
 function FloatingSaveButtonComponent({
   mode = "save",
   onPress,
 }: FloatingSaveButtonProps) {
-  const { theme, isDark } = useTheme();
+  const { theme, isDark, amoled } = useTheme();
   const insets = useSafeAreaInsets();
   const reduceMotion = useReducedMotion();
   const iconProgress = useSharedValue(mode === "create" ? 1 : 0);
   const presence = useSharedValue(mode === "hidden" ? 0 : 1);
   const cornerRadius = useSharedValue<number>(shapes.fabRadius);
+  const pressScale = useSharedValue(1);
 
   useEffect(() => {
     const targetIcon = mode === "create" ? 1 : 0;
@@ -57,15 +64,19 @@ function FloatingSaveButtonComponent({
       return;
     }
     iconProgress.value = withSpring(targetIcon, springs.fabMorph);
-    presence.value = withSpring(targetPresence, springs.fabMorph);
+    presence.value = withTiming(targetPresence, {
+      duration: 200,
+      easing: PRESS_EASING,
+    });
   }, [iconProgress, mode, presence, reduceMotion]);
 
   const buttonStyle = useAnimatedStyle(() => {
     const p = Math.max(0, Math.min(1, presence.value));
+    const scale = reduceMotion ? 1 : (0.86 + p * 0.14) * pressScale.value;
     return {
       opacity: p,
       borderRadius: cornerRadius.value,
-      transform: [{ scale: reduceMotion ? 1 : Math.max(0, presence.value) }],
+      transform: [{ scale }],
     };
   });
   const plusStyle = useAnimatedStyle(() => {
@@ -90,6 +101,7 @@ function FloatingSaveButtonComponent({
   });
 
   const hidden = mode === "hidden";
+  const isAmoled = isDark && amoled;
   return (
     <Animated.View
       pointerEvents={hidden ? "none" : "auto"}
@@ -98,11 +110,13 @@ function FloatingSaveButtonComponent({
       style={[
         styles.button,
         {
-          bottom: getBarBottomOffset(insets.bottom) + 4,
+          bottom: getBarBottomOffset(insets.bottom),
           backgroundColor: theme.colors.primary,
-          shadowColor: theme.colors.onSurface,
-          shadowOpacity: isDark ? 0.3 : 0.2,
-          elevation: isDark ? 3 : 6,
+          borderWidth: isAmoled ? 0.5 : 0,
+          borderColor: "rgba(255, 255, 255, 0.1)",
+          shadowColor: "#000000",
+          shadowOpacity: isDark ? 0 : 0.14,
+          elevation: isDark ? (isAmoled ? 0 : 2) : 4,
         },
         buttonStyle,
       ]}
@@ -115,11 +129,19 @@ function FloatingSaveButtonComponent({
         onPressIn={() => {
           if (!reduceMotion) {
             cornerRadius.value = withSpring(14, FAB_PRESS_SPRING);
+            pressScale.value = withTiming(0.96, {
+              duration: 100,
+              easing: PRESS_EASING,
+            });
           }
         }}
         onPressOut={() => {
           if (!reduceMotion) {
             cornerRadius.value = withSpring(shapes.fabRadius, FAB_PRESS_SPRING);
+            pressScale.value = withTiming(1, {
+              duration: 140,
+              easing: PRESS_EASING,
+            });
           }
         }}
         onPress={() => {
@@ -156,14 +178,14 @@ export const FloatingSaveButton = memo(FloatingSaveButtonComponent);
 const styles = StyleSheet.create({
   button: {
     position: "absolute",
-    right: spacing[4],
+    right: DOCK_SIDE_MARGIN,
     zIndex: 20,
-    width: 48,
-    height: 48,
+    width: CAPSULE_HEIGHT,
+    height: CAPSULE_HEIGHT,
     borderRadius: shapes.fabRadius,
     overflow: "hidden",
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: 5 },
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 3 },
   },
   touch: {
     flex: 1,

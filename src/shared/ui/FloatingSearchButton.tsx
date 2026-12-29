@@ -1,70 +1,107 @@
-import { memo } from "react";
+import { memo, useCallback, useMemo } from "react";
 import { StyleSheet } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import Animated, {
+  Easing,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from "react-native-reanimated";
 
-import { getBarBottomOffset } from "@/shared/ui/FloatingBottomNavigation";
+import { useReducedMotion } from "@/shared/hooks/useReducedMotion";
 import { ExpressivePressable } from "@/shared/ui/ExpressivePressable";
+import { getBarBottomOffset } from "@/shared/ui/FloatingBottomNavigation";
 import { MaterialCommunityIcons } from "@/shared/ui/icons";
 import { haptics } from "@/shared/utils/haptics";
-import { spacing, useTheme } from "@/theme";
+import {
+  CAPSULE_HEIGHT,
+  DOCK_SIDE_MARGIN,
+  getDockIslandSurfaceStyle,
+} from "@/styles/shared/ui/FloatingBottomNavigation.styles";
+import { useTheme } from "@/theme";
+
+const PRESS_EASING = Easing.bezier(0.2, 0, 0, 1);
 
 type FloatingSearchButtonProps = {
   onPress: () => void;
 };
 
 /**
- * Temporary experiment: a floating search action mirroring the save button on
- * the opposite side of the navigation capsule.
+ * M3 Expressive 56dp floating search circle aligned on the exact baseline
+ * of the navigation pill and contextual right FAB.
  */
 function FloatingSearchButtonComponent({ onPress }: FloatingSearchButtonProps) {
   const { theme, isDark, amoled } = useTheme();
   const insets = useSafeAreaInsets();
+  const reduceMotion = useReducedMotion();
+  const pressScale = useSharedValue(1);
+
+  const surfaceStyle = useMemo(
+    () => getDockIslandSurfaceStyle(theme.colors, isDark, amoled),
+    [amoled, isDark, theme.colors]
+  );
+
+  const scaleStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: reduceMotion ? 1 : pressScale.value }],
+  }));
+
+  const handlePressIn = useCallback(() => {
+    if (!reduceMotion) {
+      pressScale.value = withTiming(0.96, { duration: 100, easing: PRESS_EASING });
+    }
+  }, [pressScale, reduceMotion]);
+
+  const handlePressOut = useCallback(() => {
+    if (!reduceMotion) {
+      pressScale.value = withTiming(1, { duration: 140, easing: PRESS_EASING });
+    }
+  }, [pressScale, reduceMotion]);
 
   return (
-    <ExpressivePressable
-      accessibilityRole="button"
-      accessibilityLabel="Search your saved links"
-      onPress={() => {
-        haptics.light();
-        onPress();
-      }}
-      rippleVariant="circular"
+    <Animated.View
       style={[
-        styles.button,
-        {
-          bottom: getBarBottomOffset(insets.bottom) + 4,
-          backgroundColor: theme.colors.surfaceContainerHigh,
-          borderWidth: isDark ? 0.5 : 0,
-          borderColor: amoled
-            ? "rgba(255, 255, 255, 0.12)"
-            : "rgba(255, 255, 255, 0.08)",
-          shadowOpacity: isDark ? 0 : 0.12,
-          elevation: isDark ? (amoled ? 0 : 2) : 6,
-        },
+        styles.outer,
+        { bottom: getBarBottomOffset(insets.bottom) },
+        surfaceStyle,
+        scaleStyle,
       ]}
     >
-      <MaterialCommunityIcons
-        name="magnify"
-        size={24}
-        color={theme.colors.onSurface}
-      />
-    </ExpressivePressable>
+      <ExpressivePressable
+        accessibilityRole="button"
+        accessibilityLabel="Search your saved links"
+        onPressIn={handlePressIn}
+        onPressOut={handlePressOut}
+        onPress={() => {
+          haptics.light();
+          onPress();
+        }}
+        rippleVariant="circular"
+        style={styles.touch}
+      >
+        <MaterialCommunityIcons
+          name="magnify"
+          size={22}
+          color={theme.colors.onSurface}
+        />
+      </ExpressivePressable>
+    </Animated.View>
   );
 }
 
 export const FloatingSearchButton = memo(FloatingSearchButtonComponent);
 
 const styles = StyleSheet.create({
-  button: {
+  outer: {
     position: "absolute",
-    left: spacing[4],
+    left: DOCK_SIDE_MARGIN,
     zIndex: 20,
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    shadowColor: "#1A1625",
-    shadowRadius: 16,
-    shadowOffset: { width: 0, height: 6 },
+    width: CAPSULE_HEIGHT,
+    height: CAPSULE_HEIGHT,
+    borderRadius: CAPSULE_HEIGHT / 2,
+  },
+  touch: {
+    flex: 1,
+    borderRadius: CAPSULE_HEIGHT / 2,
     alignItems: "center",
     justifyContent: "center",
   },

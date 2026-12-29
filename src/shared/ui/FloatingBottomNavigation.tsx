@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { View } from "react-native";
+import { Text, View } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { BottomTabBarProps } from "expo-router/tabs";
@@ -23,13 +23,15 @@ import { haptics } from "@/shared/utils/haptics";
 import { MaterialCommunityIcons, type IconName } from "@/shared/ui/icons";
 import {
   CAPSULE_HEIGHT,
+  CAPSULE_PADDING,
+  DOCK_BOTTOM_GAP,
+  DOCK_MIN_BOTTOM_INSET,
+  getDockIslandSurfaceStyle,
   styles,
 } from "@/styles/shared/ui/FloatingBottomNavigation.styles";
 import { LIST_LAYOUT_DURATION } from "@/shared/motion/presets";
 import { motion, spacing, useTheme } from "@/theme";
 
-const CAPSULE_BOTTOM_GAP = spacing[5];
-const MIN_BOTTOM_INSET = spacing[4];
 const CONTENT_GAP_ABOVE_BAR = spacing[4];
 
 const icons: Record<string, { active: IconName; inactive: IconName }> = {
@@ -43,7 +45,7 @@ const AnimatedIcon = Animated.createAnimatedComponent(MaterialCommunityIcons);
 type TabLayout = { x: number; width: number };
 
 export function getBarBottomOffset(bottomInset: number): number {
-  return Math.max(bottomInset, MIN_BOTTOM_INSET) + CAPSULE_BOTTOM_GAP;
+  return Math.max(bottomInset, DOCK_MIN_BOTTOM_INSET) + DOCK_BOTTOM_GAP;
 }
 
 /**
@@ -98,14 +100,14 @@ export function FloatingBottomNavigation({
         return;
       }
 
-      if (reduceMotion) {
-        pillX.value = layout.x - 2;
-        pillWidth.value = layout.width + 4;
-        return;
-      }
+    if (reduceMotion) {
+      pillX.value = layout.x;
+      pillWidth.value = layout.width;
+      return;
+    }
 
-      pillX.value = withSpring(layout.x - 2, TAB_PILL_SPRING);
-      pillWidth.value = withSpring(layout.width + 4, TAB_PILL_SPRING);
+    pillX.value = withSpring(layout.x, TAB_PILL_SPRING);
+    pillWidth.value = withSpring(layout.width, TAB_PILL_SPRING);
     },
     [pillWidth, pillX, reduceMotion]
   );
@@ -116,8 +118,8 @@ export function FloatingBottomNavigation({
     }
 
     if (!hasPositioned.current) {
-      pillX.value = selectedLayout.x - 2;
-      pillWidth.value = selectedLayout.width + 4;
+      pillX.value = selectedLayout.x;
+      pillWidth.value = selectedLayout.width;
       hasPositioned.current = true;
       return;
     }
@@ -202,15 +204,7 @@ export function FloatingBottomNavigation({
         <View
           style={[
             styles.capsule,
-            {
-              backgroundColor: colors.surfaceContainerHigh,
-              borderWidth: isDark ? 0.5 : 0,
-              borderColor: amoled
-                ? "rgba(255, 255, 255, 0.12)"
-                : "rgba(255, 255, 255, 0.08)",
-              shadowOpacity: isDark ? 0 : 0.12,
-              elevation: isDark ? (amoled ? 0 : 2) : 6,
-            },
+            getDockIslandSurfaceStyle(colors, isDark, amoled),
           ]}
         >
         <Animated.View
@@ -317,7 +311,7 @@ function TabItem({
             )
       }
       onLayout={(event) => onLayout(index, event.nativeEvent.layout)}
-      style={{ width: isFocused ? 96 : 48 }}
+      style={{ width: isFocused ? 106 : 44 }}
     >
       <ExpressivePressable
         accessibilityRole="tab"
@@ -326,26 +320,28 @@ function TabItem({
         onPress={onPress}
         rippleVariant="circular"
         onContainerColor={isFocused ? colors.onAccentContainer : undefined}
-        style={styles.item}
+        style={[styles.item, { gap: isFocused ? 5 : 0 }]}
       >
         <Animated.View style={iconStyle}>
           <AnimatedIcon
             name={isFocused ? icon.active : icon.inactive}
-            size={isFocused ? 23 : 22}
+            size={21}
             animatedProps={iconProps}
           />
         </Animated.View>
 
         {isFocused ? (
           <Animated.View style={labelStyle}>
-            <AppText
-              variant="labelMedium"
-              color={colors.onAccentContainer}
+            <Text
               numberOfLines={1}
-              style={styles.itemLabelText}
+              maxFontSizeMultiplier={1.2}
+              style={[
+                styles.itemLabelText,
+                { color: colors.onAccentContainer },
+              ]}
             >
               {label}
-            </AppText>
+            </Text>
           </Animated.View>
         ) : null}
       </ExpressivePressable>
