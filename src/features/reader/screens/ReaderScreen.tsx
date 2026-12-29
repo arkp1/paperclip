@@ -85,12 +85,15 @@ import {
   buildReaderAnnotateModeScript,
   buildReaderApplyHighlightsScript,
   buildReaderClearSelectionScript,
+  buildReaderClearTtsHighlightScript,
   buildReaderCommitHighlightScript,
   buildReaderDocumentHtml,
+  buildReaderFollowTtsScript,
   buildReaderJumpToTopScript,
   buildReaderRecolorHighlightScript,
   buildReaderRemoveHighlightScript,
   buildReaderSearchScript,
+  buildReaderSetTtsHighlightScript,
   buildReaderUpdatePrefsScript,
   isVideoMediaUrl,
   type ReaderWebViewBlock,
@@ -111,7 +114,9 @@ import { appSnackbar } from "@/shared/ui/appSnackbar";
 import { TopAppBar } from "@/shared/ui/TopAppBar";
 import { openExternalUrl } from "@/shared/utils/openExternalUrl";
 import { styles } from "@/styles/features/reader/ReaderScreen.styles";
-import { spacing } from "@/theme";
+import { hexToRgba, mixHex, spacing, useTheme } from "@/theme";
+
+const WEBVIEW_ORIGIN_WHITELIST = ["*"];
 
 type WebViewHandle = { injectJavaScript: (script: string) => void };
 type RenderProcessGoneProps = {
@@ -190,7 +195,9 @@ type ReaderWebViewMessage =
   | { type: "highlightTap"; id: string }
   | { type: "imageTap"; src: string; alt: string }
   | { type: "blockTap"; blockKey: string; legacyKey: string }
-  | { type: "searchResults"; count: number; activeIndex: number };
+  | { type: "searchResults"; count: number; activeIndex: number }
+  | { type: "ttsFollowState"; paused: boolean }
+  | { type: "ttsFollowArrived"; arrived: boolean; currentPage: number; totalPages: number };
 
 /**
  * Distraction-free offline article reader powered by a local WebView renderer
@@ -203,9 +210,12 @@ export function ReaderScreen({
   previewDomain: _previewDomain,
 }: ReaderScreenProps) {
   const router = useRouter();
+  const { theme } = useTheme();
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const reduceMotion = useReducedMotion();
+  const [ttsFollowPaused, setTtsFollowPaused] = useState(false);
+  const [ttsFollowPending, setTtsFollowPending] = useState(false);
 
   // Defer heavy article/SQLite reads and native WebView inflation until the
   // navigation push transition finishes so frame 1 paints the clean Reader shell.
@@ -379,7 +389,16 @@ export function ReaderScreen({
     completeWebViewExtraction,
     failWebViewExtraction,
   } = useArticleReader(bookmarkId, transitionReady);
-  const { play: playAudio, clear: clearAudio } = useReaderAudio();
+  const {
+    track: audioTrack,
+    speaking: audioSpeaking,
+    activeChunk: audioActiveChunk,
+    expanded: audioExpanded,
+    play: playAudio,
+    clear: clearAudio,
+    setReaderFullscreen,
+    setActiveReaderTheme,
+  } = useReaderAudio();
   const palette = readerPalette(preferences.background);
   const requestedFontFamily = readerFontFamily(preferences.font);
   const fontFamily = isLoaded(requestedFontFamily)
@@ -603,28 +622,114 @@ export function ReaderScreen({
     return null;
   }, [activeAnnotationId, annotationKey, annotations]);
 
-  const speechParagraphs = useMemo(
+  const speechBlocks = useMemo(
     () =>
-      blocks
+      keyedBlocks
         .filter(
-          (block): block is Extract<ArticleBlock, { text: string }> =>
+          (block): block is Extract<ArticleBlock, { text: string }> & { sourceKey: string } =>
             block.type !== "image"
         )
-        .map((block) => block.text),
-    [blocks]
+        .map((block) => ({
+          text: block.text,
+          blockKey: block.sourceKey ?? blockAnnotationKey(block),
+        })),
+    [keyedBlocks]
   );
+
+  const speechParagraphs = useMemo(
+    () => speechBlocks.map((block) => block.text),
+    [speechBlocks]
+  );
+
+  const { ttsAccentBg, ttsAccentBorder } = useMemo(() => {
+    const base = theme.colors.primary;
+    switch (preferences.background) {
+      case "black": {
+        const tinted = mixHex(base, "#FFFFFF", 0.14);
+        return {
+          ttsAccentBg: hexToRgba(tinted, 0.34),
+          ttsAccentBorder: hexToRgba(tinted, 0.82),
+        };
+      }
+      case "grey": {
+        const tinted = mixHex(base, "#FFFFFF", 0.1);
+        return {
+          ttsAccentBg: hexToRgba(tinted, 0.3),
+          ttsAccentBorder: hexToRgba(tinted, 0.72),
+        };
+      }
+      case "sepia":
+        return {
+          ttsAccentBg: hexToRgba(base, 0.26),
+          ttsAccentBorder: hexToRgba(base, 0.62),
+        };
+      case "white":
+      default:
+        return {
+          ttsAccentBg: hexToRgba(base, 0.22),
+          ttsAccentBorder: hexToRgba(base, 0.62),
+        };
+    }
+  }, [preferences.background, theme.colors.primary]);
+  const ttsBottomPadding = audioTrack ? 72 : 0;
+  const isSpeakingThisArticle =
+    audioTrack?.id === bookmarkId && audioSpeaking;
+
+  // Keep Reader theme synced with the floating player card & Voice Picker; clear on exit.
+  useEffect(() => {
+    const mapped =
+      preferences.background === "black"
+        ? "amoled"
+        : preferences.background === "grey"
+          ? "dark"
+          : preferences.background === "sepia"
+            ? "sepia"
+            : "light";
+    setActiveReaderTheme(mapped);
+  }, [preferences.background, setActiveReaderTheme]);
+  useEffect(() => {
+    return () => {
+      setActiveReaderTheme(null);
+    };
+  }, [setActiveReaderTheme]);
+
+  // Keep Reader fullscreen state synced with the floating mini-player host.
+  useEffect(() => {
+    setReaderFullscreen(fullscreen);
+  }, [fullscreen, setReaderFullscreen]);
+  useEffect(() => {
+    return () => {
+      setReaderFullscreen(false);
+    };
+  }, [setReaderFullscreen]);
 
   const startListening = useCallback(() => {
     if (!bookmark) {
       return;
     }
+    const coverUri =
+      !bookmarkIsPrivate && bookmark.previewImagePath
+        ? resolvePreviewImageUri(bookmark.previewImagePath)
+        : null;
+    setTtsFollowPaused(false);
     playAudio({
       id: bookmark.id,
       title: bookmark.title,
+      domain: bookmark.domain ?? "",
+      coverUri,
       paragraphs: speechParagraphs,
+      blocks: speechBlocks,
       isPrivate: bookmarkIsPrivate,
+      initialProgress: readingProgress,
     });
-  }, [bookmark, bookmarkIsPrivate, playAudio, speechParagraphs]);
+  }, [
+    bookmark,
+    bookmarkIsPrivate,
+    playAudio,
+    readingProgress,
+    speechBlocks,
+    speechParagraphs,
+  ]);
 
   // Load annotations
   useEffect(() => {
@@ -832,6 +937,9 @@ export function ReaderScreen({
         viewportWidth: measuredViewport.width,
         viewportHeight: measuredViewport.height,
         safeBottom: insets.bottom,
+        ttsAccentBg,
+        ttsAccentBorder,
+        ttsBottomPadding,
       },
       highlights: annotationsRef.current,
       initialProgress: saved?.progress ?? 0,
@@ -876,9 +984,29 @@ export function ReaderScreen({
     };
   }, [readerHtml, reduceMotion, webViewOpacity]);
 
+  // Strictly memoize WebView source, style, and containerStyle so selection/page
+  // state updates never pass new prop references that disrupt Android Chromium handles.
+  const webViewSource = useMemo(
+    () => (readerHtml ? { html: readerHtml, baseUrl: "file:///" } : null),
+    [readerHtml]
+  );
+  const webViewStyle = useMemo(
+    () => ({ flex: 1, backgroundColor: palette.background }),
+    [palette.background]
+  );
+  const webViewContainerStyle = useMemo(
+    () => ({ backgroundColor: palette.background }),
+    [palette.background]
+  );
+
   // Live TT & viewport CSS updates without reloading or flashing the WebView
   useEffect(() => {
-    if (!webViewReadyRef.current || !readerHtml || measuredViewport.width <= 0) {
+    if (
+      !webViewReadyRef.current ||
+      !readerHtml ||
+      measuredViewport.width <= 0 ||
+      pendingSelectionRef.current
+    ) {
       return;
     }
     const script = buildReaderUpdatePrefsScript({
@@ -893,6 +1021,9 @@ export function ReaderScreen({
       viewportWidth: measuredViewport.width,
       viewportHeight: measuredViewport.height,
       safeBottom: insets.bottom,
+      ttsAccentBg,
+      ttsAccentBorder,
+      ttsBottomPadding,
     });
     webViewRef.current?.injectJavaScript(script);
   }, [
@@ -908,11 +1039,48 @@ export function ReaderScreen({
     preferences.paragraphSpacing,
     preferences.width,
     readerHtml,
+    ttsAccentBg,
+    ttsAccentBorder,
+    ttsBottomPadding,
+  ]);
+
+  // Sync live spoken-sentence highlighting into WebView (isolated from user highlights).
+  useEffect(() => {
+    if (!webViewReadyRef.current || !readerHtml || pendingSelectionRef.current) {
+      return;
+    }
+    if (audioTrack?.id === bookmarkId && audioSpeaking && audioActiveChunk) {
+      webViewRef.current?.injectJavaScript(
+        buildReaderSetTtsHighlightScript({
+          blockKey: audioActiveChunk.sourceBlockKey,
+          snippet: audioActiveChunk.sourceSnippet || audioActiveChunk.text,
+          accentBg: ttsAccentBg,
+          accentBorder: ttsAccentBorder,
+          autoScroll: !ttsFollowPaused,
+        })
+      );
+      return;
+    }
+    // Reset follow flag only when TTS stops; never clear while actively following/paused-waiting.
+    if (audioTrack?.id !== bookmarkId || !audioSpeaking) {
+      setTtsFollowPaused(false);
+      setTtsFollowPending(false);
+    }
+    webViewRef.current?.injectJavaScript(buildReaderClearTtsHighlightScript());
+  }, [
+    audioActiveChunk,
+    audioSpeaking,
+    audioTrack?.id,
+    bookmarkId,
+    readerHtml,
+    ttsAccentBg,
+    ttsAccentBorder,
+    ttsFollowPaused,
   ]);
 
   // Sync annotateMode into WebView
   useEffect(() => {
-    if (!webViewReadyRef.current || !readerHtml) {
+    if (!webViewReadyRef.current || !readerHtml || pendingSelectionRef.current) {
       return;
     }
     webViewRef.current?.injectJavaScript(
@@ -922,7 +1090,7 @@ export function ReaderScreen({
 
   // Sync in-article search into WebView
   useEffect(() => {
-    if (!webViewReadyRef.current || !readerHtml) {
+    if (!webViewReadyRef.current || !readerHtml || pendingSelectionRef.current) {
       return;
     }
     setSearchCursor(0);
@@ -1033,8 +1201,22 @@ export function ReaderScreen({
               viewportWidth: measuredViewport.width,
               viewportHeight: measuredViewport.height,
               safeBottom: insets.bottom,
+              ttsAccentBg,
+              ttsAccentBorder,
+              ttsBottomPadding,
             })
           );
+          if (audioTrack?.id === bookmarkId && audioSpeaking && audioActiveChunk) {
+            webViewRef.current?.injectJavaScript(
+              buildReaderSetTtsHighlightScript({
+                blockKey: audioActiveChunk.sourceBlockKey,
+                snippet: audioActiveChunk.sourceSnippet || audioActiveChunk.text,
+                accentBg: ttsAccentBg,
+                accentBorder: ttsAccentBorder,
+                autoScroll: true,
+              })
+            );
+          }
           if (annotationsRef.current.length > 0) {
             webViewRef.current?.injectJavaScript(
               buildReaderApplyHighlightsScript(annotationsRef.current)
@@ -1187,10 +1369,34 @@ export function ReaderScreen({
           setSearchCursor(Math.max(0, msg.activeIndex || 0));
           break;
         }
+        case "ttsFollowState": {
+          if (msg.paused) {
+            setTtsFollowPending(false);
+          }
+          setTtsFollowPaused(Boolean(msg.paused));
+          break;
+        }
+        case "ttsFollowArrived": {
+          setTtsFollowPending(false);
+          if (msg.arrived) {
+            setTtsFollowPaused(false);
+            if (typeof msg.totalPages === "number" && msg.totalPages > 0) {
+              setTotalPages(msg.totalPages);
+            }
+            if (typeof msg.currentPage === "number" && msg.currentPage >= 0) {
+              setPageIndex(msg.currentPage);
+            }
+          }
+          break;
+        }
       }
     },
     [
       annotateMode,
+      audioActiveChunk,
+      audioSpeaking,
+      audioTrack?.id,
+      bookmarkId,
       clearPendingSelection,
       completed,
       editingHighlightId,
@@ -1209,6 +1415,9 @@ export function ReaderScreen({
       preferences.width,
       revealWebView,
       toggleFullscreen,
+      ttsAccentBg,
+      ttsAccentBorder,
+      ttsBottomPadding,
     ]
   );
 
@@ -1985,7 +2194,7 @@ export function ReaderScreen({
               });
             }}
           >
-            {readerHtml ? (
+            {webViewSource ? (
               <Animated.View
                 style={[
                   styles.pageList,
@@ -1996,8 +2205,8 @@ export function ReaderScreen({
                 <WebView
                   key={contentSignature}
                   ref={webViewRef}
-                  source={{ html: readerHtml, baseUrl: "file:///" }}
-                  originWhitelist={["*"]}
+                  source={webViewSource}
+                  originWhitelist={WEBVIEW_ORIGIN_WHITELIST}
                   javaScriptEnabled
                   domStorageEnabled={false}
                   allowFileAccess
@@ -2014,8 +2223,8 @@ export function ReaderScreen({
                   showsVerticalScrollIndicator={false}
                   bounces={false}
                   androidLayerType="hardware"
-                  style={{ flex: 1, backgroundColor: palette.background }}
-                  containerStyle={{ backgroundColor: palette.background }}
+                  style={webViewStyle}
+                  containerStyle={webViewContainerStyle}
                   onMessage={handleWebViewMessage}
                   onShouldStartLoadWithRequest={handleShouldStartLoad}
                   onRenderProcessGone={() => {
@@ -2027,11 +2236,11 @@ export function ReaderScreen({
             ) : null}
           </View>
 
-          {/* Bottom footer: seamlessly swaps between quiet progress bar and docked highlight bar */}
+          {/* Bottom footer: ALWAYS overlay when showing highlight toolbar so WebView never resizes mid-drag! */}
           <View
             style={[
               styles.bookFooter,
-              !preferences.paginate && showingDockedBar
+              showingDockedBar
                 ? {
                     position: "absolute",
                     left: 0,
@@ -2092,7 +2301,7 @@ export function ReaderScreen({
                 }}
                 onDismiss={() => setEditingHighlightId(null)}
               />
-            ) : preferences.paginate ? (
+            ) : preferences.paginate && !audioTrack ? (
               <View
                 pointerEvents="none"
                 style={[styles.bookFooterInner, contentWidthStyle]}
@@ -2136,6 +2345,86 @@ export function ReaderScreen({
           </View>
         </>
       )}
+
+      {/* Compact tonal Follow-along pill when user scrolls away while listening */}
+      {isSpeakingThisArticle &&
+      ttsFollowPaused &&
+      !showingDockedBar &&
+      !audioExpanded ? (
+        <Animated.View
+          entering={
+            reduceMotion
+              ? undefined
+              : FadeInDown.duration(160).easing(Easing.out(Easing.cubic))
+          }
+          exiting={
+            reduceMotion
+              ? undefined
+              : FadeOut.duration(120).easing(Easing.out(Easing.cubic))
+          }
+          pointerEvents="box-none"
+          style={{
+            position: "absolute",
+            left: 0,
+            right: 0,
+            bottom: insets.bottom + (fullscreen ? 8 : 12) + 56 + 10,
+            alignItems: "center",
+            zIndex: 35,
+          }}
+        >
+          <ExpressivePressable
+            accessibilityRole="button"
+            accessibilityLabel="Follow along with spoken sentence"
+            onPress={() => {
+              // Keep Follow along visible until WebView confirms arrival via ttsFollowArrived.
+              setTtsFollowPending(true);
+              webViewRef.current?.injectJavaScript(
+                buildReaderFollowTtsScript(
+                  audioActiveChunk
+                    ? {
+                        blockKey: audioActiveChunk.sourceBlockKey,
+                        snippet:
+                          audioActiveChunk.sourceSnippet ||
+                          audioActiveChunk.text,
+                      }
+                    : undefined
+                )
+              );
+            }}
+            onContainerColor={theme.colors.onPrimaryContainer}
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 6,
+              paddingHorizontal: 14,
+              paddingVertical: 8,
+              borderRadius: 999,
+              backgroundColor: theme.colors.primaryContainer,
+              borderWidth: 1,
+              borderColor: hexToRgba(theme.colors.primary, 0.2),
+              opacity: ttsFollowPending ? 0.8 : 1,
+              elevation: 6,
+            }}
+          >
+            <MaterialCommunityIcons
+              name={ttsFollowPending ? "loading" : "crosshairs-gps"}
+              size={15}
+              color={theme.colors.onPrimaryContainer}
+            />
+            <Text
+              style={{
+                fontFamily: "GoogleSansFlex-Regular",
+                fontSize: 12.5,
+                lineHeight: 16,
+                fontWeight: "600",
+                color: theme.colors.onPrimaryContainer,
+              }}
+            >
+              {ttsFollowPending ? "Jumping…" : "Follow along"}
+            </Text>
+          </ExpressivePressable>
+        </Animated.View>
+      ) : null}
 
       <ReaderActionMenu
         visible={actionsVisible}

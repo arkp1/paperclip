@@ -1,9 +1,16 @@
 import { Tabs, usePathname, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { BackHandler, Easing, View } from "react-native";
+import { BackHandler, Easing, StyleSheet, View } from "react-native";
+import Animated, {
+  Easing as ReanimatedEasing,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from "react-native-reanimated";
 
 import { requestCreateFolder } from "@/features/folders/createFolderEvents";
 import { MainSwipePager } from "@/features/navigation/MainSwipePager";
+import { useReaderAudio } from "@/features/reader/audio/ReaderAudioProvider";
 import { SaveLinkSheet } from "@/features/save-link/components/SaveLinkSheet";
 import { useReducedMotion } from "@/shared/hooks/useReducedMotion";
 import { FloatingBottomNavigation } from "@/shared/ui/FloatingBottomNavigation";
@@ -35,10 +42,26 @@ export default function MainLayout() {
 function SwipeMainShell() {
   const router = useRouter();
   const pathname = usePathname();
+  const reduceMotion = useReducedMotion();
+  const { expanded: audioExpanded } = useReaderAudio();
   const [activeIndex, setActiveIndex] = useState(() =>
     indexForPath(pathname)
   );
   const [saveVisible, setSaveVisible] = useState(false);
+  const dockOpacity = useSharedValue(audioExpanded ? 0 : 1);
+  useEffect(() => {
+    dockOpacity.value = reduceMotion
+      ? audioExpanded
+        ? 0
+        : 1
+      : withTiming(audioExpanded ? 0 : 1, {
+          duration: 140,
+          easing: ReanimatedEasing.out(ReanimatedEasing.cubic),
+        });
+  }, [audioExpanded, dockOpacity, reduceMotion]);
+  const dockHideStyle = useAnimatedStyle(() => ({
+    opacity: dockOpacity.value,
+  }));
   const fabMode =
     activeIndex === 2 ? "hidden" : activeIndex === 1 ? "create" : "save";
   const fabModeRef = useRef(fabMode);
@@ -67,14 +90,19 @@ function SwipeMainShell() {
         onIndexChange={setActiveIndex}
       />
 
-      {activeIndex <= 1 ? (
-        <FloatingSearchButton onPress={handleOpenSearch} />
-      ) : null}
+      <Animated.View
+        pointerEvents={audioExpanded ? "none" : "box-none"}
+        style={[StyleSheet.absoluteFill, dockHideStyle]}
+      >
+        {activeIndex <= 1 ? (
+          <FloatingSearchButton onPress={handleOpenSearch} />
+        ) : null}
 
-      <FloatingSaveButton
-        mode={fabMode}
-        onPress={handleFabPress}
-      />
+        <FloatingSaveButton
+          mode={fabMode}
+          onPress={handleFabPress}
+        />
+      </Animated.View>
       <SaveLinkSheet
         visible={saveVisible}
         onClose={handleCloseSave}

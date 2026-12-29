@@ -135,8 +135,9 @@ test("buildReaderDocumentHtml generates offline self-contained HTML with paginat
 
   // Android selection cache & CSS pagination present
   assert.ok(html.includes("window.__paperclipPendingSelection"));
-  assert.ok(html.includes("column-width: var(--page-width);"));
-  assert.ok(html.includes("scroll-snap-type: x mandatory;"));
+  assert.ok(html.includes("id=\"pages-stage\""));
+  assert.ok(html.includes(".pc-page.is-active"));
+  assert.ok(html.includes("buildDiscretePages"));
   assert.ok(html.includes("body.mode-pages.has-selection #reader-scroller"));
   assert.ok(html.includes("hl-legacy"));
   assert.ok(html.includes("hl-1"));

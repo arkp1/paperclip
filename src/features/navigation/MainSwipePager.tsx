@@ -1,6 +1,6 @@
 import { useNavigation, usePathname, useRouter, type Href } from "expo-router";
 import { memo, startTransition, useCallback, useEffect, useRef } from "react";
-import { BackHandler, View, useWindowDimensions } from "react-native";
+import { BackHandler, StyleSheet, View, useWindowDimensions } from "react-native";
 import { scheduleAfterTransition } from "@/shared/utils/scheduleAfterTransition";
 import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
 import Animated, {
@@ -23,6 +23,7 @@ import {
 import { PagerTabActiveContext } from "@/features/navigation/pagerFocusContext";
 import { SettingsScreen } from "@/features/settings/screens/SettingsScreen";
 import { useReducedMotion } from "@/shared/hooks/useReducedMotion";
+import { useReaderAudio } from "@/features/reader/audio/ReaderAudioProvider";
 import { MainTabBar, type MainTabKey } from "@/shared/ui/MainTabBar";
 import {
   TabSwipeControlContext,
@@ -72,6 +73,21 @@ export function MainSwipePager({
   const router = useRouter();
   const pathname = usePathname();
   const reduceMotion = useReducedMotion();
+  const { expanded: audioExpanded } = useReaderAudio();
+  const tabBarOpacity = useSharedValue(audioExpanded ? 0 : 1);
+  useEffect(() => {
+    tabBarOpacity.value = reduceMotion
+      ? audioExpanded
+        ? 0
+        : 1
+      : withTiming(audioExpanded ? 0 : 1, {
+          duration: 140,
+          easing: Easing.out(Easing.cubic),
+        });
+  }, [audioExpanded, reduceMotion, tabBarOpacity]);
+  const tabBarHideStyle = useAnimatedStyle(() => ({
+    opacity: tabBarOpacity.value,
+  }));
   const { width: windowWidth } = useWindowDimensions();
   const width = Math.max(1, windowWidth);
 
@@ -368,11 +384,16 @@ export function MainSwipePager({
           </Animated.View>
         </GestureDetector>
 
-        <MainTabBar
-          activeIndex={activeIndex}
-          scrollProgress={progress}
-          onSelect={handleTabSelect}
-        />
+        <Animated.View
+          pointerEvents={audioExpanded ? "none" : "box-none"}
+          style={[StyleSheet.absoluteFill, tabBarHideStyle]}
+        >
+          <MainTabBar
+            activeIndex={activeIndex}
+            scrollProgress={progress}
+            onSelect={handleTabSelect}
+          />
+        </Animated.View>
       </View>
       </TabSwipePagerGestureContext.Provider>
     </TabSwipeControlContext.Provider>

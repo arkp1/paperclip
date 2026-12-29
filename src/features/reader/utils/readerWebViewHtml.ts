@@ -35,6 +35,9 @@ export type ReaderWebViewStyleConfig = {
   viewportWidth: number;
   viewportHeight: number;
   safeBottom?: number;
+  ttsAccentBg?: string;
+  ttsAccentBorder?: string;
+  ttsBottomPadding?: number;
 };
 
 export type ReaderWebViewDocumentInput = {
@@ -358,6 +361,9 @@ export function buildCssVarsPayload(style: ReaderWebViewStyleConfig) {
       "--page-pad-bottom": "12px",
       "--scroll-pad-top": "12px",
       "--safe-bottom": `${Math.max(0, Math.round(style.safeBottom ?? 0))}px`,
+      "--tts-pad-bottom": `${Math.max(0, Math.round(style.ttsBottomPadding ?? 0))}px`,
+      "--tts-bg": style.ttsAccentBg || (tokens.isDark ? "rgba(216, 206, 240, 0.36)" : "rgba(118, 99, 168, 0.26)"),
+      "--tts-border": style.ttsAccentBorder || (tokens.isDark ? "rgba(216, 206, 240, 0.70)" : "rgba(118, 99, 168, 0.58)"),
       "--image-height": style.paginate ? "150px" : "220px",
       "--hl-ink": tokens.highlightInk,
       "--hl-yellow-bg": tokens.tints.yellow.background,
@@ -368,6 +374,8 @@ export function buildCssVarsPayload(style: ReaderWebViewStyleConfig) {
       "--hl-blue-border": tokens.tints.blue.border,
       "--hl-pink-bg": tokens.tints.pink.background,
       "--hl-pink-border": tokens.tints.pink.border,
+      "--sel-bg": tokens.isDark ? "rgba(130, 177, 255, 0.42)" : "rgba(104, 83, 184, 0.28)",
+      "--sel-ink": tokens.isDark ? "#FFFFFF" : "#1B1B1B",
     },
   };
 }
@@ -474,32 +482,16 @@ export function buildReaderDocumentHtml(
     overflow-x: hidden;
   }
   body.mode-pages #reader-scroller {
-    overflow-x: auto;
-    overflow-y: hidden;
-    scroll-snap-type: x mandatory;
-    overscroll-behavior-x: none;
+    overflow: hidden;
+    overscroll-behavior: none;
   }
   body.mode-pages.has-selection #reader-scroller {
-    overflow-x: hidden !important;
+    overflow: hidden;
+    user-select: text;
+    -webkit-user-select: text;
   }
   #snap-track {
     display: none;
-  }
-  body.mode-pages #snap-track {
-    display: flex;
-    position: absolute;
-    top: 0;
-    left: 0;
-    height: 1px;
-    pointer-events: none;
-    z-index: 0;
-  }
-  .pc-snap-stop {
-    flex: 0 0 var(--page-width);
-    width: var(--page-width);
-    height: 1px;
-    scroll-snap-align: start;
-    scroll-snap-stop: always;
   }
   #reader-page-inner {
     position: relative;
@@ -508,29 +500,73 @@ export function buildReaderDocumentHtml(
   }
   body.mode-scroll #reader-page-inner {
     padding-top: var(--scroll-pad-top);
-    padding-bottom: calc(148px + var(--safe-bottom, 0px));
+    padding-bottom: calc(148px + var(--tts-pad-bottom, 0px) + var(--safe-bottom, 0px));
     display: flex;
     justify-content: center;
   }
   body.mode-pages #reader-page-inner {
     height: var(--page-height);
-    padding-top: var(--page-pad-top);
-    padding-bottom: var(--page-pad-bottom);
+    width: 100%;
+    padding: 0;
+    overflow: hidden;
   }
   #article-columns {
     width: 100%;
   }
   body.mode-scroll #article-columns {
     max-width: 100%;
-    column-width: auto;
     height: auto;
   }
   body.mode-pages #article-columns {
+    position: relative;
+    width: 100%;
     height: 100%;
-    width: var(--page-width);
-    column-width: var(--page-width);
-    column-gap: 0px;
-    column-fill: auto;
+    overflow: hidden;
+  }
+  #pages-stage {
+    display: none;
+  }
+  body.mode-pages #pages-stage {
+    display: block;
+    position: relative;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: var(--bg);
+  }
+  body.mode-pages.pages-ready #article-columns {
+    display: none;
+  }
+  .pc-page {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    padding-top: var(--page-pad-top);
+    padding-bottom: calc(var(--page-pad-bottom) + var(--tts-pad-bottom, 0px));
+    overflow: hidden;
+    background: var(--bg);
+    display: none;
+    user-select: text;
+    -webkit-user-select: text;
+  }
+  /* At rest, active page sits strictly at (0,0) with ZERO transform, ZERO scrollLeft,
+     and ZERO CSS multicolumn so Android Chromium's native selection handles behave
+     identically on Page 1, 2, 3, 5, and 50. */
+  .pc-page.is-active {
+    display: block;
+    position: relative;
+    transform: none;
+    z-index: 2;
+  }
+  .pc-page.is-sliding {
+    display: block;
+    position: absolute;
+    top: 0;
+    left: 0;
+    will-change: transform;
+    z-index: 3;
   }
   .pc-header {
     padding-left: var(--pad-left);
@@ -625,6 +661,12 @@ export function buildReaderDocumentHtml(
     user-select: none;
     -webkit-user-select: none;
   }
+  #article-body ::selection,
+  .pc-block ::selection,
+  .pc-block::selection {
+    background: var(--sel-bg);
+    color: var(--sel-ink);
+  }
   a {
     color: var(--text);
     text-decoration: underline;
@@ -666,6 +708,24 @@ export function buildReaderDocumentHtml(
     background: #FFB300;
     color: #1A1200;
   }
+  mark.pc-tts,
+  span.paperclip-tts-active,
+  mark.paperclip-tts-active {
+    background: var(--tts-bg);
+    color: var(--text);
+    border-radius: 5px;
+    padding: 1px 3px;
+    text-decoration: none !important;
+    border-bottom: 2px solid var(--tts-border) !important;
+    box-shadow: none !important;
+    box-decoration-break: clone;
+    -webkit-box-decoration-break: clone;
+  }
+  .pc-block.pc-tts-block {
+    background: var(--tts-bg);
+    border-radius: 10px;
+    border-bottom: 2px solid var(--tts-border);
+  }
   .pc-note {
     display: block;
     margin: -8px var(--pad-right) var(--paragraph-gap) var(--pad-left);
@@ -699,6 +759,7 @@ export function buildReaderDocumentHtml(
           ${bodyBlocksHtml}
         </section>
       </article>
+      <div id="pages-stage" aria-label="Article pages"></div>
     </div>
   </div>
 <script>
@@ -708,6 +769,11 @@ export function buildReaderDocumentHtml(
   var snapTrack = document.getElementById('snap-track');
   var columns = document.getElementById('article-columns');
   var bodyRoot = document.getElementById('article-body');
+  var pagesStage = document.getElementById('pages-stage');
+  var pageElements = [];
+  var sourceHeaderHtml = (columns.querySelector('.pc-header') || {}).outerHTML || '';
+  var sourceBodyHtml = bodyRoot.innerHTML;
+  var pagesBuiltSignature = '';
 
   var currentPage = 0;
   var totalPages = 1;
@@ -720,6 +786,58 @@ export function buildReaderDocumentHtml(
   var currentSearchQuery = state.searchQuery || '';
   var currentSearchHits = [];
   var currentSearchIndex = 0;
+  var ttsActive = false;
+  var ttsFollowPaused = false;
+  var ttsProgrammaticScrollUntil = 0;
+  var ttsFollowVerifyTimer = null;
+  var ttsFollowVerifyTimer2 = null;
+  var pendingTtsPayload = null;
+  var pendingTtsClear = false;
+  var isPointerDown = false;
+  var selectionSettleTimer = null;
+  var pageAnimRaf = null;
+  var activePageSwipe = null;
+
+  function cancelPageAnimation() {
+    if (pageAnimRaf !== null) {
+      cancelAnimationFrame(pageAnimRaf);
+      pageAnimRaf = null;
+    }
+  }
+
+  function animateScrollLeftTo(targetLeft, durationMs) {
+    cancelPageAnimation();
+    var startLeft = scroller.scrollLeft;
+    var delta = targetLeft - startLeft;
+    if (Math.abs(delta) < 1 || durationMs <= 0 || state.reduceMotion) {
+      scroller.scrollLeft = targetLeft;
+      return;
+    }
+    var startTime = (window.performance && performance.now) ? performance.now() : Date.now();
+    function step(now) {
+      var ts = (typeof now === 'number') ? now : ((window.performance && performance.now) ? performance.now() : Date.now());
+      var t = clamp((ts - startTime) / durationMs, 0, 1);
+      // Crisp M3 cubic ease-out: 1 - (1 - t)^3
+      var eased = 1 - Math.pow(1 - t, 3);
+      scroller.scrollLeft = startLeft + delta * eased;
+      if (t < 1) {
+        pageAnimRaf = requestAnimationFrame(step);
+      } else {
+        scroller.scrollLeft = targetLeft;
+        pageAnimRaf = null;
+      }
+    }
+    pageAnimRaf = requestAnimationFrame(step);
+  }
+
+  function hasActiveDomSelection() {
+    try {
+      var s = window.getSelection();
+      return Boolean(s && s.rangeCount > 0 && !s.isCollapsed);
+    } catch (e) {
+      return false;
+    }
+  }
 
   window.__paperclipPendingSelection = null;
   window.__paperclipLastValidRange = null;
@@ -789,7 +907,7 @@ export function buildReaderDocumentHtml(
 
   function getBlockByKey(blockKey, legacyKey) {
     if (!blockKey && !legacyKey) return null;
-    var blocks = bodyRoot.querySelectorAll('.pc-block[data-block-key]');
+    var blocks = getSearchRoot().querySelectorAll('.pc-block[data-block-key]');
     for (var i = 0; i < blocks.length; i++) {
       var el = blocks[i];
       if (blockKey && el.getAttribute('data-block-key') === blockKey) return el;
@@ -797,6 +915,29 @@ export function buildReaderDocumentHtml(
       if (legacyKey && el.getAttribute('data-legacy-key') === legacyKey) return el;
     }
     return null;
+  }
+
+  function getBlocksByKey(blockKey, legacyKey) {
+    if (!blockKey && !legacyKey) return [];
+    var blocks = getSearchRoot().querySelectorAll('.pc-block[data-block-key]');
+    var out = [];
+    for (var i = 0; i < blocks.length; i++) {
+      var el = blocks[i];
+      if ((blockKey && el.getAttribute('data-block-key') === blockKey) ||
+          (blockKey && el.getAttribute('data-legacy-key') === blockKey) ||
+          (legacyKey && el.getAttribute('data-legacy-key') === legacyKey)) {
+        out.push(el);
+      }
+    }
+    return out;
+  }
+
+  function getPageIndexOfElement(el) {
+    if (!el || !el.closest) return -1;
+    var pg = el.closest('.pc-page[data-page-index]');
+    if (!pg) return -1;
+    var idx = parseInt(pg.getAttribute('data-page-index') || '-1', 10);
+    return isFinite(idx) ? idx : -1;
   }
 
   function wrapRangeInRoot(root, startOffset, endOffset, attrs) {
@@ -843,7 +984,7 @@ export function buildReaderDocumentHtml(
   }
 
   function unwrapMarks(selector) {
-    var marks = bodyRoot.querySelectorAll(selector);
+    var marks = getSearchRoot().querySelectorAll(selector);
     var parents = [];
     for (var i = 0; i < marks.length; i++) {
       var mark = marks[i];
@@ -861,7 +1002,7 @@ export function buildReaderDocumentHtml(
   }
 
   function clearNotes() {
-    var notes = bodyRoot.querySelectorAll('.pc-note');
+    var notes = getSearchRoot().querySelectorAll('.pc-note');
     for (var i = 0; i < notes.length; i++) {
       if (notes[i].parentNode) notes[i].parentNode.removeChild(notes[i]);
     }
@@ -889,48 +1030,100 @@ export function buildReaderDocumentHtml(
     var quote = item.quote || item.selectedText || '';
     var normQuote = normWs(quote);
     var applied = false;
+    var root = getSearchRoot();
 
-    if (typeof item.globalStartOffset === 'number' && typeof item.globalEndOffset === 'number' && item.globalEndOffset > item.globalStartOffset) {
-      var fullText = getPlainText(bodyRoot);
-      var gStart = clamp(item.globalStartOffset, 0, fullText.length);
-      var gEnd = clamp(item.globalEndOffset, gStart, fullText.length);
-      var slice = fullText.slice(gStart, gEnd);
-      if (normQuote && normWs(slice) !== normQuote && fullText.indexOf(quote) >= 0) {
-        gStart = fullText.indexOf(quote);
-        gEnd = gStart + quote.length;
-      }
-      applied = wrapRangeInRoot(bodyRoot, gStart, gEnd, attrs);
-    }
-
-    if (!applied) {
-      var blockEl = getBlockByKey(item.blockKey, item.legacyKey);
-      if (blockEl) {
-        var blockText = getPlainText(blockEl);
-        if (typeof item.startOffset === 'number' && typeof item.endOffset === 'number' && item.endOffset > item.startOffset) {
-          var bStart = clamp(item.startOffset, 0, blockText.length);
-          var bEnd = clamp(item.endOffset, bStart, blockText.length);
-          var bSlice = blockText.slice(bStart, bEnd);
-          if (normQuote && normWs(bSlice) !== normQuote && blockText.indexOf(quote) >= 0) {
-            bStart = blockText.indexOf(quote);
-            bEnd = bStart + quote.length;
+    // In discrete paged mode, apply highlights across split .pc-block fragments
+    // using data-global-offset / data-block-offset overlap math.
+    if (state.paginate && pageElements.length > 0) {
+      var allFrags = root.querySelectorAll('.pc-block[data-block-key]');
+      if (typeof item.globalStartOffset === 'number' && typeof item.globalEndOffset === 'number' && item.globalEndOffset > item.globalStartOffset) {
+        for (var gf = 0; gf < allFrags.length; gf++) {
+          var fragG = allFrags[gf];
+          var fragTextG = getPlainText(fragG);
+          var fragGlobalStart = parseInt(fragG.getAttribute('data-global-offset') || '0', 10) || 0;
+          var fragGlobalEnd = fragGlobalStart + fragTextG.length;
+          var ovStart = Math.max(item.globalStartOffset, fragGlobalStart);
+          var ovEnd = Math.min(item.globalEndOffset, fragGlobalEnd);
+          if (ovEnd > ovStart) {
+            if (wrapRangeInRoot(fragG, ovStart - fragGlobalStart, ovEnd - fragGlobalStart, attrs)) {
+              applied = true;
+            }
           }
-          applied = wrapRangeInRoot(blockEl, bStart, bEnd, attrs);
-        } else {
-          applied = wrapRangeInRoot(blockEl, 0, blockText.length, attrs);
+        }
+      }
+      if (!applied) {
+        var matchingFrags = getBlocksByKey(item.blockKey, item.legacyKey);
+        for (var mf = 0; mf < matchingFrags.length; mf++) {
+          var frag = matchingFrags[mf];
+          var fragText = getPlainText(frag);
+          var fragBase = parseInt(frag.getAttribute('data-block-offset') || '0', 10) || 0;
+          if (typeof item.startOffset === 'number' && typeof item.endOffset === 'number' && item.endOffset > item.startOffset) {
+            var bOvStart = Math.max(item.startOffset, fragBase);
+            var bOvEnd = Math.min(item.endOffset, fragBase + fragText.length);
+            if (bOvEnd > bOvStart) {
+              if (wrapRangeInRoot(frag, bOvStart - fragBase, bOvEnd - fragBase, attrs)) {
+                applied = true;
+              }
+            }
+          } else if (wrapRangeInRoot(frag, 0, fragText.length, attrs)) {
+            applied = true;
+          }
+        }
+      }
+      if (!applied && quote) {
+        for (var qf = 0; qf < allFrags.length; qf++) {
+          var qText = getPlainText(allFrags[qf]);
+          var qIdx = qText.indexOf(quote);
+          if (qIdx >= 0 && wrapRangeInRoot(allFrags[qf], qIdx, qIdx + quote.length, attrs)) {
+            applied = true;
+            break;
+          }
+        }
+      }
+    } else {
+      if (typeof item.globalStartOffset === 'number' && typeof item.globalEndOffset === 'number' && item.globalEndOffset > item.globalStartOffset) {
+        var fullText = getPlainText(bodyRoot);
+        var gStart = clamp(item.globalStartOffset, 0, fullText.length);
+        var gEnd = clamp(item.globalEndOffset, gStart, fullText.length);
+        var slice = fullText.slice(gStart, gEnd);
+        if (normQuote && normWs(slice) !== normQuote && fullText.indexOf(quote) >= 0) {
+          gStart = fullText.indexOf(quote);
+          gEnd = gStart + quote.length;
+        }
+        applied = wrapRangeInRoot(bodyRoot, gStart, gEnd, attrs);
+      }
+
+      if (!applied) {
+        var blockEl = getBlockByKey(item.blockKey, item.legacyKey);
+        if (blockEl) {
+          var blockText = getPlainText(blockEl);
+          if (typeof item.startOffset === 'number' && typeof item.endOffset === 'number' && item.endOffset > item.startOffset) {
+            var bStart = clamp(item.startOffset, 0, blockText.length);
+            var bEnd = clamp(item.endOffset, bStart, blockText.length);
+            var bSlice = blockText.slice(bStart, bEnd);
+            if (normQuote && normWs(bSlice) !== normQuote && blockText.indexOf(quote) >= 0) {
+              bStart = blockText.indexOf(quote);
+              bEnd = bStart + quote.length;
+            }
+            applied = wrapRangeInRoot(blockEl, bStart, bEnd, attrs);
+          } else {
+            applied = wrapRangeInRoot(blockEl, 0, blockText.length, attrs);
+          }
+        }
+      }
+
+      if (!applied && quote) {
+        var rootText = getPlainText(bodyRoot);
+        var idx = rootText.indexOf(quote);
+        if (idx >= 0) {
+          applied = wrapRangeInRoot(bodyRoot, idx, idx + quote.length, attrs);
         }
       }
     }
 
-    if (!applied && quote) {
-      var rootText = getPlainText(bodyRoot);
-      var idx = rootText.indexOf(quote);
-      if (idx >= 0) {
-        applied = wrapRangeInRoot(bodyRoot, idx, idx + quote.length, attrs);
-      }
-    }
-
     if (item.note && item.note.trim()) {
-      var targetBlock = getBlockByKey(item.blockKey, item.legacyKey);
+      var targetFrags = getBlocksByKey(item.blockKey, item.legacyKey);
+      var targetBlock = targetFrags.length > 0 ? targetFrags[targetFrags.length - 1] : null;
       if (targetBlock && targetBlock.parentNode) {
         var noteEl = document.createElement('div');
         noteEl.className = 'pc-note';
@@ -963,7 +1156,7 @@ export function buildReaderDocumentHtml(
 
   function findByAttrValue(selector, attr, value) {
     var target = String(value);
-    var els = bodyRoot.querySelectorAll(selector);
+    var els = getSearchRoot().querySelectorAll(selector);
     var out = [];
     for (var i = 0; i < els.length; i++) {
       if (els[i].getAttribute(attr) === target) {
@@ -983,9 +1176,10 @@ export function buildReaderDocumentHtml(
       return;
     }
     var needle = currentSearchQuery.toLowerCase();
-    var blockEls = Array.prototype.slice.call(bodyRoot.querySelectorAll('[data-block-key]'));
+    var root = getSearchRoot();
+    var blockEls = Array.prototype.slice.call(root.querySelectorAll('[data-block-key]'));
     if (blockEls.length === 0) {
-      blockEls = [bodyRoot];
+      blockEls = [root];
     }
     var hitRanges = [];
     for (var b = 0; b < blockEls.length; b++) {
@@ -1010,7 +1204,7 @@ export function buildReaderDocumentHtml(
         'data-hit-index': String(j)
       });
     }
-    currentSearchHits = Array.prototype.slice.call(bodyRoot.querySelectorAll('mark.pc-search-hit'));
+    currentSearchHits = Array.prototype.slice.call(root.querySelectorAll('mark.pc-search-hit'));
     if (currentSearchHits.length > 0) {
       currentSearchIndex = clamp(activeIndex || 0, 0, currentSearchHits.length - 1);
       var activeEl = currentSearchHits[currentSearchIndex];
@@ -1025,11 +1219,10 @@ export function buildReaderDocumentHtml(
   function scrollElementIntoView(el) {
     if (!el) return;
     if (state.paginate) {
-      var vw = getPageWidth();
-      var rect = el.getBoundingClientRect();
-      var absLeft = rect.left + scroller.scrollLeft;
-      var page = clamp(Math.floor(Math.max(0, absLeft) / vw), 0, totalPages - 1);
-      goToPage(page, false);
+      var page = getPageIndexOfElement(el);
+      if (page >= 0) {
+        goToPage(page, { immediate: true });
+      }
     } else {
       var top = el.getBoundingClientRect().top + scroller.scrollTop - 88;
       scroller.scrollTop = Math.max(0, top);
@@ -1056,22 +1249,364 @@ export function buildReaderDocumentHtml(
     snapTrack.style.width = (needed * pageWidth) + 'px';
   }
 
+  function getSearchRoot() {
+    return (state.paginate && pageElements.length > 0) ? pagesStage : bodyRoot;
+  }
+
+  function clearPageTransforms() {
+    for (var i = 0; i < pageElements.length; i++) {
+      var pg = pageElements[i];
+      pg.classList.remove('is-sliding');
+      pg.style.transform = '';
+      pg.style.zIndex = '';
+      if (i === currentPage) {
+        pg.classList.add('is-active');
+      } else {
+        pg.classList.remove('is-active');
+      }
+    }
+  }
+
+  function setPageSlidePositions(basePage, neighborPage, offsetPx) {
+    var vw = getPageWidth();
+    for (var i = 0; i < pageElements.length; i++) {
+      var pg = pageElements[i];
+      if (i === basePage) {
+        pg.classList.remove('is-active');
+        pg.classList.add('is-sliding');
+        pg.style.zIndex = '3';
+        pg.style.transform = 'translate3d(' + offsetPx.toFixed(1) + 'px, 0, 0)';
+      } else if (i === neighborPage && neighborPage >= 0 && neighborPage < pageElements.length) {
+        var dir = neighborPage > basePage ? 1 : -1;
+        pg.classList.remove('is-active');
+        pg.classList.add('is-sliding');
+        pg.style.zIndex = '2';
+        pg.style.transform = 'translate3d(' + (offsetPx + dir * vw).toFixed(1) + 'px, 0, 0)';
+      } else {
+        pg.classList.remove('is-active', 'is-sliding');
+        pg.style.transform = '';
+        pg.style.zIndex = '';
+      }
+    }
+  }
+
+  function animatePageTransition(fromPage, toPage, startOffsetPx, durationMs) {
+    cancelPageAnimation();
+    if (fromPage === toPage || durationMs <= 0 || state.reduceMotion || pageElements.length === 0) {
+      currentPage = clamp(toPage, 0, Math.max(0, totalPages - 1));
+      clearPageTransforms();
+      return;
+    }
+    var vw = getPageWidth();
+    var targetOffset = toPage > fromPage ? -vw : vw;
+    var delta = targetOffset - startOffsetPx;
+    var startTime = (window.performance && performance.now) ? performance.now() : Date.now();
+    function step(now) {
+      var ts = (typeof now === 'number') ? now : ((window.performance && performance.now) ? performance.now() : Date.now());
+      var t = clamp((ts - startTime) / durationMs, 0, 1);
+      // Natural gentle book-page quartic ease-out.
+      var eased = 1 - Math.pow(1 - t, 4);
+      setPageSlidePositions(fromPage, toPage, startOffsetPx + delta * eased);
+      if (t < 1) {
+        pageAnimRaf = requestAnimationFrame(step);
+      } else {
+        currentPage = clamp(toPage, 0, Math.max(0, totalPages - 1));
+        clearPageTransforms();
+        pageAnimRaf = null;
+      }
+    }
+    pageAnimRaf = requestAnimationFrame(step);
+  }
+
+  function animateSnapBack(page, startOffsetPx, neighborPage, durationMs) {
+    cancelPageAnimation();
+    if (Math.abs(startOffsetPx) < 1 || durationMs <= 0 || state.reduceMotion) {
+      currentPage = page;
+      clearPageTransforms();
+      return;
+    }
+    var startTime = (window.performance && performance.now) ? performance.now() : Date.now();
+    function step(now) {
+      var ts = (typeof now === 'number') ? now : ((window.performance && performance.now) ? performance.now() : Date.now());
+      var t = clamp((ts - startTime) / durationMs, 0, 1);
+      var eased = 1 - Math.pow(1 - t, 4);
+      setPageSlidePositions(page, neighborPage, startOffsetPx * (1 - eased));
+      if (t < 1) {
+        pageAnimRaf = requestAnimationFrame(step);
+      } else {
+        currentPage = page;
+        clearPageTransforms();
+        pageAnimRaf = null;
+      }
+    }
+    pageAnimRaf = requestAnimationFrame(step);
+  }
+
+  function createTextSplitNode(originalEl, rangeContent, blockOffset, globalOffset) {
+    var tag = originalEl.tagName.toLowerCase();
+    var clone = document.createElement(tag);
+    for (var a = 0; a < originalEl.attributes.length; a++) {
+      var attr = originalEl.attributes[a];
+      clone.setAttribute(attr.name, attr.value);
+    }
+    clone.setAttribute('data-block-offset', String(blockOffset));
+    clone.setAttribute('data-global-offset', String(globalOffset));
+    clone.appendChild(rangeContent);
+    return clone;
+  }
+
+  function charPosInElement(root, targetCharOffset) {
+    var nodes = getTextNodes(root);
+    var cursor = 0;
+    for (var i = 0; i < nodes.length; i++) {
+      var len = (nodes[i].nodeValue || '').length;
+      if (targetCharOffset <= cursor + len) {
+        return { node: nodes[i], offset: Math.max(0, targetCharOffset - cursor) };
+      }
+      cursor += len;
+    }
+    if (nodes.length > 0) {
+      var last = nodes[nodes.length - 1];
+      return { node: last, offset: (last.nodeValue || '').length };
+    }
+    return { node: root, offset: 0 };
+  }
+
+  function buildDiscretePages() {
+    if (!state.paginate) {
+      document.body.classList.remove('pages-ready');
+      pagesStage.innerHTML = '';
+      pageElements = [];
+      totalPages = 1;
+      currentPage = 0;
+      return { currentPage: 0, totalPages: 1 };
+    }
+
+    var vw = getPageWidth();
+    var vh = Math.max(240, scroller.clientHeight || state.viewportHeight || window.innerHeight || 640);
+    var rootStyle = window.getComputedStyle(document.documentElement);
+    var padTop = parseFloat(rootStyle.getPropertyValue('--page-pad-top')) || 12;
+    var padBottom = parseFloat(rootStyle.getPropertyValue('--page-pad-bottom')) || 12;
+    var ttsPadBottom = parseFloat(rootStyle.getPropertyValue('--tts-pad-bottom')) || 0;
+    var usableHeight = Math.max(120, vh - padTop - padBottom - ttsPadBottom - 4);
+
+    // Off-screen single-column measurer with exact article typography.
+    var measurer = document.createElement('div');
+    measurer.style.position = 'fixed';
+    measurer.style.top = '-99999px';
+    measurer.style.left = '0';
+    measurer.style.width = vw + 'px';
+    measurer.style.visibility = 'hidden';
+    measurer.style.pointerEvents = 'none';
+    measurer.style.paddingTop = padTop + 'px';
+    measurer.style.paddingBottom = padBottom + 'px';
+    document.body.appendChild(measurer);
+
+    // Build fresh unsplit source DOM containing all current saved highlights.
+    var sourceWrap = document.createElement('div');
+    sourceWrap.innerHTML = sourceHeaderHtml + '<div id="measure-body">' + sourceBodyHtml + '</div>';
+    var measureBody = sourceWrap.querySelector('#measure-body');
+    var globalCursor = 0;
+    var rawBlocks = [];
+    var headerEl = sourceWrap.querySelector('.pc-header');
+    if (headerEl) {
+      rawBlocks.push({ el: headerEl, isText: false, blockOffset: 0, globalOffset: 0 });
+    }
+    var children = measureBody ? Array.prototype.slice.call(measureBody.children) : [];
+    for (var c = 0; c < children.length; c++) {
+      var child = children[c];
+      var isText = child.classList && child.classList.contains('pc-block');
+      var plainLen = isText ? getPlainText(child).length : 0;
+      rawBlocks.push({
+        el: child,
+        isText: isText,
+        blockOffset: 0,
+        globalOffset: globalCursor,
+        totalLen: plainLen
+      });
+      if (isText) {
+        globalCursor += plainLen;
+      }
+    }
+
+    var builtPages = [];
+    var currentPageEl = document.createElement('div');
+    currentPageEl.className = 'pc-page';
+    measurer.innerHTML = '';
+
+    function flushPage() {
+      if (currentPageEl.children.length > 0) {
+        currentPageEl.setAttribute('data-page-index', String(builtPages.length));
+        builtPages.push(currentPageEl);
+        currentPageEl = document.createElement('div');
+        currentPageEl.className = 'pc-page';
+        measurer.innerHTML = '';
+      }
+    }
+
+    function currentUsedHeight() {
+      if (measurer.children.length === 0) return 0;
+      var mRect = measurer.getBoundingClientRect();
+      var last = measurer.lastElementChild;
+      var lRect = last.getBoundingClientRect();
+      var style = window.getComputedStyle(last);
+      var mb = parseFloat(style.marginBottom) || 0;
+      return (lRect.bottom - mRect.top) - padTop + mb;
+    }
+
+    function fitsOnCurrentPage(node) {
+      measurer.appendChild(node);
+      var mRect = measurer.getBoundingClientRect();
+      var nRect = node.getBoundingClientRect();
+      var bottom = (nRect.bottom - mRect.top) - padTop;
+      measurer.removeChild(node);
+      return bottom <= usableHeight;
+    }
+
+    function appendNodeToPage(node) {
+      measurer.appendChild(node.cloneNode(true));
+      currentPageEl.appendChild(node);
+    }
+
+    for (var i = 0; i < rawBlocks.length; i++) {
+      var item = rawBlocks[i];
+      var node = item.el;
+
+      if (!item.isText) {
+        if (currentPageEl.children.length > 0 && !fitsOnCurrentPage(node)) {
+          flushPage();
+        }
+        appendNodeToPage(node);
+        continue;
+      }
+
+      var fullText = getPlainText(node);
+      node.setAttribute('data-block-offset', '0');
+      node.setAttribute('data-global-offset', String(item.globalOffset));
+
+      if (fitsOnCurrentPage(node)) {
+        appendNodeToPage(node);
+        continue;
+      }
+
+      // Split text block across pages cleanly on word boundaries using real Chromium layout metrics.
+      var remStart = 0;
+      var totalLen = fullText.length;
+      while (remStart < totalLen) {
+        var remainingSlice = fullText.slice(remStart);
+        // Quick check if the rest fits on current page
+        var pStart = charPosInElement(node, remStart);
+        var pEnd = charPosInElement(node, totalLen);
+        var testRange = document.createRange();
+        testRange.setStart(pStart.node, pStart.offset);
+        testRange.setEnd(pEnd.node, pEnd.offset);
+        var testClone = createTextSplitNode(node, testRange.cloneContents(), remStart, item.globalOffset + remStart);
+        if (fitsOnCurrentPage(testClone)) {
+          appendNodeToPage(testClone);
+          break;
+        }
+
+        // Binary-search max word boundary that fits on this page
+        var lo = 1;
+        var hi = remainingSlice.length;
+        var best = 0;
+        while (lo <= hi) {
+          var mid = (lo + hi) >> 1;
+          var ePos = charPosInElement(node, remStart + mid);
+          var r = document.createRange();
+          r.setStart(pStart.node, pStart.offset);
+          r.setEnd(ePos.node, ePos.offset);
+          var cand = createTextSplitNode(node, r.cloneContents(), remStart, item.globalOffset + remStart);
+          if (fitsOnCurrentPage(cand)) {
+            best = mid;
+            lo = mid + 1;
+          } else {
+            hi = mid - 1;
+          }
+        }
+
+        if (best <= 0) {
+          if (currentPageEl.children.length > 0) {
+            flushPage();
+            continue;
+          }
+          // Force at least first word so pagination always terminates.
+          var firstSpace = remainingSlice.indexOf(' ');
+          best = firstSpace > 0 ? firstSpace + 1 : Math.min(totalLen - remStart, 24);
+        } else if (remStart + best < totalLen) {
+          // Snap split back to nearest whitespace word boundary.
+          var sub = remainingSlice.slice(0, best);
+          var lastSpace = Math.max(sub.lastIndexOf(' '), sub.lastIndexOf('\\n'));
+          if (lastSpace > Math.floor(best * 0.35)) {
+            best = lastSpace + 1;
+          }
+        }
+
+        var splitEnd = charPosInElement(node, remStart + best);
+        var emitRange = document.createRange();
+        emitRange.setStart(pStart.node, pStart.offset);
+        emitRange.setEnd(splitEnd.node, splitEnd.offset);
+        var piece = createTextSplitNode(node, emitRange.cloneContents(), remStart, item.globalOffset + remStart);
+        appendNodeToPage(piece);
+        remStart += best;
+        while (remStart < totalLen && fullText[remStart] === ' ') {
+          remStart += 1;
+        }
+        if (remStart < totalLen) {
+          flushPage();
+        }
+      }
+      void currentUsedHeight;
+    }
+
+    flushPage();
+    document.body.removeChild(measurer);
+
+    if (builtPages.length === 0) {
+      var empty = document.createElement('div');
+      empty.className = 'pc-page';
+      builtPages.push(empty);
+    }
+
+    pagesStage.innerHTML = '';
+    for (var p = 0; p < builtPages.length; p++) {
+      pagesStage.appendChild(builtPages[p]);
+    }
+    pageElements = builtPages;
+    totalPages = builtPages.length;
+    currentPage = clamp(currentPage, 0, totalPages - 1);
+    document.body.classList.add('pages-ready');
+    scroller.scrollLeft = 0;
+    scroller.scrollTop = 0;
+    clearPageTransforms();
+    renderHighlights(state.highlights);
+    if (currentSearchQuery) {
+      applySearch(currentSearchQuery, currentSearchIndex, false);
+    }
+    return { currentPage: currentPage, totalPages: totalPages };
+  }
+
   function measurePagination() {
     if (!state.paginate) {
       totalPages = 1;
       currentPage = 0;
       return { currentPage: 0, totalPages: 1 };
     }
-    var vw = getPageWidth();
-    var maxScrollWidth = Math.max(columns.scrollWidth || 0, bodyRoot.scrollWidth || 0);
-    var measured = Math.max(1, Math.round(maxScrollWidth / vw));
-    // Guard against a stray 2-4px overflow creating a phantom blank trailing page.
-    if (measured > 1 && maxScrollWidth - (measured - 1) * vw < 12) {
-      measured = measured - 1;
+    var sig = [
+      getPageWidth(),
+      scroller.clientHeight || state.viewportHeight,
+      document.documentElement.style.getPropertyValue('--font-family'),
+      document.documentElement.style.getPropertyValue('--font-size'),
+      document.documentElement.style.getPropertyValue('--line-height'),
+      document.documentElement.style.getPropertyValue('--paragraph-gap'),
+      document.documentElement.style.getPropertyValue('--pad-left'),
+      document.documentElement.style.getPropertyValue('--text-align'),
+      document.documentElement.style.getPropertyValue('--tts-pad-bottom')
+    ].join('|');
+    if (sig !== pagesBuiltSignature || pageElements.length === 0) {
+      pagesBuiltSignature = sig;
+      return buildDiscretePages();
     }
-    totalPages = Math.max(1, measured);
-    updateSnapTrack(totalPages, vw);
-    currentPage = clamp(Math.round(scroller.scrollLeft / vw), 0, totalPages - 1);
     return { currentPage: currentPage, totalPages: totalPages };
   }
 
@@ -1115,17 +1650,45 @@ export function buildReaderDocumentHtml(
     }
   }
 
-  function goToPage(index, smooth) {
-    if (!state.paginate) return;
+  function getColumnStride() {
     var vw = getPageWidth();
+    try {
+      var gap = parseFloat(window.getComputedStyle(columns).columnGap || '0');
+      if (isFinite(gap) && gap > 0) {
+        return vw + gap;
+      }
+    } catch (e) {}
+    return vw;
+  }
+
+  function getFirstVisualRect(el) {
+    if (!el) return null;
+    try {
+      var rects = el.getClientRects ? el.getClientRects() : null;
+      if (rects && rects.length > 0) {
+        for (var i = 0; i < rects.length; i++) {
+          if (rects[i].width > 0 || rects[i].height > 0) {
+            return rects[i];
+          }
+        }
+        return rects[0];
+      }
+    } catch (e) {}
+    return el.getBoundingClientRect();
+  }
+
+  function goToPage(index, options) {
+    if (!state.paginate) return;
+    var smooth = typeof options === 'object' && options !== null ? !options.immediate : Boolean(options);
+    var prevPage = currentPage;
     var target = clamp(index, 0, Math.max(0, totalPages - 1));
     currentPage = target;
-    var targetLeft = target * vw;
-    suppressScrollReportUntil = Date.now() + 260;
-    try {
-      scroller.scrollTo({ left: targetLeft, top: 0, behavior: smooth ? 'smooth' : 'auto' });
-    } catch (e) {
-      scroller.scrollLeft = targetLeft;
+    suppressScrollReportUntil = Date.now() + 420;
+    if (!smooth || state.reduceMotion || prevPage === target) {
+      cancelPageAnimation();
+      clearPageTransforms();
+    } else {
+      animatePageTransition(prevPage, target, 0, 340);
     }
     var progress = totalPages > 0 ? (target + 1) / totalPages : 0;
     lastPostedProgress = progress;
@@ -1153,7 +1716,8 @@ export function buildReaderDocumentHtml(
         targetPage = clamp(Math.floor(Math.min(1, progress) * totalPages - 0.0001), 0, totalPages - 1);
       }
       currentPage = targetPage;
-      scroller.scrollLeft = targetPage * getPageWidth();
+      scroller.scrollLeft = 0;
+      clearPageTransforms();
     } else {
       var maxScroll = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
       var targetTop = mode === 'scroll' && offset > 0
@@ -1163,9 +1727,13 @@ export function buildReaderDocumentHtml(
     }
   }
 
-  function snapshotSelection() {
+  function snapshotSelection(shouldPost) {
     var sel = window.getSelection();
     if (!sel || sel.rangeCount === 0 || sel.isCollapsed) {
+      // Never wipe pending selection transiently while the finger is still down dragging a handle.
+      if (isPointerDown) {
+        return;
+      }
       if (window.__paperclipPendingSelection) {
         if (!document.hasFocus()) {
           // Android blur-race guard: RN button touch blurred WebView.
@@ -1179,7 +1747,7 @@ export function buildReaderDocumentHtml(
           if ((!s || s.rangeCount === 0 || s.isCollapsed) && document.hasFocus()) {
             clearCachedSelection(true);
           }
-        }, 120);
+        }, 160);
       }
       return;
     }
@@ -1188,24 +1756,50 @@ export function buildReaderDocumentHtml(
       collapseGraceTimer = null;
     }
     var range = sel.getRangeAt(0);
-    if (!bodyRoot.contains(range.commonAncestorContainer)) {
+    var activeRoot = getSearchRoot();
+    if (!activeRoot.contains(range.commonAncestorContainer)) {
       return;
     }
     var text = sel.toString().replace(/\\s+/g, ' ').trim();
     var rawText = sel.toString();
     if (!text) return;
 
-    var globalStart = getNodeOffsetFromRangePoint(bodyRoot, range.startContainer, range.startOffset);
-    var globalEnd = getNodeOffsetFromRangePoint(bodyRoot, range.endContainer, range.endOffset);
     var startBlock = closestBlock(range.startContainer);
     var endBlock = closestBlock(range.endContainer);
     var blockKey = startBlock ? startBlock.getAttribute('data-block-key') || '' : '';
     var legacyKey = startBlock ? startBlock.getAttribute('data-legacy-key') || '' : '';
     var startOffset = null;
     var endOffset = null;
+    var globalStart = null;
+    var globalEnd = null;
     if (startBlock && startBlock === endBlock) {
-      startOffset = getNodeOffsetFromRangePoint(startBlock, range.startContainer, range.startOffset);
-      endOffset = getNodeOffsetFromRangePoint(startBlock, range.endContainer, range.endOffset);
+      var localStart = getNodeOffsetFromRangePoint(startBlock, range.startContainer, range.startOffset);
+      var localEnd = getNodeOffsetFromRangePoint(startBlock, range.endContainer, range.endOffset);
+      var blockBase = parseInt(startBlock.getAttribute('data-block-offset') || '0', 10) || 0;
+      var globalBase = parseInt(startBlock.getAttribute('data-global-offset') || '0', 10) || 0;
+      if (typeof localStart === 'number' && typeof localEnd === 'number') {
+        startOffset = blockBase + localStart;
+        endOffset = blockBase + localEnd;
+        if (state.paginate && startBlock.hasAttribute('data-global-offset')) {
+          globalStart = globalBase + localStart;
+          globalEnd = globalBase + localEnd;
+        }
+      }
+    }
+    if (globalStart === null || globalEnd === null) {
+      if (state.paginate && startBlock && endBlock) {
+        var gsLocal = getNodeOffsetFromRangePoint(startBlock, range.startContainer, range.startOffset);
+        var geLocal = getNodeOffsetFromRangePoint(endBlock, range.endContainer, range.endOffset);
+        var gsBase = parseInt(startBlock.getAttribute('data-global-offset') || '0', 10) || 0;
+        var geBase = parseInt(endBlock.getAttribute('data-global-offset') || '0', 10) || 0;
+        if (typeof gsLocal === 'number' && typeof geLocal === 'number') {
+          globalStart = gsBase + gsLocal;
+          globalEnd = geBase + geLocal;
+        }
+      } else {
+        globalStart = getNodeOffsetFromRangePoint(bodyRoot, range.startContainer, range.startOffset);
+        globalEnd = getNodeOffsetFromRangePoint(bodyRoot, range.endContainer, range.endOffset);
+      }
     }
 
     var payload = {
@@ -1224,7 +1818,12 @@ export function buildReaderDocumentHtml(
     try {
       window.__paperclipLastValidRange = range.cloneRange();
     } catch (e) {}
-    document.body.classList.add('has-selection');
+
+    // Never post to RN while finger is dragging a handle so RN never re-renders WebView mid-drag.
+    if (!shouldPost || isPointerDown) {
+      return;
+    }
+
     post({
       type: 'selectionChange',
       hasSelection: true,
@@ -1239,21 +1838,41 @@ export function buildReaderDocumentHtml(
     });
   }
 
+  function scheduleSelectionPost() {
+    if (selectionSettleTimer) clearTimeout(selectionSettleTimer);
+    selectionSettleTimer = setTimeout(function () {
+      selectionSettleTimer = null;
+      if (!isPointerDown) {
+        snapshotSelection(true);
+      }
+    }, 200);
+  }
+
   function clearCachedSelection(notifyRn) {
     if (collapseGraceTimer) {
       clearTimeout(collapseGraceTimer);
       collapseGraceTimer = null;
     }
+    if (selectionSettleTimer) {
+      clearTimeout(selectionSettleTimer);
+      selectionSettleTimer = null;
+    }
     var had = Boolean(window.__paperclipPendingSelection);
     window.__paperclipPendingSelection = null;
     window.__paperclipLastValidRange = null;
-    document.body.classList.remove('has-selection');
     try {
       var sel = window.getSelection();
       if (sel) sel.removeAllRanges();
     } catch (e) {}
-    if (state.paginate) {
-      scroller.scrollLeft = currentPage * getPageWidth();
+    if (pendingTtsClear) {
+      pendingTtsClear = false;
+      pendingTtsPayload = null;
+      clearTtsDomOnly();
+      ttsActive = false;
+    } else if (pendingTtsPayload) {
+      var nextTts = pendingTtsPayload;
+      pendingTtsPayload = null;
+      setTtsHighlight(nextTts);
     }
     if (notifyRn && had) {
       post({ type: 'selectionChange', hasSelection: false });
@@ -1261,39 +1880,55 @@ export function buildReaderDocumentHtml(
   }
 
   document.addEventListener('selectionchange', function () {
+    // Only cache selection state locally while dragging; wait until touchend + 200ms to notify RN.
     if (selectionTimer) clearTimeout(selectionTimer);
     selectionTimer = setTimeout(function () {
       selectionTimer = null;
-      snapshotSelection();
-    }, 35);
+      snapshotSelection(!isPointerDown);
+    }, isPointerDown ? 60 : 180);
   });
 
-  // Scroll listener (paginated page tracking + scroll percentage)
+  function handlePointerStart() {
+    isPointerDown = true;
+    if (selectionSettleTimer) {
+      clearTimeout(selectionSettleTimer);
+      selectionSettleTimer = null;
+    }
+  }
+
+  function handlePointerEnd() {
+    isPointerDown = false;
+    if (hasActiveDomSelection()) {
+      scheduleSelectionPost();
+    }
+  }
+
+  document.addEventListener('pointerdown', handlePointerStart, { passive: true });
+  document.addEventListener('pointerup', handlePointerEnd, { passive: true });
+  document.addEventListener('pointercancel', handlePointerEnd, { passive: true });
+
+  // Scroll listener (vertical scroll percentage & TTS follow-away; horizontal pages are driven by JS swipe engine)
   scroller.addEventListener('scroll', function () {
     if (state.paginate) {
-      if (document.body.classList.contains('has-selection')) {
-        return;
-      }
-      if (scrollIdleTimer) clearTimeout(scrollIdleTimer);
-      scrollIdleTimer = setTimeout(function () {
-        scrollIdleTimer = null;
-        if (Date.now() < suppressScrollReportUntil) return;
-        var vw = getPageWidth();
-        var nextPage = clamp(Math.round(scroller.scrollLeft / vw), 0, Math.max(0, totalPages - 1));
-        if (nextPage !== currentPage) {
-          currentPage = nextPage;
-          var progress = totalPages > 0 ? (currentPage + 1) / totalPages : 0;
-          lastPostedProgress = progress;
-          post({
-            type: 'pageChange',
-            currentPage: currentPage,
-            totalPages: totalPages,
-            progress: progress
-          });
+      // Never fight selection or override active page animations.
+      return;
+    }
+    if (hasActiveDomSelection()) {
+      return;
+    }
+    reportScrollProgress(false);
+    if (ttsActive && Date.now() >= ttsProgrammaticScrollUntil) {
+      var vertEl = bodyRoot.querySelector('mark.pc-tts') || bodyRoot.querySelector('.pc-tts-block');
+      if (vertEl) {
+        var vertVisible = isElementVisibleInScroller(vertEl);
+        if (!vertVisible && !ttsFollowPaused) {
+          ttsFollowPaused = true;
+          post({ type: 'ttsFollowState', paused: true });
+        } else if (vertVisible && ttsFollowPaused) {
+          ttsFollowPaused = false;
+          post({ type: 'ttsFollowState', paused: false });
         }
-      }, 90);
-    } else {
-      reportScrollProgress(false);
+      }
     }
   }, { passive: true });
 
@@ -1309,50 +1944,183 @@ export function buildReaderDocumentHtml(
   var touchStart = null;
   var lastTap = null;
   scroller.addEventListener('touchstart', function (e) {
+    isPointerDown = true;
+    if (selectionSettleTimer) {
+      clearTimeout(selectionSettleTimer);
+      selectionSettleTimer = null;
+    }
     if (!e.touches || e.touches.length !== 1) {
       touchStart = null;
+      activePageSwipe = null;
       return;
     }
     var t = e.touches[0];
-    var sel = window.getSelection();
-    var hasDomSel = Boolean(sel && sel.rangeCount > 0 && !sel.isCollapsed);
+    var hasDomSel = hasActiveDomSelection();
+    var hadSel = hasDomSel || Boolean(window.__paperclipPendingSelection);
     touchStart = {
       x: t.clientX,
       y: t.clientY,
       time: Date.now(),
       moved: false,
       target: e.target,
-      hadSelection: hasDomSel || Boolean(window.__paperclipPendingSelection)
+      hadSelection: hadSel
     };
+    if (state.paginate && !hadSel) {
+      // Cancel any in-flight page turn cleanly on new finger touch without disturbing selection.
+      if (pageAnimRaf !== null) {
+        cancelPageAnimation();
+        clearPageTransforms();
+      }
+      activePageSwipe = {
+        startX: t.clientX,
+        startY: t.clientY,
+        startTime: Date.now(),
+        basePage: currentPage,
+        lockedHorizontal: false,
+        cancelled: false,
+        lastDx: 0
+      };
+    } else {
+      activePageSwipe = null;
+    }
+  }, { passive: true });
+
+  scroller.addEventListener('touchcancel', function () {
+    if (activePageSwipe && activePageSwipe.lockedHorizontal && !hasActiveDomSelection()) {
+      animateSnapBack(activePageSwipe.basePage, activePageSwipe.lastDx, activePageSwipe.lastDx < 0 ? activePageSwipe.basePage + 1 : activePageSwipe.basePage - 1, 220);
+    }
+    activePageSwipe = null;
+    touchStart = null;
+    handlePointerEnd();
   }, { passive: true });
 
   scroller.addEventListener('touchmove', function (e) {
     if (!touchStart || !e.touches || e.touches.length !== 1) return;
+    // Never run custom swipe/follow logic while the user is selecting or dragging handles.
+    if (touchStart.hadSelection || hasActiveDomSelection()) {
+      activePageSwipe = null;
+      return;
+    }
     var t = e.touches[0];
-    if (Math.hypot(t.clientX - touchStart.x, t.clientY - touchStart.y) >= 10) {
+    var dx = t.clientX - touchStart.x;
+    var dy = t.clientY - touchStart.y;
+    var dist = Math.hypot(dx, dy);
+    if (dist >= 10) {
       touchStart.moved = true;
+      if (ttsActive && !ttsFollowPaused && Date.now() >= ttsProgrammaticScrollUntil) {
+        ttsFollowPaused = true;
+        post({ type: 'ttsFollowState', paused: true });
+      }
+    }
+
+    if (state.paginate && activePageSwipe && !activePageSwipe.cancelled) {
+      // If user held still past 300ms before moving, it's a long-press text selection — abort swipe immediately.
+      if (!activePageSwipe.lockedHorizontal && (Date.now() - activePageSwipe.startTime > 300)) {
+        activePageSwipe.cancelled = true;
+        return;
+      }
+      if (!activePageSwipe.lockedHorizontal && dist >= 10) {
+        if (Math.abs(dx) > Math.abs(dy) * 1.15) {
+          activePageSwipe.lockedHorizontal = true;
+        } else {
+          activePageSwipe.cancelled = true;
+          return;
+        }
+      }
+      if (activePageSwipe.lockedHorizontal) {
+        var stride = getColumnStride();
+        var maxPage = Math.max(0, totalPages - 1);
+        var clampedDx = clamp(dx, -stride, stride);
+        if (activePageSwipe.basePage === 0 && clampedDx > 0) clampedDx *= 0.25;
+        if (activePageSwipe.basePage >= maxPage && clampedDx < 0) clampedDx *= 0.25;
+        activePageSwipe.lastDx = clampedDx;
+        var neighbor = clampedDx < 0 ? activePageSwipe.basePage + 1 : activePageSwipe.basePage - 1;
+        setPageSlidePositions(activePageSwipe.basePage, neighbor, clampedDx);
+      }
     }
   }, { passive: true });
 
   scroller.addEventListener('touchend', function (e) {
+    isPointerDown = false;
+    var swipe = activePageSwipe;
+    activePageSwipe = null;
+
+    var hasSelNow = hasActiveDomSelection();
+    if (hasSelNow) {
+      scheduleSelectionPost();
+    }
+
+    if (state.paginate && swipe && swipe.lockedHorizontal && !swipe.cancelled && !hasSelNow) {
+      var infoSwipe = touchStart;
+      touchStart = null;
+      lastTap = null;
+      var stride = getColumnStride();
+      var elapsed = Math.max(16, Date.now() - swipe.startTime);
+      var dx = swipe.lastDx;
+      var velocity = Math.abs(dx) / elapsed;
+      var turnThreshold = stride * 0.22;
+      var targetPage = swipe.basePage;
+      // STRICTLY ONE PAGE MAX per swipe regardless of swipe strength!
+      if (dx < 0 && (Math.abs(dx) >= turnThreshold || (velocity >= 0.32 && Math.abs(dx) >= 24))) {
+        targetPage = swipe.basePage + 1;
+      } else if (dx > 0 && (Math.abs(dx) >= turnThreshold || (velocity >= 0.32 && Math.abs(dx) >= 24))) {
+        targetPage = swipe.basePage - 1;
+      }
+      targetPage = clamp(targetPage, 0, Math.max(0, totalPages - 1));
+      var neighborForSnap = dx < 0 ? swipe.basePage + 1 : swipe.basePage - 1;
+      if (targetPage === swipe.basePage) {
+        animateSnapBack(swipe.basePage, dx, neighborForSnap, 260);
+      } else {
+        currentPage = targetPage;
+        suppressScrollReportUntil = Date.now() + 420;
+        animatePageTransition(swipe.basePage, targetPage, dx, 320);
+        var progressSwipe = totalPages > 0 ? (targetPage + 1) / totalPages : 0;
+        lastPostedProgress = progressSwipe;
+        post({
+          type: 'pageChange',
+          currentPage: targetPage,
+          totalPages: totalPages,
+          progress: progressSwipe
+        });
+      }
+      if (ttsActive && Date.now() >= ttsProgrammaticScrollUntil) {
+        var checkEl = getSearchRoot().querySelector('span.paperclip-tts-active') || getSearchRoot().querySelector('mark.pc-tts') || getSearchRoot().querySelector('.pc-tts-block');
+        if (checkEl) {
+          var hostPageEl = checkEl.closest ? checkEl.closest('.pc-page') : null;
+          var elPage = hostPageEl ? parseInt(hostPageEl.getAttribute('data-page-index') || '0', 10) : targetPage;
+          var visibleAfterTurn = elPage === targetPage;
+          if (!visibleAfterTurn && !ttsFollowPaused) {
+            ttsFollowPaused = true;
+            post({ type: 'ttsFollowState', paused: true });
+          } else if (visibleAfterTurn && ttsFollowPaused) {
+            ttsFollowPaused = false;
+            post({ type: 'ttsFollowState', paused: false });
+          }
+        }
+      }
+      void infoSwipe;
+      return;
+    }
+
     if (!touchStart) return;
     var info = touchStart;
     touchStart = null;
     var duration = Date.now() - info.time;
-    if (info.moved || duration >= 260) {
-      lastTap = null;
-      return;
-    }
-    var targetEl = info.target && info.target.nodeType === 3 ? info.target.parentElement : info.target;
 
-    // Wait briefly so native selection handles / selectionchange win if active.
-    if (info.hadSelection) {
+    // Single quick tap outside an existing selection dismisses it cleanly without turning page.
+    if (info.hadSelection && !info.moved && duration <= 300) {
       lastTap = null;
-      // Single tap outside clears selection without turning page or toggling chrome.
       clearCachedSelection(false);
       post({ type: 'selectionClear' });
       return;
     }
+
+    // Never turn page or toggle fullscreen during a long-press, drag, or while a selection is active.
+    if (info.moved || duration > 300 || hasSelNow) {
+      lastTap = null;
+      return;
+    }
+    var targetEl = info.target && info.target.nodeType === 3 ? info.target.parentElement : info.target;
 
     if (targetEl && targetEl.closest) {
       if (window.__paperclipAnnotateMode) {
@@ -1522,6 +2290,7 @@ export function buildReaderDocumentHtml(
     var prevPadL = rootStyle.getPropertyValue('--pad-left');
     var prevPageH = rootStyle.getPropertyValue('--page-height');
     var prevPageW = rootStyle.getPropertyValue('--page-width');
+    var prevTtsPad = rootStyle.getPropertyValue('--tts-pad-bottom');
 
     for (var k in cfg.vars) {
       if (Object.prototype.hasOwnProperty.call(cfg.vars, k)) {
@@ -1543,14 +2312,15 @@ export function buildReaderDocumentHtml(
       prevPadL !== cfg.vars['--pad-left'];
     var viewportChanged =
       prevPageH !== cfg.vars['--page-height'] ||
-      prevPageW !== cfg.vars['--page-width'];
+      prevPageW !== cfg.vars['--page-width'] ||
+      prevTtsPad !== cfg.vars['--tts-pad-bottom'];
     var layoutChanged = typographyChanged || viewportChanged;
 
     if (typographyChanged) {
       clearCachedSelection(false);
     }
 
-    if (!layoutChanged && !state.paginate) {
+    if (!layoutChanged) {
       return;
     }
 
@@ -1558,18 +2328,23 @@ export function buildReaderDocumentHtml(
       requestAnimationFrame(function () {
         if (state.paginate) {
           scroller.scrollTop = 0;
+          scroller.scrollLeft = 0;
+          pagesBuiltSignature = '';
           measurePagination();
           var targetPage = prevProgress <= 0
             ? 0
             : clamp(Math.floor(Math.min(1, prevProgress) * totalPages - 0.0001), 0, totalPages - 1);
           currentPage = targetPage;
-          scroller.scrollLeft = targetPage * getPageWidth();
+          clearPageTransforms();
         } else {
+          document.body.classList.remove('pages-ready');
+          pagesStage.innerHTML = '';
+          pageElements = [];
+          pagesBuiltSignature = '';
+          renderHighlights(state.highlights);
           scroller.scrollLeft = 0;
           var maxScroll = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
-          scroller.scrollTop = prevMode === 'scroll'
-            ? clamp(prevProgress * maxScroll, 0, maxScroll)
-            : clamp(prevProgress * maxScroll, 0, maxScroll);
+          scroller.scrollTop = clamp(prevProgress * maxScroll, 0, maxScroll);
         }
         reportLayout(true);
       });
@@ -1642,6 +2417,409 @@ export function buildReaderDocumentHtml(
       try { scroller.scrollTo({ top: 0, behavior: 'smooth' }); } catch (e) { scroller.scrollTop = 0; }
       reportScrollProgress(true);
     }
+  };
+
+  var lastTtsMatchEndNormOffset = 0;
+
+  function clearTtsDomOnly() {
+    var root = getSearchRoot();
+    var spans = root.querySelectorAll('span.paperclip-tts-active, mark.pc-tts');
+    var parents = [];
+    for (var i = 0; i < spans.length; i++) {
+      var el = spans[i];
+      var parent = el.parentNode;
+      if (!parent) continue;
+      if (parents.indexOf(parent) < 0) parents.push(parent);
+      while (el.firstChild) {
+        parent.insertBefore(el.firstChild, el);
+      }
+      parent.removeChild(el);
+    }
+    for (var j = 0; j < parents.length; j++) {
+      try { parents[j].normalize(); } catch (e) {}
+    }
+    var activeBlocks = root.querySelectorAll('.pc-tts-block');
+    for (var k = 0; k < activeBlocks.length; k++) {
+      activeBlocks[k].classList.remove('pc-tts-block');
+    }
+  }
+
+  function normalizeTtsChar(ch) {
+    if (ch === '\\u201C' || ch === '\\u201D' || ch === '\\u201E' || ch === '\\u201F') return '"';
+    if (ch === '\\u2018' || ch === '\\u2019' || ch === '\\u201A' || ch === '\\u201B') return "'";
+    if (ch === '\\u2013' || ch === '\\u2014' || ch === '\\u2212') return '-';
+    if (ch === '\\u00A0') return ' ';
+    return ch.toLowerCase();
+  }
+
+  function normalizeTtsString(str) {
+    var s = String(str || '');
+    var out = '';
+    var prevSpace = true;
+    for (var i = 0; i < s.length; i++) {
+      var ch = normalizeTtsChar(s[i]);
+      var isWs = (ch === ' ' || ch === '\\n' || ch === '\\r' || ch === '\\t');
+      if (isWs) {
+        if (!prevSpace) {
+          out += ' ';
+          prevSpace = true;
+        }
+      } else {
+        out += ch;
+        prevSpace = false;
+      }
+    }
+    if (out.length > 0 && out[out.length - 1] === ' ') {
+      out = out.slice(0, -1);
+    }
+    return out;
+  }
+
+  function buildNormalizedTextIndex(root) {
+    var nodes = getTextNodes(root);
+    var norm = '';
+    var mapNodes = [];
+    var mapOffsets = [];
+    var prevSpace = true;
+    for (var nIdx = 0; nIdx < nodes.length; nIdx++) {
+      var node = nodes[nIdx];
+      var text = node.nodeValue || '';
+      for (var i = 0; i < text.length; i++) {
+        var ch = normalizeTtsChar(text[i]);
+        var isWs = (ch === ' ' || ch === '\\n' || ch === '\\r' || ch === '\\t');
+        if (isWs) {
+          if (!prevSpace) {
+            norm += ' ';
+            mapNodes.push(node);
+            mapOffsets.push(i);
+            prevSpace = true;
+          }
+        } else {
+          norm += ch;
+          mapNodes.push(node);
+          mapOffsets.push(i);
+          prevSpace = false;
+        }
+      }
+    }
+    return { norm: norm, mapNodes: mapNodes, mapOffsets: mapOffsets };
+  }
+
+  function wrapNormalizedRange(index, startNorm, endNorm, className) {
+    if (!index || endNorm <= startNorm || startNorm < 0 || startNorm >= index.mapNodes.length) {
+      return null;
+    }
+    var clampedEnd = Math.min(index.mapNodes.length, endNorm);
+    var endCharIdx = clampedEnd - 1;
+    // Group contiguous slices per Text node.
+    var groups = [];
+    var curNode = null;
+    var curStart = 0;
+    var curEnd = 0;
+    for (var i = startNorm; i <= endCharIdx; i++) {
+      var node = index.mapNodes[i];
+      var off = index.mapOffsets[i];
+      if (node === curNode) {
+        curEnd = off + 1;
+      } else {
+        if (curNode !== null) {
+          groups.push({ node: curNode, start: curStart, end: curEnd });
+        }
+        curNode = node;
+        curStart = off;
+        curEnd = off + 1;
+      }
+    }
+    if (curNode !== null) {
+      groups.push({ node: curNode, start: curStart, end: curEnd });
+    }
+    var firstSpan = null;
+    for (var g = groups.length - 1; g >= 0; g--) {
+      var grp = groups[g];
+      var target = grp.node;
+      if (!target.parentNode) continue;
+      var len = (target.nodeValue || '').length;
+      if (grp.end < len) {
+        target.splitText(grp.end);
+      }
+      if (grp.start > 0) {
+        target = target.splitText(grp.start);
+      }
+      var span = document.createElement('span');
+      span.className = className;
+      target.parentNode.replaceChild(span, target);
+      span.appendChild(target);
+      firstSpan = span;
+    }
+    return firstSpan;
+  }
+
+  function findFullTtsNormRange(normText, rawNeedle, searchFrom) {
+    var needle = normalizeTtsString(rawNeedle);
+    if (!needle || needle.length < 3) return null;
+
+    // 1. Exact sequential forward match starting slightly before lastMatchedEndOffset.
+    var exactIdx = normText.indexOf(needle, searchFrom);
+    if (exactIdx < 0 && searchFrom > 0) {
+      exactIdx = normText.indexOf(needle);
+    }
+    if (exactIdx >= 0) {
+      return { start: exactIdx, end: exactIdx + needle.length };
+    }
+
+    // 2. Anchor fallback for stripped citations/URLs/minor inline clutter:
+    // match first 4-5 words -> last 4-5 words within chunkLength * 1.45 forward.
+    var words = needle.split(' ');
+    if (words.length >= 6) {
+      var head = words.slice(0, Math.min(5, words.length)).join(' ');
+      var tail = words.slice(-Math.min(5, words.length)).join(' ');
+      var startIdx = normText.indexOf(head, searchFrom);
+      if (startIdx < 0 && searchFrom > 0) {
+        startIdx = normText.indexOf(head);
+      }
+      if (startIdx >= 0) {
+        var maxEnd = Math.min(normText.length, startIdx + Math.ceil(needle.length * 1.45) + 32);
+        var tailIdx = normText.indexOf(tail, startIdx + head.length);
+        if (tailIdx >= 0 && tailIdx + tail.length <= maxEnd) {
+          var endIdx = tailIdx + tail.length;
+          // Expand to trailing sentence punctuation / closing quote.
+          while (endIdx < normText.length && /[.!?…"')\\]]/.test(normText[endIdx])) {
+            endIdx += 1;
+          }
+          return { start: startIdx, end: endIdx };
+        }
+        // Try shorter 3-word tail anchor before giving up.
+        if (words.length >= 4) {
+          var shortTail = words.slice(-3).join(' ');
+          var sTailIdx = normText.indexOf(shortTail, startIdx + head.length);
+          if (sTailIdx >= 0 && sTailIdx + shortTail.length <= maxEnd) {
+            var sEndIdx = sTailIdx + shortTail.length;
+            while (sEndIdx < normText.length && /[.!?…"')\\]]/.test(normText[sEndIdx])) {
+              sEndIdx += 1;
+            }
+            return { start: startIdx, end: sEndIdx };
+          }
+        }
+      }
+    }
+
+    return null;
+  }
+
+  function findTtsTargetElement(hint) {
+    var root = getSearchRoot();
+    var active = root.querySelector('span.paperclip-tts-active') || root.querySelector('mark.pc-tts') || root.querySelector('.pc-tts-block');
+    if (active) return active;
+    if (!hint) return null;
+    if (hint.snippet) {
+      var idx = buildNormalizedTextIndex(root);
+      var range = findFullTtsNormRange(idx.norm, hint.snippet, Math.max(0, lastTtsMatchEndNormOffset - 120));
+      if (range && range.start < idx.mapNodes.length) {
+        var node = idx.mapNodes[range.start];
+        return node.parentElement || node;
+      }
+    }
+    return getBlockByKey(hint.blockKey || '', '');
+  }
+
+  function isElementVisibleInScroller(el) {
+    if (state.paginate && pageElements.length > 0) {
+      var idx = getPageIndexOfElement(el);
+      return idx >= 0 && idx === currentPage;
+    }
+    var sr = scroller.getBoundingClientRect();
+    var er = getFirstVisualRect(el);
+    if (!er) return false;
+    return er.bottom > sr.top + 8 && er.top < sr.bottom - 8;
+  }
+
+  function snapToTtsElement(el, forceInstant) {
+    if (!el) return;
+    if (state.paginate && pageElements.length > 0) {
+      var page = getPageIndexOfElement(el);
+      if (page >= 0) {
+        goToPage(page, { immediate: forceInstant || state.reduceMotion });
+      }
+      return;
+    }
+    var sr = scroller.getBoundingClientRect();
+    var er = getFirstVisualRect(el);
+    if (!er) return;
+    var maxScroll = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+    var targetTop = clamp((er.top - sr.top) + scroller.scrollTop - (scroller.clientHeight * 0.36), 0, maxScroll);
+    if (forceInstant || state.reduceMotion) {
+      var prevVertBeh = scroller.style.scrollBehavior;
+      scroller.style.scrollBehavior = 'auto';
+      scroller.scrollTop = targetTop;
+      requestAnimationFrame(function () {
+        scroller.style.scrollBehavior = prevVertBeh;
+      });
+    } else {
+      try {
+        scroller.scrollTo({ top: targetTop, behavior: 'smooth' });
+      } catch (e) {
+        scroller.scrollTop = targetTop;
+      }
+    }
+    reportScrollProgress(true);
+  }
+
+  function scrollTtsElementIntoView(el) {
+    if (!el) return;
+    ttsProgrammaticScrollUntil = Date.now() + 750;
+    snapToTtsElement(el, false);
+  }
+
+  function findTtsRangeInBlock(blockEl, snippet) {
+    if (!blockEl || !snippet) return null;
+    var blockText = getPlainText(blockEl);
+    var lowerBlock = blockText.toLowerCase();
+    var target = String(snippet).replace(/\\s+/g, ' ').trim();
+    if (!target) return null;
+    var stripped = target.replace(/[“”"'‘’\\x60\\[\\]()]/g, '').replace(/\\s+/g, ' ').trim();
+    var candidates = [target];
+    if (stripped && stripped !== target) candidates.push(stripped);
+    if (target.length > 56) candidates.push(target.slice(0, 56).trim());
+    var words = target.split(' ');
+    if (words.length >= 8) candidates.push(words.slice(0, 8).join(' '));
+    if (words.length >= 6) candidates.push(words.slice(0, 6).join(' '));
+    if (words.length >= 4) candidates.push(words.slice(0, 4).join(' '));
+    if (words.length >= 3) candidates.push(words.slice(0, 3).join(' '));
+    for (var c = 0; c < candidates.length; c++) {
+      var needle = candidates[c].toLowerCase();
+      if (needle.length < 4) continue;
+      var idx = lowerBlock.indexOf(needle);
+      if (idx >= 0) {
+        return { start: idx, end: Math.min(blockText.length, idx + candidates[c].length) };
+      }
+    }
+    return null;
+  }
+
+  function setTtsHighlight(payload) {
+    // Freeze TTS DOM mutations while selecting or dragging handles so Chromium never drops selection.
+    if (hasActiveDomSelection() || (isPointerDown && window.__paperclipPendingSelection)) {
+      pendingTtsClear = false;
+      pendingTtsPayload = payload || null;
+      return;
+    }
+    clearTtsDomOnly();
+    if (!payload) {
+      ttsActive = false;
+      return;
+    }
+    if (payload.accentBg) {
+      document.documentElement.style.setProperty('--tts-bg', payload.accentBg);
+    }
+    if (payload.accentBorder) {
+      document.documentElement.style.setProperty('--tts-border', payload.accentBorder);
+    }
+
+    var root = getSearchRoot();
+    var snippet = payload.snippet || '';
+    var scrollTarget = null;
+
+    if (snippet) {
+      var index = buildNormalizedTextIndex(root);
+      var searchFrom = Math.max(0, lastTtsMatchEndNormOffset - 120);
+      var found = findFullTtsNormRange(index.norm, snippet, searchFrom);
+      if (found) {
+        lastTtsMatchEndNormOffset = found.end;
+        scrollTarget = wrapNormalizedRange(index, found.start, found.end, 'paperclip-tts-active');
+      }
+    }
+
+    // Fallback to whole block highlight if chunk text couldn't be matched directly (e.g. "Code block skipped.")
+    if (!scrollTarget) {
+      var blockEls = getBlocksByKey(payload.blockKey || '', payload.legacyKey || '');
+      if (blockEls.length > 0) {
+        blockEls[0].classList.add('pc-tts-block');
+        scrollTarget = blockEls[0];
+      }
+    }
+
+    if (!scrollTarget) {
+      ttsActive = false;
+      return;
+    }
+
+    ttsActive = true;
+    if (!ttsFollowPaused && payload.autoScroll !== false) {
+      scrollTtsElementIntoView(scrollTarget);
+    }
+  }
+
+  window.__paperclipSetTtsHighlight = function (payload) {
+    setTtsHighlight(payload);
+  };
+
+  window.__paperclipClearTtsHighlight = function () {
+    if (hasActiveDomSelection() || (isPointerDown && window.__paperclipPendingSelection)) {
+      pendingTtsPayload = null;
+      pendingTtsClear = true;
+      return;
+    }
+    pendingTtsPayload = null;
+    pendingTtsClear = false;
+    clearTtsDomOnly();
+    ttsActive = false;
+    lastTtsMatchEndNormOffset = 0;
+    if (ttsFollowVerifyTimer) {
+      clearTimeout(ttsFollowVerifyTimer);
+      ttsFollowVerifyTimer = null;
+    }
+    if (ttsFollowVerifyTimer2) {
+      clearTimeout(ttsFollowVerifyTimer2);
+      ttsFollowVerifyTimer2 = null;
+    }
+    if (ttsFollowPaused) {
+      ttsFollowPaused = false;
+      post({ type: 'ttsFollowState', paused: false });
+    }
+  };
+
+  window.__paperclipFollowTts = function (hint) {
+    if (ttsFollowVerifyTimer) {
+      clearTimeout(ttsFollowVerifyTimer);
+      ttsFollowVerifyTimer = null;
+    }
+    if (ttsFollowVerifyTimer2) {
+      clearTimeout(ttsFollowVerifyTimer2);
+      ttsFollowVerifyTimer2 = null;
+    }
+    if (scrollIdleTimer) {
+      clearTimeout(scrollIdleTimer);
+      scrollIdleTimer = null;
+    }
+    ttsProgrammaticScrollUntil = Date.now() + 750;
+    var target = findTtsTargetElement(hint);
+    if (!target) {
+      post({ type: 'ttsFollowArrived', arrived: false, currentPage: currentPage, totalPages: totalPages });
+      return;
+    }
+    snapToTtsElement(target, true);
+    // Double post-settle verification (150ms & 320ms): re-snap if trailing native fling moved target off-page.
+    ttsFollowVerifyTimer = setTimeout(function () {
+      ttsFollowVerifyTimer = null;
+      var check1 = findTtsTargetElement(hint) || target;
+      if (check1 && !isElementVisibleInScroller(check1)) {
+        snapToTtsElement(check1, true);
+      }
+    }, 150);
+    ttsFollowVerifyTimer2 = setTimeout(function () {
+      ttsFollowVerifyTimer2 = null;
+      var check2 = findTtsTargetElement(hint) || target;
+      if (check2 && !isElementVisibleInScroller(check2)) {
+        snapToTtsElement(check2, true);
+      }
+      ttsFollowPaused = false;
+      post({
+        type: 'ttsFollowArrived',
+        arrived: true,
+        currentPage: currentPage,
+        totalPages: totalPages
+      });
+    }, 320);
   };
 
   window.__paperclipSearch = function (query, activeIndex) {
@@ -1740,4 +2918,26 @@ export function buildReaderJumpToTopScript(): string {
 
 export function buildReaderAnnotateModeScript(enabled: boolean): string {
   return `window.__paperclipAnnotateMode = ${enabled ? "true" : "false"}; true;`;
+}
+
+export function buildReaderSetTtsHighlightScript(payload: {
+  blockKey?: string;
+  legacyKey?: string;
+  snippet: string;
+  accentBg?: string;
+  accentBorder?: string;
+  autoScroll?: boolean;
+}): string {
+  return `if (window.__paperclipSetTtsHighlight) { window.__paperclipSetTtsHighlight(${safeJsonForScript(payload)}); } true;`;
+}
+
+export function buildReaderClearTtsHighlightScript(): string {
+  return `if (window.__paperclipClearTtsHighlight) { window.__paperclipClearTtsHighlight(); } true;`;
+}
+
+export function buildReaderFollowTtsScript(hint?: {
+  blockKey?: string;
+  snippet?: string;
+}): string {
+  return `if (window.__paperclipFollowTts) { window.__paperclipFollowTts(${safeJsonForScript(hint ?? null)}); } true;`;
 }

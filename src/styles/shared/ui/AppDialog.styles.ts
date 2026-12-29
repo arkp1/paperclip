@@ -22,7 +22,7 @@ export const styles = StyleSheet.create({
     alignSelf: "center",
     paddingHorizontal: spacing[6],
     paddingTop: spacing[6],
-    paddingBottom: spacing[5],
+    paddingBottom: spacing[6],
     gap: spacing[4],
     elevation: 18,
     shadowOffset: { width: 0, height: 14 },
