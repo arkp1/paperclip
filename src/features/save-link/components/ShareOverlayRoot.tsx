@@ -1,12 +1,14 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type ComponentRef,
 } from "react";
 import {
+  AccessibilityInfo,
   ActivityIndicator,
   Animated,
   BackHandler,
@@ -202,13 +204,18 @@ function ShareOverlayContent({
   const activeBookmarkIdRef = useRef<string | null>(null);
   const measuredSheetHeightRef = useRef(INITIAL_SHEET_TRAVEL);
   const reduceMotionRef = useRef(reduceMotion);
-  reduceMotionRef.current = reduceMotion;
+  const entryAnimationRef = useRef<Animated.CompositeAnimation | null>(null);
+  const entryStartedRef = useRef(false);
 
   const backdropOpacity = useRef(new Animated.Value(0)).current;
   const sheetTranslateY = useRef(
     new Animated.Value(reduceMotion ? 0 : INITIAL_SHEET_TRAVEL)
   ).current;
   const sheetOpacity = useRef(new Animated.Value(reduceMotion ? 0 : 1)).current;
+
+  useLayoutEffect(() => {
+    reduceMotionRef.current = reduceMotion;
+  }, [reduceMotion]);
 
   // Keep native Android navigation bar icons matched to the docked sheet fill.
   useEffect(() => {
@@ -257,6 +264,8 @@ function ShareOverlayContent({
       return;
     }
     dismissedRef.current = true;
+    entryAnimationRef.current?.stop();
+    entryAnimationRef.current = null;
     clearAutoDismiss();
     clearNoteFocusTimer();
     dismissKeyboard(noteInputRef.current);
@@ -330,45 +339,98 @@ function ShareOverlayContent({
     [clearAutoDismiss, dismiss]
   );
 
-  // Entry animation on mount: fade scrim only, translate sheet at opacity: 1.
+  // Wait for the OS reduced-motion preference before starting entry so cold
+  // launches with "Remove animations" enabled never play the slide translation.
   useEffect(() => {
-    const useFade = reduceMotionRef.current;
-    if (useFade) {
-      sheetTranslateY.setValue(0);
-      sheetOpacity.setValue(0);
-      Animated.parallel([
+    let active = true;
+    const startEntry = (shouldReduceMotion: boolean) => {
+      if (!active || dismissedRef.current || entryStartedRef.current) {
+        return;
+      }
+      entryStartedRef.current = true;
+      reduceMotionRef.current = shouldReduceMotion;
+
+      if (shouldReduceMotion) {
+        sheetTranslateY.setValue(0);
+        sheetOpacity.setValue(0);
+        const anim = Animated.parallel([
+          Animated.timing(backdropOpacity, {
+            toValue: 1,
+            duration: motion.reduceMotionFade,
+            easing: Easing.out(Easing.quad),
+            useNativeDriver: true,
+          }),
+          Animated.timing(sheetOpacity, {
+            toValue: 1,
+            duration: motion.reduceMotionFade,
+            easing: Easing.out(Easing.quad),
+            useNativeDriver: true,
+          }),
+        ]);
+        entryAnimationRef.current = anim;
+        anim.start(() => {
+          if (entryAnimationRef.current === anim) {
+            entryAnimationRef.current = null;
+          }
+        });
+        return;
+      }
+
+      sheetOpacity.setValue(1);
+      const anim = Animated.parallel([
         Animated.timing(backdropOpacity, {
           toValue: 1,
-          duration: motion.reduceMotionFade,
+          duration: motion.dialogScrimIn,
           easing: Easing.out(Easing.quad),
           useNativeDriver: true,
         }),
-        Animated.timing(sheetOpacity, {
-          toValue: 1,
-          duration: motion.reduceMotionFade,
-          easing: Easing.out(Easing.quad),
+        Animated.timing(sheetTranslateY, {
+          toValue: 0,
+          duration: 240,
+          easing: SHEET_ENTER_EASE,
           useNativeDriver: true,
         }),
-      ]).start();
-      return;
+      ]);
+      entryAnimationRef.current = anim;
+      anim.start(() => {
+        if (entryAnimationRef.current === anim) {
+          entryAnimationRef.current = null;
+        }
+      });
+    };
+
+    if (reduceMotionRef.current) {
+      startEntry(true);
+    } else {
+      void AccessibilityInfo.isReduceMotionEnabled()
+        .then((enabled) => {
+          startEntry(Boolean(enabled));
+        })
+        .catch(() => {
+          startEntry(false);
+        });
     }
 
-    sheetOpacity.setValue(1);
-    Animated.parallel([
-      Animated.timing(backdropOpacity, {
-        toValue: 1,
-        duration: motion.dialogScrimIn,
-        easing: Easing.out(Easing.quad),
-        useNativeDriver: true,
-      }),
-      Animated.timing(sheetTranslateY, {
-        toValue: 0,
-        duration: 240,
-        easing: SHEET_ENTER_EASE,
-        useNativeDriver: true,
-      }),
-    ]).start();
+    return () => {
+      active = false;
+      entryAnimationRef.current?.stop();
+      entryAnimationRef.current = null;
+    };
   }, [backdropOpacity, sheetOpacity, sheetTranslateY]);
+
+  // Cancel any in-flight slide immediately if reduced-motion flips on.
+  useEffect(() => {
+    if (!reduceMotion || dismissedRef.current) {
+      return;
+    }
+    if (entryAnimationRef.current) {
+      entryAnimationRef.current.stop();
+      entryAnimationRef.current = null;
+      sheetTranslateY.setValue(0);
+      sheetOpacity.setValue(1);
+      backdropOpacity.setValue(1);
+    }
+  }, [backdropOpacity, reduceMotion, sheetOpacity, sheetTranslateY]);
 
   useEffect(() => {
     return () => {
@@ -448,13 +510,18 @@ function ShareOverlayContent({
         haptics.success();
         refreshWidgetsSoon();
         if (result.folderId !== null) {
+          setFoldersError(false);
           void getAllFolders()
             .then((list) => {
               if (active) {
                 setFolders(list);
               }
             })
-            .catch(() => undefined);
+            .catch(() => {
+              if (active) {
+                setFoldersError(true);
+              }
+            });
         }
       } else if (result.status === "invalid") {
         setPhase("invalid");
@@ -640,10 +707,37 @@ function ShareOverlayContent({
     () => folders?.find((folder) => folder.id === currentFolderId) ?? null,
     [currentFolderId, folders]
   );
-  const selectedFolderLabel = selectedFolder?.name ?? "Uncategorized";
+  const selectedFolderLabel = useMemo(() => {
+    if (currentFolderId === null) {
+      return "Uncategorized";
+    }
+    if (selectedFolder) {
+      return selectedFolder.name;
+    }
+    if (folders === null) {
+      return foldersError ? "Saved folder" : "Loading folder…";
+    }
+    return "Saved folder";
+  }, [currentFolderId, folders, foldersError, selectedFolder]);
+  const selectedFolderMeta = useMemo(() => {
+    if (currentFolderId === null) {
+      return "No folder";
+    }
+    if (selectedFolder) {
+      return `${selectedFolder.bookmarkCount ?? 0} saved`;
+    }
+    if (folders === null) {
+      return foldersError
+        ? "Folder unavailable · tap to change"
+        : "Checking folder…";
+    }
+    return "Tap to change folder";
+  }, [currentFolderId, folders, foldersError, selectedFolder]);
   const selectedFolderColorKey: FolderColorKey = selectedFolder
     ? (selectedFolder.colorKey ?? pickFolderColorKey(selectedFolder.id))
-    : "butter";
+    : currentFolderId !== null
+      ? pickFolderColorKey(currentFolderId)
+      : "butter";
 
   const canAct =
     bookmarkId !== null && (phase === "saved" || phase === "duplicate");
@@ -704,6 +798,110 @@ function ShareOverlayContent({
     return base;
   }, [folders]);
 
+  const headerRowNode = (
+    <View style={styles.headerRow}>
+      <View
+        style={[
+          styles.statusBadge,
+          { backgroundColor: badgeColors.background },
+        ]}
+        accessible={false}
+        importantForAccessibility="no-hide-descendants"
+      >
+        {phase === "saving" ? (
+          <ActivityIndicator size="small" color={badgeColors.foreground} />
+        ) : (
+          <MaterialCommunityIcons
+            name={isErrorState ? "alert-circle-outline" : "check"}
+            size={24}
+            color={badgeColors.foreground}
+          />
+        )}
+      </View>
+
+      <View style={styles.headerText}>
+        <Text
+          numberOfLines={1}
+          accessibilityRole="header"
+          style={[styles.title, { color: colors.onSurface }]}
+        >
+          {statusTitle}
+        </Text>
+        {!canAct && subtitle ? (
+          <Text
+            numberOfLines={2}
+            style={[styles.subtitle, { color: colors.onSurfaceVariant }]}
+          >
+            {subtitle}
+          </Text>
+        ) : (
+          <Text
+            numberOfLines={1}
+            style={[styles.subtitle, { color: colors.onSurfaceVariant }]}
+          >
+            Adjust folder or add a note below.
+          </Text>
+        )}
+      </View>
+
+      <ExpressivePressable
+        accessibilityRole="button"
+        accessibilityLabel="Close share sheet"
+        rippleVariant="borderless"
+        rippleRadius={21}
+        hitSlop={6}
+        onPress={dismiss}
+        style={styles.closeButton}
+      >
+        <MaterialCommunityIcons
+          name="close"
+          size={22}
+          color={colors.onSurfaceVariant}
+        />
+      </ExpressivePressable>
+    </View>
+  );
+
+  const previewCardNode = canAct ? (
+    <View
+      style={[
+        styles.previewCard,
+        {
+          backgroundColor: tonalSurfaceColor,
+          borderColor: subtleBorderColor,
+          borderWidth: isAmoled ? StyleSheet.hairlineWidth : 0,
+        },
+      ]}
+    >
+      <View
+        style={[
+          styles.previewTile,
+          { backgroundColor: colors.accentContainer },
+        ]}
+      >
+        <MaterialCommunityIcons
+          name="link-variant"
+          size={20}
+          color={colors.onAccentContainer}
+        />
+      </View>
+      <View style={styles.previewCopy}>
+        <Text
+          numberOfLines={1}
+          style={[styles.previewTitle, { color: colors.onSurface }]}
+        >
+          {subtitle || domainLabel}
+        </Text>
+        <Text
+          numberOfLines={1}
+          style={[styles.previewDomain, { color: colors.onSurfaceVariant }]}
+        >
+          {domainLabel || "Saved link"}
+        </Text>
+      </View>
+    </View>
+  ) : null;
+
   return (
     <View style={styles.root} onLayout={onContainerLayout}>
       <StatusBar style={isDark ? "light" : "dark"} />
@@ -757,174 +955,135 @@ function ShareOverlayContent({
           />
         </View>
 
-        <View style={styles.body}>
-          <View style={styles.headerRow}>
-            <View
-              style={[
-                styles.statusBadge,
-                { backgroundColor: badgeColors.background },
-              ]}
-              accessible={false}
-              importantForAccessibility="no-hide-descendants"
+        {canAct && expanded === "note" ? (
+          <View style={[styles.body, styles.constrainedBody]}>
+            <ScrollView
+              style={styles.constrainedScroll}
+              contentContainerStyle={styles.noteScrollContent}
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
             >
-              {phase === "saving" ? (
-                <ActivityIndicator
-                  size="small"
-                  color={badgeColors.foreground}
-                />
-              ) : (
-                <MaterialCommunityIcons
-                  name={isErrorState ? "alert-circle-outline" : "check"}
-                  size={24}
-                  color={badgeColors.foreground}
-                />
-              )}
-            </View>
+              {headerRowNode}
+              {previewCardNode}
 
-            <View style={styles.headerText}>
-              <Text
-                numberOfLines={1}
-                accessibilityRole="header"
-                style={[styles.title, { color: colors.onSurface }]}
-              >
-                {statusTitle}
-              </Text>
-              {!canAct && subtitle ? (
-                <Text
-                  numberOfLines={2}
-                  style={[styles.subtitle, { color: colors.onSurfaceVariant }]}
-                >
-                  {subtitle}
-                </Text>
-              ) : (
-                <Text
-                  numberOfLines={1}
-                  style={[styles.subtitle, { color: colors.onSurfaceVariant }]}
-                >
-                  Adjust folder or add a note below.
-                </Text>
-              )}
-            </View>
-
-            <ExpressivePressable
-              accessibilityRole="button"
-              accessibilityLabel="Close share sheet"
-              rippleVariant="borderless"
-              rippleRadius={21}
-              hitSlop={6}
-              onPress={dismiss}
-              style={styles.closeButton}
-            >
-              <MaterialCommunityIcons
-                name="close"
-                size={22}
-                color={colors.onSurfaceVariant}
-              />
-            </ExpressivePressable>
-          </View>
-
-          {canAct ? (
-            <View
-              style={[
-                styles.previewCard,
-                {
-                  backgroundColor: tonalSurfaceColor,
-                  borderColor: subtleBorderColor,
-                  borderWidth: isAmoled ? StyleSheet.hairlineWidth : 0,
-                },
-              ]}
-            >
-              <View
-                style={[
-                  styles.previewTile,
-                  { backgroundColor: colors.accentContainer },
-                ]}
-              >
-                <MaterialCommunityIcons
-                  name="link-variant"
-                  size={20}
-                  color={colors.onAccentContainer}
-                />
-              </View>
-              <View style={styles.previewCopy}>
-                <Text
-                  numberOfLines={1}
-                  style={[styles.previewTitle, { color: colors.onSurface }]}
-                >
-                  {subtitle || domainLabel}
-                </Text>
-                <Text
-                  numberOfLines={1}
+              <View style={styles.noteFieldWrapper}>
+                <View
                   style={[
-                    styles.previewDomain,
-                    { color: colors.onSurfaceVariant },
+                    styles.noteField,
+                    {
+                      backgroundColor: sheetSurfaceColor,
+                      borderColor: noteFocused
+                        ? colors.primary
+                        : colors.outlineVariant,
+                      borderWidth: noteFocused ? 1.5 : 1,
+                      borderRadius: shapes.inputMultiline,
+                    },
                   ]}
                 >
-                  {domainLabel || "Saved link"}
-                </Text>
-              </View>
-            </View>
-          ) : null}
-
-          {canAct && expanded === "none" ? (
-            <View style={styles.folderSection}>
-              <Text
-                style={[
-                  styles.sectionLabel,
-                  { color: colors.onSurfaceVariant },
-                ]}
-              >
-                Save to folder
-              </Text>
-              <ExpressivePressable
-                accessibilityRole="button"
-                accessibilityLabel={`Save to folder: ${selectedFolderLabel}`}
-                disabled={busyAction}
-                onPress={handleToggleFolders}
-                style={[
-                  styles.folderSelectorRow,
-                  {
-                    backgroundColor: tonalSurfaceColor,
-                    borderColor: subtleBorderColor,
-                    borderWidth: isAmoled ? StyleSheet.hairlineWidth : 0,
-                  },
-                ]}
-              >
-                <PaperFolderIcon
-                  colorKey={selectedFolderColorKey}
-                  iconKey={selectedFolder?.iconKey}
-                  size={36}
-                />
-                <View style={styles.folderCopy}>
                   <Text
-                    numberOfLines={1}
-                    style={[styles.folderName, { color: colors.onSurface }]}
-                  >
-                    {selectedFolderLabel}
-                  </Text>
-                  <Text
-                    numberOfLines={1}
                     style={[
-                      styles.folderMeta,
-                      { color: colors.onSurfaceVariant },
+                      styles.noteFloatingLabel,
+                      {
+                        backgroundColor: sheetSurfaceColor,
+                        color: noteFocused
+                          ? colors.primary
+                          : colors.onSurfaceVariant,
+                      },
                     ]}
                   >
-                    {selectedFolder
-                      ? `${selectedFolder.bookmarkCount ?? 0} saved`
-                      : "No folder"}
+                    Note (optional)
                   </Text>
+                  <TextInput
+                    ref={noteInputRef}
+                    value={noteText}
+                    onChangeText={(value) => {
+                      cancelAutoDismiss();
+                      setNoteText(value);
+                    }}
+                    onFocus={() => {
+                      cancelAutoDismiss();
+                      setNoteFocused(true);
+                    }}
+                    onBlur={() => setNoteFocused(false)}
+                    editable={expanded === "note" && !busyAction}
+                    showSoftInputOnFocus={expanded === "note" && !busyAction}
+                    multiline
+                    placeholder="Why are you saving this?"
+                    placeholderTextColor={colors.onSurfaceVariant}
+                    selectionColor={colors.primary}
+                    cursorColor={colors.primary}
+                    textAlignVertical="top"
+                    accessibilityLabel="Note"
+                    style={[styles.noteInput, { color: colors.onSurface }]}
+                  />
                 </View>
-                <MaterialCommunityIcons
-                  name="chevron-down"
-                  size={22}
-                  color={colors.onSurfaceVariant}
-                />
+              </View>
+
+              {actionError ? (
+                <Text style={[styles.helperText, { color: colors.error }]}>
+                  {actionError}
+                </Text>
+              ) : null}
+            </ScrollView>
+
+            <View style={styles.actionRow}>
+              <ExpressivePressable
+                accessibilityRole="button"
+                accessibilityLabel="Cancel note"
+                onPress={() => {
+                  clearNoteFocusTimer();
+                  dismissKeyboard(noteInputRef.current);
+                  setExpanded("none");
+                }}
+                style={[
+                  styles.pillButton,
+                  styles.flexButton,
+                  { backgroundColor: subtleButtonBg },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.pillButtonLabel,
+                    { color: colors.onSurface },
+                  ]}
+                >
+                  Cancel
+                </Text>
+              </ExpressivePressable>
+              <ExpressivePressable
+                accessibilityRole="button"
+                accessibilityLabel="Save note"
+                disabled={busyAction}
+                onContainerColor={colors.onPrimary}
+                onPress={handleSaveNote}
+                style={[
+                  styles.pillButton,
+                  styles.flexButton,
+                  { backgroundColor: colors.primary },
+                  busyAction ? styles.disabledRow : null,
+                ]}
+              >
+                {busyAction ? (
+                  <ActivityIndicator size="small" color={colors.onPrimary} />
+                ) : (
+                  <Text
+                    style={[
+                      styles.pillButtonLabel,
+                      { color: colors.onPrimary },
+                    ]}
+                  >
+                    Save note
+                  </Text>
+                )}
               </ExpressivePressable>
             </View>
-          ) : null}
+          </View>
+        ) : canAct && expanded === "folder" ? (
+          <View style={[styles.body, styles.constrainedBody]}>
+            {headerRowNode}
+            {previewCardNode}
 
-          {canAct && expanded === "folder" ? (
-            <View style={styles.expandedSection}>
+            <View style={[styles.expandedSection, styles.constrainedScroll]}>
               <View style={styles.expandedHeader}>
                 <Text
                   style={[
@@ -946,7 +1105,7 @@ function ShareOverlayContent({
                 </View>
               ) : (
                 <ScrollView
-                  style={styles.folderList}
+                  style={[styles.folderList, styles.constrainedScroll]}
                   contentContainerStyle={styles.folderListContent}
                   showsVerticalScrollIndicator={false}
                   keyboardShouldPersistTaps="handled"
@@ -1063,226 +1222,176 @@ function ShareOverlayContent({
                   {actionError}
                 </Text>
               ) : null}
-
-              <View
-                style={[
-                  styles.pickerFooter,
-                  { borderTopColor: dividerColor },
-                ]}
-              >
-                <ExpressivePressable
-                  accessibilityRole="button"
-                  accessibilityLabel="Done choosing folder"
-                  onContainerColor={colors.onAccentContainer}
-                  onPress={() => setExpanded("none")}
-                  style={[
-                    styles.pillButton,
-                    styles.fullWidthButton,
-                    { backgroundColor: colors.accentContainer },
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.pillButtonLabel,
-                      { color: colors.onAccentContainer },
-                    ]}
-                  >
-                    Done
-                  </Text>
-                </ExpressivePressable>
-              </View>
             </View>
-          ) : null}
 
-          {canAct && expanded === "note" ? (
-            <View style={styles.expandedSection}>
-              <View style={styles.noteFieldWrapper}>
-                <View
-                  style={[
-                    styles.noteField,
-                    {
-                      backgroundColor: sheetSurfaceColor,
-                      borderColor: noteFocused
-                        ? colors.primary
-                        : colors.outlineVariant,
-                      borderWidth: noteFocused ? 1.5 : 1,
-                      borderRadius: shapes.inputMultiline,
-                    },
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.noteFloatingLabel,
-                      {
-                        backgroundColor: sheetSurfaceColor,
-                        color: noteFocused
-                          ? colors.primary
-                          : colors.onSurfaceVariant,
-                      },
-                    ]}
-                  >
-                    Note (optional)
-                  </Text>
-                  <TextInput
-                    ref={noteInputRef}
-                    value={noteText}
-                    onChangeText={(value) => {
-                      cancelAutoDismiss();
-                      setNoteText(value);
-                    }}
-                    onFocus={() => {
-                      cancelAutoDismiss();
-                      setNoteFocused(true);
-                    }}
-                    onBlur={() => setNoteFocused(false)}
-                    editable={expanded === "note" && !busyAction}
-                    showSoftInputOnFocus={expanded === "note" && !busyAction}
-                    multiline
-                    placeholder="Why are you saving this?"
-                    placeholderTextColor={colors.onSurfaceVariant}
-                    selectionColor={colors.primary}
-                    cursorColor={colors.primary}
-                    textAlignVertical="top"
-                    accessibilityLabel="Note"
-                    style={[styles.noteInput, { color: colors.onSurface }]}
-                  />
-                </View>
-              </View>
-
-              {actionError ? (
-                <Text style={[styles.helperText, { color: colors.error }]}>
-                  {actionError}
-                </Text>
-              ) : null}
-
-              <View style={styles.actionRow}>
-                <ExpressivePressable
-                  accessibilityRole="button"
-                  accessibilityLabel="Cancel note"
-                  onPress={() => {
-                    clearNoteFocusTimer();
-                    dismissKeyboard(noteInputRef.current);
-                    setExpanded("none");
-                  }}
-                  style={[
-                    styles.pillButton,
-                    styles.flexButton,
-                    { backgroundColor: subtleButtonBg },
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.pillButtonLabel,
-                      { color: colors.onSurface },
-                    ]}
-                  >
-                    Cancel
-                  </Text>
-                </ExpressivePressable>
-                <ExpressivePressable
-                  accessibilityRole="button"
-                  accessibilityLabel="Save note"
-                  disabled={busyAction}
-                  onContainerColor={colors.onPrimary}
-                  onPress={handleSaveNote}
-                  style={[
-                    styles.pillButton,
-                    styles.flexButton,
-                    { backgroundColor: colors.primary },
-                    busyAction ? styles.disabledRow : null,
-                  ]}
-                >
-                  {busyAction ? (
-                    <ActivityIndicator size="small" color={colors.onPrimary} />
-                  ) : (
-                    <Text
-                      style={[
-                        styles.pillButtonLabel,
-                        { color: colors.onPrimary },
-                      ]}
-                    >
-                      Save note
-                    </Text>
-                  )}
-                </ExpressivePressable>
-              </View>
-            </View>
-          ) : null}
-
-          {canAct && expanded === "none" ? (
-            <View style={styles.actionRow}>
+            <View
+              style={[
+                styles.pickerFooter,
+                { borderTopColor: dividerColor },
+              ]}
+            >
               <ExpressivePressable
                 accessibilityRole="button"
-                accessibilityLabel={hasNote ? "Edit note" : "Add note"}
-                disabled={busyAction}
+                accessibilityLabel="Done choosing folder"
                 onContainerColor={colors.onAccentContainer}
-                onPress={handleToggleNote}
+                onPress={() => setExpanded("none")}
                 style={[
                   styles.pillButton,
-                  styles.flexButton,
+                  styles.fullWidthButton,
                   { backgroundColor: colors.accentContainer },
                 ]}
               >
-                <MaterialCommunityIcons
-                  name="note-text-outline"
-                  size={18}
-                  color={colors.onAccentContainer}
-                />
                 <Text
-                  numberOfLines={1}
                   style={[
                     styles.pillButtonLabel,
                     { color: colors.onAccentContainer },
-                  ]}
-                >
-                  {hasNote ? "Edit note" : "Add note"}
-                </Text>
-              </ExpressivePressable>
-
-              <ExpressivePressable
-                accessibilityRole="button"
-                accessibilityLabel="Done"
-                onContainerColor={colors.onPrimary}
-                onPress={dismiss}
-                style={[
-                  styles.pillButton,
-                  styles.flexButton,
-                  { backgroundColor: colors.primary },
-                ]}
-              >
-                <Text
-                  numberOfLines={1}
-                  style={[
-                    styles.pillButtonLabel,
-                    { color: colors.onPrimary },
                   ]}
                 >
                   Done
                 </Text>
               </ExpressivePressable>
             </View>
-          ) : null}
+          </View>
+        ) : (
+          <ScrollView
+            style={styles.constrainedScroll}
+            contentContainerStyle={styles.body}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+          >
+            {headerRowNode}
+            {previewCardNode}
 
-          {isErrorState ? (
-            <ExpressivePressable
-              accessibilityRole="button"
-              accessibilityLabel="Close"
-              onContainerColor={colors.onPrimary}
-              onPress={dismiss}
-              style={[
-                styles.pillButton,
-                styles.fullWidthButton,
-                { backgroundColor: colors.primary },
-              ]}
-            >
-              <Text
-                style={[styles.pillButtonLabel, { color: colors.onPrimary }]}
+            {canAct ? (
+              <View style={styles.folderSection}>
+                <Text
+                  style={[
+                    styles.sectionLabel,
+                    { color: colors.onSurfaceVariant },
+                  ]}
+                >
+                  Save to folder
+                </Text>
+                <ExpressivePressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Save to folder: ${selectedFolderLabel}`}
+                  disabled={busyAction}
+                  onPress={handleToggleFolders}
+                  style={[
+                    styles.folderSelectorRow,
+                    {
+                      backgroundColor: tonalSurfaceColor,
+                      borderColor: subtleBorderColor,
+                      borderWidth: isAmoled ? StyleSheet.hairlineWidth : 0,
+                    },
+                  ]}
+                >
+                  <PaperFolderIcon
+                    colorKey={selectedFolderColorKey}
+                    iconKey={selectedFolder?.iconKey}
+                    size={36}
+                  />
+                  <View style={styles.folderCopy}>
+                    <Text
+                      numberOfLines={1}
+                      style={[styles.folderName, { color: colors.onSurface }]}
+                    >
+                      {selectedFolderLabel}
+                    </Text>
+                    <Text
+                      numberOfLines={1}
+                      style={[
+                        styles.folderMeta,
+                        { color: colors.onSurfaceVariant },
+                      ]}
+                    >
+                      {selectedFolderMeta}
+                    </Text>
+                  </View>
+                  <MaterialCommunityIcons
+                    name="chevron-down"
+                    size={22}
+                    color={colors.onSurfaceVariant}
+                  />
+                </ExpressivePressable>
+              </View>
+            ) : null}
+
+            {canAct ? (
+              <View style={styles.actionRow}>
+                <ExpressivePressable
+                  accessibilityRole="button"
+                  accessibilityLabel={hasNote ? "Edit note" : "Add note"}
+                  disabled={busyAction}
+                  onContainerColor={colors.onAccentContainer}
+                  onPress={handleToggleNote}
+                  style={[
+                    styles.pillButton,
+                    styles.flexButton,
+                    { backgroundColor: colors.accentContainer },
+                  ]}
+                >
+                  <MaterialCommunityIcons
+                    name="note-text-outline"
+                    size={18}
+                    color={colors.onAccentContainer}
+                  />
+                  <Text
+                    numberOfLines={1}
+                    style={[
+                      styles.pillButtonLabel,
+                      { color: colors.onAccentContainer },
+                    ]}
+                  >
+                    {hasNote ? "Edit note" : "Add note"}
+                  </Text>
+                </ExpressivePressable>
+
+                <ExpressivePressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Done"
+                  onContainerColor={colors.onPrimary}
+                  onPress={dismiss}
+                  style={[
+                    styles.pillButton,
+                    styles.flexButton,
+                    { backgroundColor: colors.primary },
+                  ]}
+                >
+                  <Text
+                    numberOfLines={1}
+                    style={[
+                      styles.pillButtonLabel,
+                      { color: colors.onPrimary },
+                    ]}
+                  >
+                    Done
+                  </Text>
+                </ExpressivePressable>
+              </View>
+            ) : null}
+
+            {isErrorState ? (
+              <ExpressivePressable
+                accessibilityRole="button"
+                accessibilityLabel="Close"
+                onContainerColor={colors.onPrimary}
+                onPress={dismiss}
+                style={[
+                  styles.pillButton,
+                  styles.fullWidthButton,
+                  { backgroundColor: colors.primary },
+                ]}
               >
-                Close
-              </Text>
-            </ExpressivePressable>
-          ) : null}
-        </View>
+                <Text
+                  style={[styles.pillButtonLabel, { color: colors.onPrimary }]}
+                >
+                  Close
+                </Text>
+              </ExpressivePressable>
+            ) : null}
+          </ScrollView>
+        )}
       </Animated.View>
     </View>
   );
@@ -1317,6 +1426,16 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing[5],
     paddingTop: spacing[1],
     gap: spacing[4],
+  },
+  constrainedBody: {
+    flexShrink: 1,
+  },
+  constrainedScroll: {
+    flexShrink: 1,
+  },
+  noteScrollContent: {
+    gap: spacing[4],
+    paddingBottom: spacing[1],
   },
   headerRow: {
     flexDirection: "row",
