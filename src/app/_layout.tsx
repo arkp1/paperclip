@@ -74,6 +74,9 @@ export default function RootLayout() {
 function ThemedNavigator() {
   const { theme } = useTheme();
   const reduceMotion = useReducedMotion();
+  const defaultAnimation = reduceMotion ? "none" : "ios_from_right";
+  const searchAnimation = reduceMotion ? "none" : "fade";
+  const drillInAnimation = reduceMotion ? "none" : "fade_from_bottom";
   const baseTheme = theme.scheme === "dark" ? DarkTheme : DefaultTheme;
   const navigationTheme = {
     ...baseTheme,
@@ -95,13 +98,41 @@ function ThemedNavigator() {
         <Stack
           screenOptions={{
             headerShown: false,
-            // Android's slide_from_right uses the medium system duration
-            // (~300 ms). ios_from_right is the short system slide (~200 ms),
-            // so collection/search screens open noticeably faster.
-            animation: reduceMotion ? "none" : "ios_from_right",
+            presentation: "card",
+            animation: defaultAnimation,
             contentStyle: { backgroundColor: theme.colors.background },
           }}
-        />
+        >
+          <Stack.Screen name="(main)" />
+          <Stack.Screen
+            name="search"
+            options={{ animation: searchAnimation }}
+          />
+          <Stack.Screen
+            name="folders/[folderId]"
+            options={{ animation: drillInAnimation }}
+          />
+          <Stack.Screen
+            name="folders/private"
+            options={{ animation: drillInAnimation }}
+          />
+          <Stack.Screen
+            name="bookmarks/all"
+            options={{ animation: drillInAnimation }}
+          />
+          <Stack.Screen
+            name="bookmarks/favourites"
+            options={{ animation: drillInAnimation }}
+          />
+          <Stack.Screen
+            name="bookmarks/uncategorized"
+            options={{ animation: drillInAnimation }}
+          />
+          <Stack.Screen
+            name="read/[bookmarkId]"
+            options={{ animation: drillInAnimation }}
+          />
+        </Stack>
         <ReaderAudioHost />
       </View>
     </NavigationThemeProvider>

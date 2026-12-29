@@ -1,11 +1,20 @@
 import { requestWidgetUpdate } from "react-native-android-widget";
 
 import {
-  PaperclipLargeWidget,
-  PaperclipMediumWidget,
-  PaperclipSmallWidget,
+  EditorialSpotlightWidget,
+  MagazineBentoWidget,
+  PaperclipDockWidget,
 } from "@/features/widgets/PaperclipWidgets";
-import { loadWidgetData } from "@/features/widgets/widgetData";
+import {
+  loadWidgetBundle,
+  resolveEffectivePalettes,
+  type WidgetBundle,
+} from "@/features/widgets/widgetData";
+import type {
+  WidgetPalette,
+  WidgetSnapshot,
+  WidgetThemePrefs,
+} from "@/features/widgets/widgetModel";
 
 const widgetNames = [
   "PaperclipSmall",
@@ -13,55 +22,118 @@ const widgetNames = [
   "PaperclipLarge",
 ] as const;
 
+export function renderPaperclipWidgetTree(
+  widgetName: string,
+  snapshot: WidgetSnapshot,
+  palette: WidgetPalette,
+  width: number,
+  height: number
+) {
+  if (widgetName === "PaperclipSmall") {
+    return (
+      <PaperclipDockWidget
+        snapshot={snapshot}
+        palette={palette}
+        width={width}
+        height={height}
+      />
+    );
+  }
+  if (widgetName === "PaperclipMedium") {
+    return (
+      <EditorialSpotlightWidget
+        snapshot={snapshot}
+        palette={palette}
+        width={width}
+        height={height}
+      />
+    );
+  }
+  return (
+    <MagazineBentoWidget
+      snapshot={snapshot}
+      palette={palette}
+      width={width}
+      height={height}
+    />
+  );
+}
+
 let refreshPromise: Promise<void> | null = null;
 let lastRefreshAt = 0;
 let pendingRefresh = false;
+let pendingThemeOverride: WidgetThemePrefs | undefined;
+let debounceTimer: ReturnType<typeof setTimeout> | null = null;
 
-export async function refreshPaperclipWidgets(): Promise<void> {
+export async function refreshPaperclipWidgets(options?: {
+  themePrefs?: WidgetThemePrefs;
+}): Promise<void> {
+  if (options?.themePrefs) {
+    pendingThemeOverride = options.themePrefs;
+  }
   if (refreshPromise) {
+    pendingRefresh = true;
     return refreshPromise;
   }
-  if (Date.now() - lastRefreshAt < 750) {
+  if (Date.now() - lastRefreshAt < 650) {
     pendingRefresh = true;
-    setTimeout(() => {
-      if (pendingRefresh) {
-        pendingRefresh = false;
-        void refreshPaperclipWidgets();
-      }
-    }, 760);
+    if (!debounceTimer) {
+      debounceTimer = setTimeout(() => {
+        debounceTimer = null;
+        if (pendingRefresh) {
+          pendingRefresh = false;
+          const nextOverride = pendingThemeOverride;
+          pendingThemeOverride = undefined;
+          void refreshPaperclipWidgets(
+            nextOverride ? { themePrefs: nextOverride } : undefined
+          );
+        }
+      }, 660);
+    }
     return;
   }
+  const activeOverride = pendingThemeOverride;
+  pendingThemeOverride = undefined;
   pendingRefresh = false;
   lastRefreshAt = Date.now();
-  refreshPromise = performRefresh().finally(() => {
+  refreshPromise = performRefresh(activeOverride).finally(() => {
     refreshPromise = null;
+    if (pendingRefresh) {
+      pendingRefresh = false;
+      const nextOverride = pendingThemeOverride;
+      pendingThemeOverride = undefined;
+      void refreshPaperclipWidgets(
+        nextOverride ? { themePrefs: nextOverride } : undefined
+      );
+    }
   });
   return refreshPromise;
 }
 
-async function performRefresh(): Promise<void> {
-  const data = await loadWidgetData();
+async function performRefresh(themeOverride?: WidgetThemePrefs): Promise<void> {
+  const loaded: WidgetBundle = await loadWidgetBundle();
+  const effectiveThemePrefs = themeOverride ?? loaded.themePrefs;
+  const palettes = resolveEffectivePalettes(effectiveThemePrefs);
+
   await Promise.all(
     widgetNames.map((widgetName) =>
       requestWidgetUpdate({
         widgetName,
-        renderWidget: () => ({
-          light:
-            widgetName === "PaperclipSmall" ? (
-              <PaperclipSmallWidget data={data} theme="light" />
-            ) : widgetName === "PaperclipMedium" ? (
-              <PaperclipMediumWidget data={data} theme="light" />
-            ) : (
-              <PaperclipLargeWidget data={data} theme="light" />
-            ),
-          dark:
-            widgetName === "PaperclipSmall" ? (
-              <PaperclipSmallWidget data={data} theme="dark" />
-            ) : widgetName === "PaperclipMedium" ? (
-              <PaperclipMediumWidget data={data} theme="dark" />
-            ) : (
-              <PaperclipLargeWidget data={data} theme="dark" />
-            ),
+        renderWidget: (widgetInfo) => ({
+          light: renderPaperclipWidgetTree(
+            widgetName,
+            loaded.snapshot,
+            palettes.light,
+            widgetInfo.width,
+            widgetInfo.height
+          ),
+          dark: renderPaperclipWidgetTree(
+            widgetName,
+            loaded.snapshot,
+            palettes.dark,
+            widgetInfo.width,
+            widgetInfo.height
+          ),
         }),
       }).catch(() => undefined)
     )

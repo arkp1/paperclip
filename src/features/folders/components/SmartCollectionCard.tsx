@@ -1,20 +1,12 @@
 import { memo } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
-import Animated, {
-  Easing,
-  cancelAnimation,
-  useAnimatedStyle,
-  useSharedValue,
-  withSpring,
-  withTiming,
-} from "react-native-reanimated";
+import { StyleSheet, View } from "react-native";
 
 import {
   CollectionShapeSurface,
   type CollectionTileShape,
 } from "@/features/folders/components/CollectionShapeBadge";
-import { useReducedMotion } from "@/shared/hooks/useReducedMotion";
 import { AppText } from "@/shared/ui/AppText";
+import { ExpressivePressable } from "@/shared/ui/ExpressivePressable";
 import { MaterialCommunityIcons, type IconName } from "@/shared/ui/icons";
 import { DARK_SURFACE_BASE, mixHex, useTheme } from "@/theme";
 
@@ -32,8 +24,8 @@ type SmartCollectionCardProps = {
   /** Optional privacy-safe status line (e.g. `Locked` / `Unlocked`). */
   statusLabel?: string;
   tone?: SmartCollectionTone;
-  width: number;
-  height: number;
+  width?: number;
+  height?: number;
   onPress: () => void;
 };
 
@@ -41,25 +33,19 @@ type TilePalette = {
   shape: CollectionTileShape;
   fill: string;
   ink: string;
+  badgeFill: string;
+  tileBg: string;
+  tileBorder: string;
   paddingHorizontal: number;
   paddingTop: number;
   paddingBottom: number;
   tiltDeg: number;
 };
 
-const TILE_SPRING = {
-  damping: 18,
-  stiffness: 320,
-  mass: 0.7,
-} as const;
-
-const INK_EXPAND_MS = 280;
-const INK_FADE_MS = 220;
-const INK_MAX_RADIUS = 125;
-
 /**
- * Equalized palette for the 4 M3E shape tiles across Light, non-AMOLED Dark
- * (~22–26% balanced lightness band), and AMOLED modes.
+ * Equalized palette for the 4 M3E smart-collection bento tiles across Light
+ * (`#FFFFFF`), neutral accent-tinted Dark (zero purple cast), and AMOLED
+ * (`#000000`).
  */
 export function getSmartTilePalette(
   tone: SmartCollectionTone,
@@ -70,53 +56,108 @@ export function getSmartTilePalette(
   onAccentContainer: string
 ): TilePalette {
   const isNeutralDark = isDark && !amoled;
+  const isAmoled = isDark && amoled;
+
+  const baseCard = isAmoled
+    ? "#141518"
+    : isNeutralDark
+      ? DARK_SURFACE_BASE.surfaceContainer
+      : "#F4F5F7";
+  const tileBorder = isAmoled
+    ? "rgba(255, 255, 255, 0.09)"
+    : isNeutralDark
+      ? "rgba(255, 255, 255, 0.05)"
+      : "rgba(26, 22, 37, 0.05)";
 
   switch (tone) {
-    case "favorites":
+    case "favorites": {
+      const badgeFill = isNeutralDark
+        ? "#432831"
+        : isAmoled
+          ? "#2B1B20"
+          : "#F7DCE2";
+      const ink = isNeutralDark ? "#F5CDD6" : isDark ? "#F2C6CE" : "#6D2B3A";
       return {
         shape: "cookie9",
-        fill: isNeutralDark ? "#3A242B" : isDark ? "#24181B" : "#F5DDE2",
-        ink: isNeutralDark ? "#F5CDD6" : isDark ? "#F2C6CE" : "#6A2C39",
-        paddingHorizontal: 18,
-        paddingTop: 18,
-        paddingBottom: 18,
+        fill: badgeFill,
+        badgeFill,
+        tileBg: isDark ? baseCard : mixHex("#FFFFFF", "#F7DCE2", 0.36),
+        tileBorder,
+        ink,
+        paddingHorizontal: 10,
+        paddingTop: 10,
+        paddingBottom: 10,
         tiltDeg: 1.5,
       };
-    case "uncategorized":
+    }
+    case "uncategorized": {
+      const badgeFill = isNeutralDark
+        ? "#3B3325"
+        : isAmoled
+          ? "#262119"
+          : "#F0E5D1";
+      const ink = isNeutralDark ? "#EDE0C8" : isDark ? "#E4D7BE" : "#564328";
       return {
         shape: "gem",
-        fill: isNeutralDark ? "#352F23" : isDark ? "#211E18" : "#EEE5D4",
-        ink: isNeutralDark ? "#EDE0C8" : isDark ? "#E4D7BE" : "#524229",
-        paddingHorizontal: 16,
-        paddingTop: 18,
-        paddingBottom: 18,
+        fill: badgeFill,
+        badgeFill,
+        tileBg: isDark ? baseCard : mixHex("#FFFFFF", "#F0E5D1", 0.42),
+        tileBorder,
+        ink,
+        paddingHorizontal: 10,
+        paddingTop: 10,
+        paddingBottom: 10,
         tiltDeg: -1.5,
       };
-    case "private":
+    }
+    case "private": {
+      const badgeFill = isNeutralDark
+        ? "#28303B"
+        : isAmoled
+          ? "#1C2128"
+          : "#E1E7F0";
+      const ink = isNeutralDark ? "#D4DDEF" : isDark ? "#CFD7E6" : "#2B3445";
       return {
         shape: "ghostish",
-        fill: isNeutralDark ? "#252C36" : isDark ? "#191D23" : "#E2E7F0",
-        ink: isNeutralDark ? "#D4DDEF" : isDark ? "#CFD7E6" : "#2C3546",
-        paddingHorizontal: 18,
-        paddingTop: 18,
-        paddingBottom: 26,
+        fill: badgeFill,
+        badgeFill,
+        tileBg: isDark ? baseCard : mixHex("#FFFFFF", "#E1E7F0", 0.45),
+        tileBorder,
+        ink,
+        paddingHorizontal: 10,
+        paddingTop: 10,
+        paddingBottom: 10,
         tiltDeg: 0,
       };
+    }
     case "accent":
-    default:
+    default: {
+      const badgeFill = isNeutralDark
+        ? mixHex(DARK_SURFACE_BASE.surfaceContainer, accentPrimary, 0.22)
+        : isAmoled
+          ? mixHex("#141518", accentPrimary, 0.24)
+          : accentContainer;
       return {
         shape: "squircle",
-        fill: isNeutralDark
-          ? mixHex(DARK_SURFACE_BASE.surfaceContainer, accentPrimary, 0.14)
-          : accentContainer,
+        fill: badgeFill,
+        badgeFill,
+        tileBg: isDark
+          ? isAmoled
+            ? mixHex("#121316", accentPrimary, 0.06)
+            : mixHex(DARK_SURFACE_BASE.surfaceContainer, accentPrimary, 0.06)
+          : mixHex("#FFFFFF", accentContainer, 0.42),
+        tileBorder,
         ink: onAccentContainer,
-        paddingHorizontal: 18,
-        paddingTop: 16,
-        paddingBottom: 16,
+        paddingHorizontal: 10,
+        paddingTop: 10,
+        paddingBottom: 10,
         tiltDeg: 0,
       };
+    }
   }
 }
+
+const BADGE_SIZE = 34;
 
 export const SmartCollectionCard = memo(function SmartCollectionCard({
   icon,
@@ -125,11 +166,10 @@ export const SmartCollectionCard = memo(function SmartCollectionCard({
   statusLabel,
   tone = "accent",
   width,
-  height,
+  height = 80,
   onPress,
 }: SmartCollectionCardProps) {
   const { theme, isDark, amoled } = useTheme();
-  const reduceMotion = useReducedMotion();
   const palette = getSmartTilePalette(
     tone,
     isDark,
@@ -139,161 +179,108 @@ export const SmartCollectionCard = memo(function SmartCollectionCard({
     theme.colors.onAccentContainer
   );
 
-  const scale = useSharedValue(1);
-  const rotate = useSharedValue(0);
-  const inkX = useSharedValue(50);
-  const inkY = useSharedValue(50);
-  const inkRadius = useSharedValue(0);
-  const inkOpacity = useSharedValue(0);
-
-  const inkPeakOpacity = isDark ? 0.16 : 0.08;
-  const inkFill = isDark ? "#FFFFFF" : "#000000";
-
-  const animatedStyle = useAnimatedStyle(() => ({
-    transform: [
-      { scale: scale.value },
-      { rotate: `${rotate.value}deg` },
-    ],
-  }));
-
   const secondaryLabel =
     typeof count === "number"
       ? `${count} ${count === 1 ? "link" : "links"}`
       : statusLabel ?? "";
 
-  const startInk = (locationX: number, locationY: number) => {
-    if (reduceMotion) {
-      return;
-    }
-    const size = Math.min(width, height);
-    if (size <= 0) {
-      return;
-    }
-    const offsetX = (width - size) / 2;
-    const offsetY = (height - size) / 2;
-    const vbX = Math.max(0, Math.min(100, ((locationX - offsetX) / size) * 100));
-    const vbY = Math.max(0, Math.min(100, ((locationY - offsetY) / size) * 100));
-
-    cancelAnimation(inkRadius);
-    cancelAnimation(inkOpacity);
-    inkX.value = vbX;
-    inkY.value = vbY;
-    inkRadius.value = 0;
-    inkOpacity.value = inkPeakOpacity;
-    inkRadius.value = withTiming(INK_MAX_RADIUS, {
-      duration: INK_EXPAND_MS,
-      easing: Easing.out(Easing.cubic),
-    });
-  };
-
-  const endInk = () => {
-    if (reduceMotion) {
-      return;
-    }
-    cancelAnimation(inkOpacity);
-    inkOpacity.value = withTiming(0, {
-      duration: INK_FADE_MS,
-      easing: Easing.out(Easing.cubic),
-    });
-  };
-
   return (
-    <Animated.View style={[{ width, height }, animatedStyle]}>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={`${title}.${secondaryLabel ? ` ${secondaryLabel}.` : ""}`}
-        onPress={onPress}
-        onPressIn={(event) => {
-          if (reduceMotion) {
-            return;
-          }
-          startInk(event.nativeEvent.locationX, event.nativeEvent.locationY);
-          scale.value = withSpring(0.97, TILE_SPRING);
-          if (palette.tiltDeg !== 0) {
-            rotate.value = withSpring(palette.tiltDeg, TILE_SPRING);
-          }
-        }}
-        onPressOut={() => {
-          if (reduceMotion) {
-            return;
-          }
-          endInk();
-          scale.value = withSpring(1, TILE_SPRING);
-          if (palette.tiltDeg !== 0) {
-            rotate.value = withSpring(0, TILE_SPRING);
-          }
-        }}
-        style={{ width, height }}
+    <ExpressivePressable
+      accessibilityRole="button"
+      accessibilityLabel={`${title}.${secondaryLabel ? ` ${secondaryLabel}.` : ""}`}
+      onPress={onPress}
+      rippleVariant="bounded"
+      onContainerColor={palette.ink}
+      style={[
+        styles.tile,
+        {
+          width,
+          height,
+          backgroundColor: palette.tileBg,
+          borderColor: palette.tileBorder,
+          paddingHorizontal: palette.paddingHorizontal,
+          paddingTop: palette.paddingTop,
+          paddingBottom: palette.paddingBottom,
+        },
+      ]}
+    >
+      <View
+        style={styles.badgeWrap}
+        accessible={false}
+        importantForAccessibility="no-hide-descendants"
       >
         <CollectionShapeSurface
           shape={palette.shape}
-          width={width}
-          height={height}
-          fill={palette.fill}
-          inkColor={inkFill}
-          inkX={inkX}
-          inkY={inkY}
-          inkRadius={inkRadius}
-          inkOpacity={inkOpacity}
+          width={BADGE_SIZE}
+          height={BADGE_SIZE}
+          fill={palette.badgeFill}
         />
+        <MaterialCommunityIcons
+          name={icon}
+          size={17}
+          color={palette.ink}
+          style={tone === "private" ? styles.privateGlyphOffset : undefined}
+        />
+      </View>
 
-        <View
-          pointerEvents="none"
-          style={[
-            styles.content,
-            {
-              paddingHorizontal: palette.paddingHorizontal,
-              paddingTop: palette.paddingTop,
-              paddingBottom: palette.paddingBottom,
-            },
-          ]}
+      <View style={styles.copy}>
+        <AppText
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          minimumFontScale={0.85}
+          color={theme.colors.onSurface}
+          style={styles.title}
         >
-          <MaterialCommunityIcons name={icon} size={24} color={palette.ink} />
-
+          {title}
+        </AppText>
+        {secondaryLabel ? (
           <AppText
             numberOfLines={1}
-            adjustsFontSizeToFit
-            minimumFontScale={0.82}
-            color={palette.ink}
-            style={styles.title}
+            color={theme.colors.onSurfaceVariant}
+            style={styles.meta}
           >
-            {title}
+            {secondaryLabel}
           </AppText>
-
-          {secondaryLabel ? (
-            <AppText
-              numberOfLines={1}
-              color={palette.ink}
-              style={styles.meta}
-            >
-              {secondaryLabel}
-            </AppText>
-          ) : null}
-        </View>
-      </Pressable>
-    </Animated.View>
+        ) : null}
+      </View>
+    </ExpressivePressable>
   );
 });
 
 const styles = StyleSheet.create({
-  content: {
+  tile: {
     flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    borderRadius: 22,
+    borderWidth: 1,
+    gap: 8,
+  },
+  badgeWrap: {
+    width: BADGE_SIZE,
+    height: BADGE_SIZE,
     alignItems: "center",
     justifyContent: "center",
-    gap: 5,
+    flexShrink: 0,
+  },
+  privateGlyphOffset: {
+    marginTop: -1,
+  },
+  copy: {
+    flex: 1,
+    justifyContent: "center",
+    gap: 1,
   },
   title: {
-    fontSize: 15,
-    lineHeight: 19,
-    fontWeight: "600",
-    textAlign: "center",
-  },
-  meta: {
     fontSize: 12.5,
     lineHeight: 16,
+    fontWeight: "600",
+    letterSpacing: -0.2,
+  },
+  meta: {
+    fontSize: 12,
+    lineHeight: 15,
     fontWeight: "500",
     fontVariant: ["tabular-nums"],
-    opacity: 0.78,
-    textAlign: "center",
   },
 });

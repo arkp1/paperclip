@@ -28,3 +28,54 @@ index 4a8cf64..1f9c219 100644
          List<String> imageNames = new ArrayList<>();
          for (int i = 0; i < collectionViewItems.size(); i++) {
              CollectionViewItem item = collectionViewItems.get(i);
+diff --git a/node_modules/react-native-android-widget/android/src/main/java/com/reactnativeandroidwidget/builder/widget/ImageWidget.java b/node_modules/react-native-android-widget/android/src/main/java/com/reactnativeandroidwidget/builder/widget/ImageWidget.java
+index 0000000..1111111 100644
+--- a/node_modules/react-native-android-widget/android/src/main/java/com/reactnativeandroidwidget/builder/widget/ImageWidget.java
++++ b/node_modules/react-native-android-widget/android/src/main/java/com/reactnativeandroidwidget/builder/widget/ImageWidget.java
+@@ -49,9 +49,45 @@ public class ImageWidget extends BaseWidget<ImageView> {
+             if (bitmap == null) {
+                 return null;
+             }
+-            return Bitmap.createScaledBitmap(bitmap, width, height, true);
++            int safeW = Math.max(1, width);
++            int safeH = Math.max(1, height);
++            String resizeMode = props.hasKey("resizeMode") ? props.getString("resizeMode") : "contain";
++            if ("cover".equals(resizeMode)) {
++                return centerCropBitmap(bitmap, safeW, safeH);
++            }
++            return Bitmap.createScaledBitmap(bitmap, safeW, safeH, true);
+         } catch (IOException e) {
+             e.printStackTrace();
+             return null;
+         }
+     }
++
++    private Bitmap centerCropBitmap(Bitmap src, int targetW, int targetH) {
++        int srcW = src.getWidth();
++        int srcH = src.getHeight();
++        if (srcW <= 0 || srcH <= 0) {
++            return src;
++        }
++        float targetAspect = (float) targetW / (float) targetH;
++        float srcAspect = (float) srcW / (float) srcH;
++        int cropX = 0;
++        int cropY = 0;
++        int cropW = srcW;
++        int cropH = srcH;
++        if (srcAspect > targetAspect) {
++            cropW = Math.max(1, Math.round(srcH * targetAspect));
++            cropX = Math.max(0, (srcW - cropW) / 2);
++        } else if (srcAspect < targetAspect) {
++            cropH = Math.max(1, Math.round(srcW / targetAspect));
++            cropY = Math.max(0, (srcH - cropH) / 2);
++        }
++        Bitmap cropped = Bitmap.createBitmap(src, cropX, cropY, cropW, cropH);
++        if (cropped.getWidth() == targetW && cropped.getHeight() == targetH) {
++            return cropped;
++        }
++        Bitmap scaled = Bitmap.createScaledBitmap(cropped, targetW, targetH, true);
++        if (cropped != src && cropped != scaled) {
++            cropped.recycle();
++        }
++        return scaled;
++    }

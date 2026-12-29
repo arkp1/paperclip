@@ -6,6 +6,7 @@
  * changed.
  */
 let libraryRevision = 1;
+const listeners = new Set<() => void>();
 
 export function getLibraryRevision(): number {
   return libraryRevision;
@@ -13,5 +14,19 @@ export function getLibraryRevision(): number {
 
 export function bumpLibraryRevision(): number {
   libraryRevision += 1;
+  for (const listener of listeners) {
+    listener();
+  }
   return libraryRevision;
+}
+
+/**
+ * Subscribes to every local library mutation (bookmarks, folders, vault
+ * transfers, backup imports, annotations, and reading progress).
+ */
+export function subscribeLibraryRevision(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
 }
