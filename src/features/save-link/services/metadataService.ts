@@ -1129,7 +1129,9 @@ function parseMetadata(html: string, fallbackUrl: string): LinkMetadata {
     readLinkHref(html, "image_src");
   const canonicalCandidate =
     readLinkHref(html, "canonical") ?? readMetaContent(html, "og:url");
-  const canonicalUrl = readSafeRemoteUrl(canonicalCandidate, fallbackUrl);
+  const canonicalUrl =
+    readSafeRemoteUrl(canonicalCandidate, fallbackUrl) ??
+    (isSafeRemoteHttpUrl(fallbackUrl) ? fallbackUrl : null);
 
   return {
     title: truncate(ogTitle ?? documentTitle, MAX_TITLE_LENGTH),

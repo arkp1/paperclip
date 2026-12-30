@@ -23,6 +23,13 @@ import { emitBookmarkChanged } from "@/features/bookmarks/services/bookmarkEvent
 import { isReadableArticleUrl } from "@/features/reader/utils/isReadableArticleUrl";
 import {
   cleanExtractedText,
+  convertDoubleBrToParagraphs,
+  extractNyTimesPreloadedBlocks,
+  isAccessCheckBoilerplate,
+  isBotChallengeHtml,
+  isNyTimesHost,
+  isShortlinkHost,
+  shouldRejectRootLandingPage,
   stripHiddenElements,
 } from "@/features/reader/utils/cleanArticleHtml";
 import { isVideoMediaUrl } from "@/features/reader/utils/readerWebViewHtml";
@@ -106,7 +113,9 @@ export async function loadArticle(
 
   let fetched: CachedArticle;
   try {
-    fetched = await fetchArticle(bookmark.originalUrl);
+    fetched = await fetchArticle(bookmark.originalUrl, (finalUrl) => {
+      void backfillCanonicalUrl(bookmarkId, finalUrl);
+    });
   } catch (error) {
     const stale = await getCachedArticle(bookmarkId, true);
     if (stale) {
@@ -373,20 +382,6 @@ function countArticleWords(blocks: ArticleBlock[]): number {
   );
 }
 
-function isBotChallengeHtml(html: string): boolean {
-  const sample = html.slice(0, 60_000);
-  return (
-    /\bjust a moment\b/i.test(sample) ||
-    /cf-browser-verification|cf_chl_opt|challenge-platform/i.test(sample) ||
-    /captcha-delivery\.com|\bdatadome\b/i.test(sample) ||
-    /\bpx-captcha\b|_pxCaptcha/i.test(sample) ||
-    /\bg-recaptcha\b|\bhcaptcha\b/i.test(sample) ||
-    /please enable javascript|enable javascript to continue|javascript is required|turn on javascript/i.test(
-      sample
-    )
-  );
-}
-
 function pickJsonLdImage(value: unknown): string | null {
   if (typeof value === "string") {
     return value;
@@ -619,7 +614,43 @@ export async function saveWebViewExtractedArticle(
   return article;
 }
 
-async function fetchArticle(url: string): Promise<CachedArticle> {
+async function backfillCanonicalUrl(
+  bookmarkId: string,
+  finalUrl: string
+): Promise<void> {
+  if (!isSafeRemoteHttpUrl(finalUrl)) {
+    return;
+  }
+  await withPrivacyWriteLock(async () => {
+    if ((await getBookmarkPrivacy(bookmarkId)) !== "public") {
+      return;
+    }
+    const current = await getReadableBookmarkById(bookmarkId);
+    if (!current || current.originalUrl === finalUrl) {
+      return;
+    }
+    const shouldUpdate =
+      !current.canonicalUrl || isShortlinkHost(current.canonicalUrl);
+    if (!shouldUpdate || current.canonicalUrl === finalUrl) {
+      return;
+    }
+    await updateBookmarkMetadata(bookmarkId, {
+      title: null,
+      description: null,
+      sourceName: null,
+      canonicalUrl: finalUrl,
+      previewStatus: current.previewStatus,
+      previewFetchedAt: Date.now(),
+      previewImagePath: current.previewImagePath,
+    });
+    emitBookmarkChanged(bookmarkId);
+  }).catch(() => undefined);
+}
+
+async function fetchArticle(
+  url: string,
+  onResolvedUrl?: (finalUrl: string) => void
+): Promise<CachedArticle> {
   assertFetchableArticleUrl(url);
 
   const controller = new AbortController();
@@ -630,6 +661,10 @@ async function fetchArticle(url: string): Promise<CachedArticle> {
       signal: controller.signal,
       headers: BROWSER_HTML_HEADERS,
     });
+
+    if (finalUrl !== url && isSafeRemoteHttpUrl(finalUrl)) {
+      onResolvedUrl?.(finalUrl);
+    }
 
     if (
       response.status === 401 ||
@@ -657,9 +692,45 @@ async function fetchArticle(url: string): Promise<CachedArticle> {
       MAX_HTML_CHARACTERS
     );
 
-    const htmlBlocks = extractBlocks(html, finalUrl);
+    const isNyTimes = isNyTimesHost(finalUrl);
+    const htmlBlocks = extractBlocks(html, finalUrl).filter((block) =>
+      block.type === "image"
+        ? true
+        : !(isNyTimes && isAccessCheckBoilerplate(block.text))
+    );
     let blocks = htmlBlocks;
     let wordCount = countArticleWords(blocks);
+
+    if (isNyTimes) {
+      const preloadedBlocks = extractNyTimesPreloadedBlocks(html);
+      if (preloadedBlocks && preloadedBlocks.length > 0) {
+        const preloadedWordCount = countArticleWords(preloadedBlocks);
+        if (
+          wordCount < MIN_ARTICLE_WORDS
+            ? preloadedWordCount > wordCount
+            : preloadedWordCount > wordCount * 1.5
+        ) {
+          blocks = preloadedBlocks;
+          wordCount = preloadedWordCount;
+        }
+      }
+    }
+
+    if (wordCount < MIN_ARTICLE_WORDS && !isBotChallengeHtml(html)) {
+      const convertedHtml = convertDoubleBrToParagraphs(html);
+      if (convertedHtml !== html) {
+        const brBlocks = extractBlocks(convertedHtml, finalUrl).filter((block) =>
+          block.type === "image"
+            ? true
+            : !(isNyTimes && isAccessCheckBoilerplate(block.text))
+        );
+        const brWords = countArticleWords(brBlocks);
+        if (brWords > wordCount) {
+          blocks = brBlocks;
+          wordCount = brWords;
+        }
+      }
+    }
 
     if (wordCount < MIN_ARTICLE_WORDS) {
       const jsonLd = extractJsonLdArticle(html, finalUrl);
@@ -677,6 +748,10 @@ async function fetchArticle(url: string): Promise<CachedArticle> {
       throw new NeedsWebViewError(
         `Insufficient article text (${wordCount} words).`
       );
+    }
+
+    if (shouldRejectRootLandingPage(finalUrl, html, blocks)) {
+      throw new Error("This link is not an article page.");
     }
 
     if (!blocks.some((block) => block.type === "image")) {

@@ -209,9 +209,47 @@ export function isCodeHostUrl(rawUrl: string | null | undefined): boolean {
   return CODE_HOST_DOMAINS.includes(host as (typeof CODE_HOST_DOMAINS)[number]);
 }
 
+const LIKELY_ARTICLE_HOSTS = new Set([
+  "nytimes.com",
+  "mobile.nytimes.com",
+  "cn.nytimes.com",
+  "es.nytimes.com",
+  "nl.nytimes.com",
+]);
+
+const NYTIMES_NON_ARTICLE_SEGMENT =
+  /\/(?:interactive|live|video|videos|games|crosswords|puzzles|recipes|slideshow|podcasts|section|wirecutter|athletic|audio|graphics|spotlight)\//i;
+
+const NYTIMES_ARTICLE_PATH = /^\/\d{4}\/\d{2}\/\d{2}\/.+\.html$/i;
+
+/**
+ * Matches well-known news article URLs whose initial Tier 1 fetch may be
+ * blocked by bot challenges (e.g. DataDome 403 on NYTimes) so Smart mode
+ * opens them in Reader where Tier 2 WebView extraction can run instead of
+ * bypassing directly to the external browser.
+ *
+ * Intentionally excludes homepages, section indexes, interactive tools,
+ * live blogs, games, recipes, podcasts, and unexpanded shortlinks.
+ */
+export function isLikelyArticleUrl(rawUrl: string | null | undefined): boolean {
+  const url = parseHttpUrl(rawUrl);
+  if (!url) {
+    return false;
+  }
+  const host = normalizeHostname(url.hostname);
+  if (!LIKELY_ARTICLE_HOSTS.has(host)) {
+    return false;
+  }
+  const path = url.pathname;
+  if (!NYTIMES_ARTICLE_PATH.test(path)) {
+    return false;
+  }
+  return !NYTIMES_NON_ARTICLE_SEGMENT.test(path);
+}
+
 /**
  * Deterministic, read-time link classifier.
- * Priority: Video -> Code Host Link -> Extracted Article Body -> Social/Post Domain -> Fallback Link.
+ * Priority: Video -> Code Host Link -> Extracted Article Body -> Social/Post Domain -> Likely Article URL (when unextracted) -> Fallback Link.
  */
 export function classifyLink(bookmark: ClassifiableLink): LinkType {
   if (
@@ -244,6 +282,14 @@ export function classifyLink(bookmark: ClassifiableLink): LinkType {
     (!originalParsed && !canonicalParsed && isPostDomain(bookmark.domain))
   ) {
     return "post";
+  }
+
+  if (
+    bookmark.wordCount == null &&
+    (isLikelyArticleUrl(bookmark.originalUrl) ||
+      isLikelyArticleUrl(bookmark.canonicalUrl))
+  ) {
+    return "article";
   }
 
   return "link";
