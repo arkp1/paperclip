@@ -8,10 +8,16 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { AppState } from "react-native";
 import * as Speech from "expo-speech";
 
 import { getSetting, setSetting } from "@/core/preferences/appSettingsRepository";
 import { saveReadingProgress } from "@/features/reader/services/readingProgressService";
+import {
+  isNativeAndroidTtsAvailable,
+  PaperclipTts,
+  type NativeTtsStateEvent,
+} from "@/native/PaperclipTts";
 import {
   buildTtsChunks,
   clampTtsRate,
@@ -108,11 +114,18 @@ async function loadVoicesOnce(force = false): Promise<Speech.Voice[]> {
 
   const task = (async () => {
     try {
-      let available = await Speech.getAvailableVoicesAsync();
+      const fetchVoices = async (): Promise<Speech.Voice[]> => {
+        if (isNativeAndroidTtsAvailable()) {
+          const nativeVoices = await PaperclipTts.getVoices();
+          return nativeVoices as unknown as Speech.Voice[];
+        }
+        return await Speech.getAvailableVoicesAsync();
+      };
+      let available = await fetchVoices();
       // Android TTS engines frequently return [] on the very first cold-start call.
       if (!Array.isArray(available) || available.length === 0) {
         await new Promise((resolve) => setTimeout(resolve, 300));
-        available = await Speech.getAvailableVoicesAsync();
+        available = await fetchVoices();
       }
       const sorted = sortAndFilterVoices(
         Array.isArray(available) ? available : [],
@@ -192,6 +205,8 @@ export function ReaderAudioProvider({ children }: { children: ReactNode }) {
   const lastPersistedChunkRef = useRef(-1);
   const lastPersistedTrackIdRef = useRef<string | null>(null);
   const voicesLoadedRef = useRef(false);
+  const nativeTrackActiveRef = useRef(false);
+  const useNativeAndroidTts = useMemo(() => isNativeAndroidTtsAvailable(), []);
 
   trackRef.current = track;
   speakingRef.current = speaking;
@@ -279,6 +294,119 @@ export function ReaderAudioProvider({ children }: { children: ReactNode }) {
     }).catch(() => undefined);
   }, []);
 
+  const applyNativeStateSnapshot = useCallback(
+    (snapshot: NativeTtsStateEvent) => {
+      const sameTrack =
+        Boolean(snapshot.articleId) &&
+        snapshot.articleId === trackRef.current?.id;
+      nativeTrackActiveRef.current =
+        sameTrack &&
+        (snapshot.status === "playing" || snapshot.status === "paused");
+
+      if (sameTrack) {
+        const { chunks } = chunksRef.current;
+        if (chunks.length > 0) {
+          const clampedIdx = Math.max(
+            0,
+            Math.min(chunks.length - 1, snapshot.chunkIndex)
+          );
+          if (clampedIdx !== chunkIndexRef.current) {
+            chunkIndexRef.current = clampedIdx;
+            charInChunkRef.current = 0;
+            setCurrentChunkIndex(clampedIdx);
+            setCharInChunk(0);
+          }
+        }
+        setSpeaking(snapshot.isPlaying);
+        if (snapshot.status === "error") {
+          setSpeechError(true);
+        } else if (snapshot.status === "playing") {
+          setSpeechError(false);
+        }
+        if (
+          snapshot.status === "paused" ||
+          snapshot.status === "completed" ||
+          snapshot.status === "stopped"
+        ) {
+          persistProgressSnapshot(true);
+        }
+      } else if (snapshot.status === "idle" || snapshot.status === "stopped") {
+        setSpeaking(false);
+      }
+
+      setPreviewingVoiceId(snapshot.previewingVoiceId ?? null);
+
+      const nextSleepMode = snapshot.sleepTimerMode ?? "off";
+      sleepModeRef.current = nextSleepMode;
+      setSleepTimerMode(nextSleepMode);
+      if (
+        nextSleepMode !== "off" &&
+        nextSleepMode !== "end" &&
+        typeof snapshot.sleepTimerRemainingMs === "number" &&
+        snapshot.sleepTimerRemainingMs > 0
+      ) {
+        sleepDeadlineRef.current = Date.now() + snapshot.sleepTimerRemainingMs;
+        setSleepTimerRemainingMs(snapshot.sleepTimerRemainingMs);
+      } else {
+        sleepDeadlineRef.current = null;
+        setSleepTimerRemainingMs(null);
+      }
+    },
+    [persistProgressSnapshot]
+  );
+
+  // Subscribe to native Android TTS + MediaSession events and re-sync on foreground return.
+  useEffect(() => {
+    if (!useNativeAndroidTts) {
+      return;
+    }
+
+    const stateSub = PaperclipTts.onStateChange((event) => {
+      applyNativeStateSnapshot(event);
+    });
+    const chunkSub = PaperclipTts.onChunkChange((event) => {
+      if (!event.articleId || event.articleId !== trackRef.current?.id) {
+        return;
+      }
+      const { chunks } = chunksRef.current;
+      if (chunks.length === 0) return;
+      const nextIdx = Math.max(0, Math.min(chunks.length - 1, event.chunkIndex));
+      chunkIndexRef.current = nextIdx;
+      charInChunkRef.current = 0;
+      setCurrentChunkIndex(nextIdx);
+      setCharInChunk(0);
+      if (nextIdx > 0 && nextIdx % DB_PROGRESS_CHUNK_INTERVAL === 0) {
+        persistProgressSnapshot(false);
+      }
+    });
+    const errorSub = PaperclipTts.onError((event) => {
+      if (event.articleId && event.articleId !== trackRef.current?.id) {
+        return;
+      }
+      setSpeaking(false);
+      setSpeechError(true);
+    });
+
+    const appStateSub = AppState.addEventListener("change", (nextState) => {
+      if (nextState === "active") {
+        void PaperclipTts.getPlaybackState()
+          .then((snapshot) => {
+            if (snapshot) {
+              applyNativeStateSnapshot(snapshot);
+            }
+          })
+          .catch(() => undefined);
+      }
+    });
+
+    return () => {
+      stateSub?.remove();
+      chunkSub?.remove();
+      errorSub?.remove();
+      appStateSub.remove();
+    };
+  }, [applyNativeStateSnapshot, persistProgressSnapshot, useNativeAndroidTts]);
+
   const stopSpeechInternal = useCallback((persist = true) => {
     playbackGenerationRef.current += 1;
     previewGenerationRef.current += 1;
@@ -288,8 +416,12 @@ export function ReaderAudioProvider({ children }: { children: ReactNode }) {
     if (persist) {
       persistProgressSnapshot(true);
     }
+    if (useNativeAndroidTts) {
+      PaperclipTts.pause();
+      return;
+    }
     void Speech.stop().catch(() => undefined);
-  }, [persistProgressSnapshot]);
+  }, [persistProgressSnapshot, useNativeAndroidTts]);
 
   const speakFrom = useCallback(
     (index: number, startChar: number, generation: number) => {
@@ -372,6 +504,40 @@ export function ReaderAudioProvider({ children }: { children: ReactNode }) {
 
   const startFrom = useCallback(
     (index: number, startChar = 0) => {
+      if (useNativeAndroidTts) {
+        const activeTrack = trackRef.current;
+        const { chunks } = chunksRef.current;
+        if (!activeTrack || chunks.length === 0) return;
+        setSpeechError(false);
+        setPreviewingVoiceId(null);
+        setSpeaking(true);
+        const safeIndex = Math.max(0, Math.min(chunks.length - 1, index));
+        chunkIndexRef.current = safeIndex;
+        charInChunkRef.current = 0;
+        setCurrentChunkIndex(safeIndex);
+        setCharInChunk(0);
+        void PaperclipTts.ensureNotificationPermissionOnce();
+        if (nativeTrackActiveRef.current) {
+          PaperclipTts.seekToChunk(safeIndex);
+          PaperclipTts.resume();
+        } else {
+          nativeTrackActiveRef.current = true;
+          PaperclipTts.playArticle({
+            articleId: activeTrack.id,
+            title: activeTrack.title,
+            domain: activeTrack.domain ?? "",
+            coverUrl: activeTrack.isPrivate ? null : activeTrack.coverUri ?? null,
+            isPrivate: Boolean(activeTrack.isPrivate),
+            chunks: chunks.map((chunk) => chunk.text),
+            startIndex: safeIndex,
+            rate: rateRef.current,
+            voiceId: voiceRef.current,
+            autoStart: true,
+          });
+        }
+        return;
+      }
+
       setSpeechError(false);
       setPreviewingVoiceId(null);
       previewGenerationRef.current += 1;
@@ -389,7 +555,7 @@ export function ReaderAudioProvider({ children }: { children: ReactNode }) {
           speakFrom(index, startChar, generation);
         });
     },
-    [speakFrom]
+    [speakFrom, useNativeAndroidTts]
   );
 
   const pause = useCallback(() => {
@@ -437,13 +603,27 @@ export function ReaderAudioProvider({ children }: { children: ReactNode }) {
       setCurrentChunkIndex(nextIndex);
       setCharInChunk(nextChar);
 
+      if (useNativeAndroidTts) {
+        if (nativeTrackActiveRef.current) {
+          PaperclipTts.seekToChunk(nextIndex);
+          if (speakingRef.current) {
+            PaperclipTts.resume();
+          }
+        } else if (speakingRef.current) {
+          startFrom(nextIndex, 0);
+        } else {
+          persistProgressSnapshot(false);
+        }
+        return;
+      }
+
       if (speakingRef.current) {
         startFrom(nextIndex, nextChar);
       } else {
         persistProgressSnapshot(false);
       }
     },
-    [persistProgressSnapshot, startFrom]
+    [persistProgressSnapshot, startFrom, useNativeAndroidTts]
   );
 
   const seekBy = useCallback(
@@ -476,11 +656,16 @@ export function ReaderAudioProvider({ children }: { children: ReactNode }) {
       setRateState(clamped);
       void setSetting("tts_rate", String(clamped)).catch(() => undefined);
 
+      if (useNativeAndroidTts) {
+        PaperclipTts.setRate(clamped);
+        return;
+      }
+
       if (speakingRef.current) {
         startFrom(chunkIndexRef.current, charInChunkRef.current);
       }
     },
-    [startFrom]
+    [startFrom, useNativeAndroidTts]
   );
 
   const setVoice = useCallback(
@@ -490,11 +675,16 @@ export function ReaderAudioProvider({ children }: { children: ReactNode }) {
       setVoiceIdentifier(normalized);
       void setSetting("tts_voice", normalized ?? "").catch(() => undefined);
 
+      if (useNativeAndroidTts) {
+        PaperclipTts.setVoice(normalized);
+        return;
+      }
+
       if (speakingRef.current) {
         startFrom(chunkIndexRef.current, charInChunkRef.current);
       }
     },
-    [startFrom]
+    [startFrom, useNativeAndroidTts]
   );
 
   const refreshVoices = useCallback(async (force = false) => {
@@ -535,6 +725,20 @@ export function ReaderAudioProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const previewVoice = useCallback((voice: Speech.Voice | null) => {
+    const targetId = voice?.identifier ?? "__default__";
+    if (useNativeAndroidTts) {
+      if (speakingRef.current) {
+        setSpeaking(false);
+      }
+      setPreviewingVoiceId(targetId);
+      PaperclipTts.previewVoice(
+        PREVIEW_SAMPLE_TEXT,
+        voice?.identifier ?? null,
+        rateRef.current
+      );
+      return;
+    }
+
     // Pause active article playback cleanly without changing its position.
     if (speakingRef.current) {
       playbackGenerationRef.current += 1;
@@ -543,7 +747,6 @@ export function ReaderAudioProvider({ children }: { children: ReactNode }) {
     }
     previewGenerationRef.current += 1;
     const gen = previewGenerationRef.current;
-    const targetId = voice?.identifier ?? "__default__";
     setPreviewingVoiceId(targetId);
 
     void Speech.stop()
@@ -574,7 +777,7 @@ export function ReaderAudioProvider({ children }: { children: ReactNode }) {
           setPreviewingVoiceId(null);
         }
       });
-  }, []);
+  }, [useNativeAndroidTts]);
 
   const setSleepTimer = useCallback((mode: SleepTimerMode) => {
     sleepModeRef.current = mode;
@@ -583,11 +786,17 @@ export function ReaderAudioProvider({ children }: { children: ReactNode }) {
     if (!option || option.durationMs === null) {
       sleepDeadlineRef.current = null;
       setSleepTimerRemainingMs(null);
+      if (useNativeAndroidTts) {
+        PaperclipTts.setSleepTimer(mode, null);
+      }
       return;
     }
     sleepDeadlineRef.current = Date.now() + option.durationMs;
     setSleepTimerRemainingMs(option.durationMs);
-  }, []);
+    if (useNativeAndroidTts) {
+      PaperclipTts.setSleepTimer(mode, option.durationMs);
+    }
+  }, [useNativeAndroidTts]);
 
   // Sleep timer live countdown tick.
   useEffect(() => {
@@ -608,13 +817,15 @@ export function ReaderAudioProvider({ children }: { children: ReactNode }) {
         sleepDeadlineRef.current = null;
         setSleepTimerRemainingMs(null);
         setSleepTimerMode("off");
-        stopSpeechInternal(true);
+        if (!useNativeAndroidTts) {
+          stopSpeechInternal(true);
+        }
         return;
       }
       setSleepTimerRemainingMs(remaining);
     }, 1000);
     return () => clearInterval(timer);
-  }, [sleepTimerMode, stopSpeechInternal]);
+  }, [sleepTimerMode, stopSpeechInternal, useNativeAndroidTts]);
 
   const play = useCallback(
     (next: ReaderAudioTrack, options?: { autoStart?: boolean }) => {
@@ -627,6 +838,7 @@ export function ReaderAudioProvider({ children }: { children: ReactNode }) {
       }
 
       stopSpeechInternal(Boolean(trackRef.current));
+      nativeTrackActiveRef.current = false;
       setSpeechError(false);
 
       const inputs: TtsBlockInput[] =
@@ -668,7 +880,15 @@ export function ReaderAudioProvider({ children }: { children: ReactNode }) {
   );
 
   const clear = useCallback(() => {
-    stopSpeechInternal(true);
+    if (useNativeAndroidTts) {
+      persistProgressSnapshot(true);
+      nativeTrackActiveRef.current = false;
+      setSpeaking(false);
+      setPreviewingVoiceId(null);
+      PaperclipTts.stop();
+    } else {
+      stopSpeechInternal(true);
+    }
     setExpanded(false);
     setSleepTimerMode("off");
     setSleepTimerRemainingMs(null);
@@ -680,7 +900,7 @@ export function ReaderAudioProvider({ children }: { children: ReactNode }) {
     setCurrentChunkIndex(0);
     setCharInChunk(0);
     setSpeechError(false);
-  }, [stopSpeechInternal]);
+  }, [persistProgressSnapshot, stopSpeechInternal, useNativeAndroidTts]);
 
   // Stop speech and flush reading progress cleanly when unmounted.
   useEffect(() => {
@@ -689,9 +909,11 @@ export function ReaderAudioProvider({ children }: { children: ReactNode }) {
       previewGenerationRef.current += 1;
       cancelledRef.current = true;
       persistProgressSnapshot(true);
-      void Speech.stop().catch(() => undefined);
+      if (!useNativeAndroidTts) {
+        void Speech.stop().catch(() => undefined);
+      }
     };
-  }, [persistProgressSnapshot]);
+  }, [persistProgressSnapshot, useNativeAndroidTts]);
 
   const timings = useMemo(
     () =>
