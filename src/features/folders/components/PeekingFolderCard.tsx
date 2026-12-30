@@ -1,6 +1,17 @@
 import { Image } from "expo-image";
-import { memo, useCallback, useMemo, useState } from "react";
-import { StyleSheet, View } from "react-native";
+import { memo, useCallback, useEffect, useId, useMemo, useState } from "react";
+import {
+  StyleSheet,
+  useWindowDimensions,
+  View,
+  type LayoutChangeEvent,
+} from "react-native";
+import Animated, {
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+} from "react-native-reanimated";
+import Svg, { Defs, LinearGradient, Path, Rect, Stop } from "react-native-svg";
 
 import { resolvePreviewImageUri } from "@/core/files/previewFileStore";
 import { resolveFolderIconName } from "@/features/folders/folderIcons";
@@ -10,6 +21,7 @@ import {
   resolveFolderPreviewPaths,
   type FolderPreviewEntry,
 } from "@/features/folders/utils/folderPreviewMap";
+import { useReducedMotion } from "@/shared/hooks/useReducedMotion";
 import { AppText } from "@/shared/ui/AppText";
 import { ExpressivePressable } from "@/shared/ui/ExpressivePressable";
 import { MaterialCommunityIcons } from "@/shared/ui/icons";
@@ -19,6 +31,7 @@ import {
   hexToRgba,
   mixHex,
   pickFolderColorKey,
+  spacing,
   useTheme,
 } from "@/theme";
 
@@ -35,105 +48,144 @@ type PeekingFolderCardProps = {
 type VariantMetrics = {
   totalHeight: number;
   outerRadius: number;
-  tabHeight: number;
-  backTop: number;
-  tabWidthRatio: `${number}%`;
+  tabTopRadius: number;
+  shoulderRadius: number;
+  shoulderDrop: number;
+  tabWidthRatio: number;
+  filletWidth: number;
   pocketHeight: number;
-  pocketTopRadius: number;
-  thumbWidth: number;
-  thumbHeight: number;
+  creaseHeight: number;
   thumbRadius: number;
   thumbBaseTop: number;
+  singleWidthRatio: number;
+  singleHeight: number;
+  pairWidthRatio: number;
+  pairHeight: number;
+  pairSpreadRatio: number;
+  triSideWidthRatio: number;
+  triSideHeight: number;
+  triCenterWidthRatio: number;
+  triCenterHeight: number;
+  triSpreadRatio: number;
+  triSideDropY: number;
   badgeSize: number;
   badgeRadius: number;
   badgeIconSize: number;
   pocketPadX: number;
   pocketPadTop: number;
   pocketPadBottom: number;
+  copyGap: number;
   titleFontSize: number;
   titleLineHeight: number;
   metaFontSize: number;
   metaLineHeight: number;
-  spreadX: number;
-  sideDropY: number;
-  pairSpreadX: number;
-  singleSlipOffsetX: number;
   emptySpreadX: number;
+  emptyWidthRatio: number;
   compactWidth: number;
 };
 
 const VARIANT_METRICS: Record<PeekingFolderVariant, VariantMetrics> = {
   grid: {
-    totalHeight: 158,
+    totalHeight: 172,
     outerRadius: 22,
-    tabHeight: 18,
-    backTop: 10,
-    tabWidthRatio: "40%",
+    tabTopRadius: 17,
+    shoulderRadius: 15,
+    shoulderDrop: 12,
+    tabWidthRatio: 0.36,
+    filletWidth: 20,
     pocketHeight: 92,
-    pocketTopRadius: 17,
-    thumbWidth: 58,
-    thumbHeight: 74,
-    thumbRadius: 10,
-    thumbBaseTop: 18,
-    badgeSize: 28,
-    badgeRadius: 9,
-    badgeIconSize: 16,
-    pocketPadX: 12,
-    pocketPadTop: 11,
-    pocketPadBottom: 11,
+    creaseHeight: 7,
+    thumbRadius: 11,
+    thumbBaseTop: 15,
+    singleWidthRatio: 0.56,
+    singleHeight: 82,
+    pairWidthRatio: 0.42,
+    pairHeight: 78,
+    pairSpreadRatio: 0.16,
+    triSideWidthRatio: 0.34,
+    triSideHeight: 74,
+    triCenterWidthRatio: 0.39,
+    triCenterHeight: 80,
+    triSpreadRatio: 0.21,
+    triSideDropY: 3,
+    badgeSize: 32,
+    badgeRadius: 10,
+    badgeIconSize: 17,
+    pocketPadX: 14,
+    pocketPadTop: 9,
+    pocketPadBottom: 14,
+    copyGap: 1,
     titleFontSize: 14.5,
     titleLineHeight: 18,
     metaFontSize: 12,
-    metaLineHeight: 16,
-    spreadX: 33,
-    sideDropY: 8,
-    pairSpreadX: 20,
-    singleSlipOffsetX: 20,
-    emptySpreadX: 15,
-    compactWidth: 154,
+    metaLineHeight: 15,
+    emptySpreadX: 16,
+    emptyWidthRatio: 0.36,
+    compactWidth: 156,
   },
   compact: {
-    totalHeight: 132,
+    totalHeight: 144,
     outerRadius: 20,
-    tabHeight: 16,
-    backTop: 8,
-    tabWidthRatio: "42%",
-    pocketHeight: 76,
-    pocketTopRadius: 15,
-    thumbWidth: 48,
-    thumbHeight: 62,
-    thumbRadius: 9,
-    thumbBaseTop: 14,
-    badgeSize: 24,
+    tabTopRadius: 15,
+    shoulderRadius: 13,
+    shoulderDrop: 10,
+    tabWidthRatio: 0.38,
+    filletWidth: 18,
+    pocketHeight: 80,
+    creaseHeight: 6,
+    thumbRadius: 10,
+    thumbBaseTop: 13,
+    singleWidthRatio: 0.56,
+    singleHeight: 70,
+    pairWidthRatio: 0.42,
+    pairHeight: 66,
+    pairSpreadRatio: 0.16,
+    triSideWidthRatio: 0.34,
+    triSideHeight: 62,
+    triCenterWidthRatio: 0.39,
+    triCenterHeight: 68,
+    triSpreadRatio: 0.21,
+    triSideDropY: 3,
+    badgeSize: 26,
     badgeRadius: 8,
-    badgeIconSize: 14,
-    pocketPadX: 11,
-    pocketPadTop: 9,
-    pocketPadBottom: 10,
+    badgeIconSize: 15,
+    pocketPadX: 12,
+    pocketPadTop: 8,
+    pocketPadBottom: 12,
+    copyGap: 1,
     titleFontSize: 13.5,
-    titleLineHeight: 17,
+    titleLineHeight: 16.5,
     metaFontSize: 11.5,
-    metaLineHeight: 15,
-    spreadX: 27,
-    sideDropY: 7,
-    pairSpreadX: 17,
-    singleSlipOffsetX: 16,
+    metaLineHeight: 14,
     emptySpreadX: 13,
-    compactWidth: 154,
+    emptyWidthRatio: 0.36,
+    compactWidth: 156,
   },
 };
+
+const PRESS_SPRING = {
+  stiffness: 420,
+  damping: 30,
+  mass: 1,
+  overshootClamping: true,
+} as const;
 
 type PocketPalette = {
   backSleeve: string;
   frontPocket: string;
-  frontRim: string;
-  sleeveBorder: string;
+  frontLip: string;
+  outerHairline: string;
+  creaseOpacity: number;
   badgeBg: string;
   badgeInk: string;
   paperFill: string;
   paperSecondaryFill: string;
   paperBorder: string;
   paperLine: string;
+  slipFill: string;
+  slipBorder: string;
+  slipAccent: string;
+  slipLine: string;
   thumbBorder: string;
   thumbPlaceholder: string;
   privacySlipFill: string;
@@ -142,10 +194,72 @@ type PocketPalette = {
 };
 
 /**
+ * Single continuous SVG path for the tabbed manila-folder silhouette:
+ * rounded top-left tab -> soft S-fillet -> flat right shoulder -> matching
+ * bottom outer radius. Eliminates the seam where separate tab/backplate
+ * Views used to overlap.
+ */
+function buildFolderBackplatePath(
+  width: number,
+  height: number,
+  outerRadius: number,
+  tabTopRadius: number,
+  shoulderRadius: number,
+  shoulderDrop: number,
+  tabWidthRatio: number,
+  filletWidth: number,
+  inset: number
+): string {
+  const safeW = Math.max(width, 40);
+  const safeH = Math.max(height, 40);
+  const x0 = inset;
+  const y0 = inset;
+  const x1 = safeW - inset;
+  const y1 = safeH - inset;
+  const shoulderY = y0 + shoulderDrop;
+
+  const rBottom = Math.max(
+    0,
+    Math.min(outerRadius - inset, (x1 - x0) / 2, (y1 - shoulderY) / 2)
+  );
+  const rTab = Math.max(
+    0,
+    Math.min(tabTopRadius - inset * 0.5, (y1 - y0) / 2)
+  );
+  const rShoulder = Math.max(
+    0,
+    Math.min(shoulderRadius - inset * 0.5, (y1 - shoulderY) / 2)
+  );
+
+  const tabFlatEnd = Math.max(
+    x0 + rTab + 4,
+    Math.min(x1 - rShoulder - filletWidth - 4, safeW * tabWidthRatio)
+  );
+  const shoulderStart = tabFlatEnd + filletWidth;
+  const c1x = tabFlatEnd + filletWidth * 0.52;
+  const c2x = tabFlatEnd + filletWidth * 0.48;
+
+  return [
+    `M ${x0} ${y0 + rTab}`,
+    `A ${rTab} ${rTab} 0 0 1 ${x0 + rTab} ${y0}`,
+    `L ${tabFlatEnd} ${y0}`,
+    `C ${c1x} ${y0} ${c2x} ${shoulderY} ${shoulderStart} ${shoulderY}`,
+    `L ${x1 - rShoulder} ${shoulderY}`,
+    `A ${rShoulder} ${rShoulder} 0 0 1 ${x1} ${shoulderY + rShoulder}`,
+    `L ${x1} ${y1 - rBottom}`,
+    `A ${rBottom} ${rBottom} 0 0 1 ${x1 - rBottom} ${y1}`,
+    `L ${x0 + rBottom} ${y1}`,
+    `A ${rBottom} ${rBottom} 0 0 1 ${x0} ${y1 - rBottom}`,
+    "Z",
+  ].join(" ");
+}
+
+/**
  * Tactile 3-layer M3 Expressive "peeking thumbnail folder pocket" card:
- *   1. Back folder sleeve + organic top-left tab (muted deeper tint)
- *   2. Up to 3 fanned cover thumbnails (or crafted paper slips / privacy slips)
- *   3. Raised front pocket with 1px top rim, folder icon badge, title & count
+ *   1. Single continuous tabbed backplate SVG silhouette
+ *   2. Count-aware fanned cover thumbnails (or crafted ruled slips / privacy slips)
+ *   3. Soft pocket crease shadow + flush front pocket with 1px top highlight lip
+ *   4. Continuous single-path 1px outer hairline border
  */
 function PeekingFolderCardComponent({
   folder,
@@ -155,9 +269,73 @@ function PeekingFolderCardComponent({
   onMore,
 }: PeekingFolderCardProps) {
   const { theme, isDark, amoled, folderTonal } = useTheme();
+  const { width: windowWidth } = useWindowDimensions();
+  const reduceMotion = useReducedMotion();
+  const rawGradientId = useId();
+  const creaseGradientId = useMemo(
+    () => `crease_${rawGradientId.replace(/[^a-zA-Z0-9_-]/g, "")}`,
+    [rawGradientId]
+  );
+
   const metrics = VARIANT_METRICS[variant];
   const isAmoled = amoled && isDark;
   const colorKey = folder.colorKey ?? pickFolderColorKey(folder.id);
+
+  // Measure actual card width on grid so SVG silhouette matches pixel-for-pixel;
+  // seed with the exact 2-column grid calculation to avoid a first-frame jump.
+  const estimatedGridWidth = Math.max(
+    140,
+    Math.round((windowWidth - spacing[4] * 2 - 12) / 2)
+  );
+  const [measuredWidth, setMeasuredWidth] = useState<number | null>(null);
+  const cardWidth =
+    variant === "compact"
+      ? metrics.compactWidth
+      : (measuredWidth ?? estimatedGridWidth);
+
+  const handleLayout = useCallback(
+    (event: LayoutChangeEvent) => {
+      if (variant === "compact") {
+        return;
+      }
+      const nextWidth = Math.round(event.nativeEvent.layout.width);
+      if (nextWidth > 0 && nextWidth !== measuredWidth) {
+        setMeasuredWidth(nextWidth);
+      }
+    },
+    [measuredWidth, variant]
+  );
+
+  // Fast critical-damped UI-thread M3E press feedback.
+  const pressProgress = useSharedValue(0);
+  useEffect(() => {
+    if (reduceMotion) {
+      pressProgress.value = 0;
+    }
+  }, [pressProgress, reduceMotion]);
+
+  const handlePressIn = useCallback(() => {
+    if (reduceMotion) {
+      return;
+    }
+    pressProgress.value = withSpring(1, PRESS_SPRING);
+  }, [pressProgress, reduceMotion]);
+
+  const handlePressOut = useCallback(() => {
+    if (reduceMotion) {
+      pressProgress.value = 0;
+      return;
+    }
+    pressProgress.value = withSpring(0, PRESS_SPRING);
+  }, [pressProgress, reduceMotion]);
+
+  const cardMotionStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: reduceMotion ? 1 : 1 - pressProgress.value * 0.025 }],
+  }));
+
+  const peekMotionStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: reduceMotion ? 0 : -pressProgress.value * 3 }],
+  }));
 
   const palette = useMemo<PocketPalette>(() => {
     const tone = folderTone(
@@ -168,61 +346,86 @@ function PeekingFolderCardComponent({
     );
 
     if (isDark) {
-      const baseSurface = isAmoled ? "#111214" : theme.colors.surfaceContainer;
+      const baseSurface = isAmoled ? "#141518" : theme.colors.surfaceContainer;
+      const recessedBase = isAmoled
+        ? "#0F1012"
+        : mixHex(baseSurface, "#000000", 0.24);
+      const liftedBase = isAmoled
+        ? "#17181B"
+        : mixHex(baseSurface, "#FFFFFF", 0.05);
+
       const backSleeve = folderTonal
-        ? mixHex(isAmoled ? "#0B0C0E" : baseSurface, tone.backFlap, isAmoled ? 0.28 : 0.34)
+        ? mixHex(recessedBase, tone.backFlap, 0.26)
         : isAmoled
-          ? "#141518"
-          : mixHex(baseSurface, "#000000", 0.18);
+          ? "#111214"
+          : mixHex(baseSurface, "#000000", 0.22);
       const frontPocket = folderTonal
-        ? mixHex(isAmoled ? "#15161A" : baseSurface, tone.frontPocket, isAmoled ? 0.13 : 0.15)
+        ? mixHex(liftedBase, tone.frontPocket, isAmoled ? 0.22 : 0.2)
         : isAmoled
-          ? "#18191D"
-          : mixHex(baseSurface, "#FFFFFF", 0.04);
+          ? "#1B1C1F"
+          : mixHex(baseSurface, "#FFFFFF", 0.06);
 
       return {
         backSleeve,
         frontPocket,
-        frontRim: isAmoled ? "rgba(255, 255, 255, 0.16)" : "rgba(255, 255, 255, 0.14)",
-        sleeveBorder: isAmoled ? "rgba(255, 255, 255, 0.10)" : "rgba(255, 255, 255, 0.06)",
-        badgeBg: mixHex(frontPocket, tone.frontPocket, folderTonal ? 0.36 : 0.26),
+        frontLip: "rgba(255, 255, 255, 0.09)",
+        outerHairline: isAmoled
+          ? "rgba(255, 255, 255, 0.08)"
+          : "rgba(255, 255, 255, 0.07)",
+        creaseOpacity: isAmoled ? 0.36 : 0.26,
+        badgeBg: mixHex(frontPocket, tone.frontPocket, folderTonal ? 0.32 : 0.22),
         badgeInk: tone.icon,
-        paperFill: isAmoled ? "#232428" : mixHex(baseSurface, "#FFFFFF", 0.12),
-        paperSecondaryFill: isAmoled ? "#1B1C20" : mixHex(baseSurface, "#FFFFFF", 0.08),
-        paperBorder: "rgba(255, 255, 255, 0.14)",
-        paperLine: "rgba(255, 255, 255, 0.14)",
-        thumbBorder: "rgba(255, 255, 255, 0.18)",
-        thumbPlaceholder: isAmoled ? "#1F2024" : mixHex(baseSurface, "#FFFFFF", 0.08),
-        privacySlipFill: isAmoled ? "#1C1D22" : mixHex(baseSurface, "#FFFFFF", 0.09),
+        paperFill: isAmoled ? "#24262A" : mixHex(baseSurface, "#FFFFFF", 0.12),
+        paperSecondaryFill: isAmoled
+          ? "#1B1D21"
+          : mixHex(baseSurface, "#FFFFFF", 0.08),
+        paperBorder: "rgba(255, 255, 255, 0.12)",
+        paperLine: "rgba(255, 255, 255, 0.16)",
+        slipFill: isAmoled
+          ? mixHex("#1E2024", tone.frontPocket, 0.18)
+          : mixHex(baseSurface, tone.frontPocket, 0.16),
+        slipBorder: "rgba(255, 255, 255, 0.12)",
+        slipAccent: hexToRgba(tone.icon, 0.45),
+        slipLine: hexToRgba(tone.icon, 0.28),
+        thumbBorder: "rgba(255, 255, 255, 0.12)",
+        thumbPlaceholder: isAmoled
+          ? "#1F2024"
+          : mixHex(baseSurface, "#FFFFFF", 0.08),
+        privacySlipFill: isAmoled
+          ? "#1C1E22"
+          : mixHex(baseSurface, "#FFFFFF", 0.09),
         privacySlipBorder: "rgba(255, 255, 255, 0.12)",
-        privacyLockColor: "rgba(255, 255, 255, 0.56)",
+        privacyLockColor: "rgba(255, 255, 255, 0.58)",
       };
     }
 
-    // Light mode (#FFFFFF canvas) — soft pastel-tinted sleeve & clean lifted pocket
+    // Light mode (#FFFFFF canvas) — pastel backplate, softer lighter pocket, crisp 5% hairline
     const backSleeve = folderTonal
       ? mixHex(theme.colors.surfaceContainer, tone.backFlap, 0.36)
       : mixHex(theme.colors.surfaceContainer, "#C9CCD3", 0.28);
     const frontPocket = folderTonal
-      ? mixHex("#FFFFFF", tone.frontPocket, 0.24)
-      : "#F8F8FA";
+      ? mixHex("#FFFFFF", tone.frontPocket, 0.22)
+      : "#F7F7F8";
 
     return {
       backSleeve,
       frontPocket,
-      frontRim: "rgba(255, 255, 255, 0.88)",
-      sleeveBorder: folderTonal
-        ? hexToRgba(tone.backFlap, 0.22)
-        : "rgba(26, 22, 37, 0.07)",
-      badgeBg: mixHex("#FFFFFF", tone.frontPocket, 0.52),
+      frontLip: "rgba(255, 255, 255, 0.65)",
+      outerHairline: "rgba(0, 0, 0, 0.05)",
+      creaseOpacity: 0.09,
+      badgeBg: mixHex("#FFFFFF", tone.frontPocket, 0.48),
       badgeInk: tone.icon,
       paperFill: "#F5F2EA",
       paperSecondaryFill: "#EBE7DD",
-      paperBorder: folderTonal
-        ? mixHex(tone.backFlap, "#FFFFFF", 0.55)
-        : "rgba(26, 22, 37, 0.10)",
-      paperLine: "rgba(60, 52, 42, 0.13)",
-      thumbBorder: "rgba(255, 255, 255, 0.90)",
+      paperBorder: "rgba(0, 0, 0, 0.08)",
+      paperLine: "rgba(60, 52, 42, 0.14)",
+      slipFill: folderTonal
+        ? mixHex("#FFFFFF", tone.frontPocket, 0.14)
+        : "#F3F2EF",
+      slipBorder: "rgba(255, 255, 255, 0.85)",
+      slipAccent: hexToRgba(tone.icon, 0.38),
+      slipLine: hexToRgba(tone.icon, 0.2),
+      thumbBorder: "rgba(255, 255, 255, 0.85)",
       thumbPlaceholder: "#EAE6DC",
       privacySlipFill: "#E8EBF0",
       privacySlipBorder: "rgba(44, 53, 70, 0.12)",
@@ -237,6 +440,38 @@ function PeekingFolderCardComponent({
     theme.colors.surfaceContainer,
     theme.scheme,
   ]);
+
+  const backplateFillPath = useMemo(
+    () =>
+      buildFolderBackplatePath(
+        cardWidth,
+        metrics.totalHeight,
+        metrics.outerRadius,
+        metrics.tabTopRadius,
+        metrics.shoulderRadius,
+        metrics.shoulderDrop,
+        metrics.tabWidthRatio,
+        metrics.filletWidth,
+        0
+      ),
+    [cardWidth, metrics]
+  );
+
+  const backplateStrokePath = useMemo(
+    () =>
+      buildFolderBackplatePath(
+        cardWidth,
+        metrics.totalHeight,
+        metrics.outerRadius,
+        metrics.tabTopRadius,
+        metrics.shoulderRadius,
+        metrics.shoulderDrop,
+        metrics.tabWidthRatio,
+        metrics.filletWidth,
+        0.5
+      ),
+    [cardWidth, metrics]
+  );
 
   // Strict privacy rule: never resolve real cover URIs for private/locked folders.
   const candidateUris = useMemo(() => {
@@ -286,6 +521,20 @@ function PeekingFolderCardComponent({
     folder.isPrivate
   );
 
+  // Count-aware peek slot count (0 = empty illustration, 1 = single centered card,
+  // 2 = balanced pair, 3 = fanned trio).
+  const slotCount = folder.isPrivate
+    ? 0
+    : Math.min(3, Math.max(totalCount ?? 0, visibleUris.length));
+
+  const singleWidth = Math.round(cardWidth * metrics.singleWidthRatio);
+  const pairWidth = Math.round(cardWidth * metrics.pairWidthRatio);
+  const pairSpreadX = Math.round(cardWidth * metrics.pairSpreadRatio);
+  const triSideWidth = Math.round(cardWidth * metrics.triSideWidthRatio);
+  const triCenterWidth = Math.round(cardWidth * metrics.triCenterWidthRatio);
+  const triSpreadX = Math.round(cardWidth * metrics.triSpreadRatio);
+  const emptySlipWidth = Math.round(cardWidth * metrics.emptyWidthRatio);
+
   const handlePress = useCallback(() => {
     onPress(folder);
   }, [folder, onPress]);
@@ -312,308 +561,319 @@ function PeekingFolderCardComponent({
   );
 
   return (
-    <ExpressivePressable
-      accessibilityRole="button"
-      accessibilityLabel={`${folder.name}. ${metaLabel}.`}
-      accessibilityHint="Opens this folder"
-      onPress={handlePress}
-      onLongPress={handleLongPress}
-      delayLongPress={350}
-      rippleVariant="bounded"
+    <Animated.View
+      onLayout={handleLayout}
       style={[
-        styles.root,
+        cardMotionStyle,
         {
           width: variant === "compact" ? metrics.compactWidth : undefined,
           height: metrics.totalHeight,
-          borderRadius: metrics.outerRadius,
         },
       ]}
     >
-      {/* Layer 1: Back folder sleeve + organic top-left tab */}
-      <View
-        pointerEvents="none"
-        accessible={false}
-        importantForAccessibility="no-hide-descendants"
+      <ExpressivePressable
+        accessibilityRole="button"
+        accessibilityLabel={`${folder.name}. ${metaLabel}.`}
+        accessibilityHint="Opens this folder"
+        onPress={handlePress}
+        onPressIn={handlePressIn}
+        onPressOut={handlePressOut}
+        onLongPress={handleLongPress}
+        delayLongPress={350}
+        rippleVariant="bounded"
         style={[
-          styles.tab,
+          styles.root,
           {
-            width: metrics.tabWidthRatio,
-            height: metrics.tabHeight + 8,
-            borderTopLeftRadius: metrics.outerRadius,
-            borderTopRightRadius: 12,
-            backgroundColor: palette.backSleeve,
-            borderTopWidth: 1,
-            borderLeftWidth: 1,
-            borderRightWidth: 1,
-            borderColor: palette.sleeveBorder,
-          },
-        ]}
-      />
-      <View
-        pointerEvents="none"
-        accessible={false}
-        importantForAccessibility="no-hide-descendants"
-        style={[
-          styles.backSleeve,
-          {
-            top: metrics.backTop,
+            width: "100%",
+            height: metrics.totalHeight,
             borderRadius: metrics.outerRadius,
-            backgroundColor: palette.backSleeve,
-            borderWidth: 1,
-            borderColor: palette.sleeveBorder,
-          },
-        ]}
-      />
-
-      {/* Layer 2: Peeking thumbnails / paper slips / privacy slips */}
-      <View
-        pointerEvents="none"
-        accessible={false}
-        importantForAccessibility="no-hide-descendants"
-        style={[
-          styles.peekLayer,
-          {
-            height: metrics.totalHeight - metrics.pocketHeight + 28,
           },
         ]}
       >
-        {folder.isPrivate ? (
-          <PrivacySlips metrics={metrics} palette={palette} />
-        ) : visibleUris.length === 0 ? (
-          <EmptyPaperSlips metrics={metrics} palette={palette} />
-        ) : visibleUris.length === 1 ? (
-          <>
-            <View
-              style={[
-                styles.slip,
-                {
-                  width: metrics.thumbWidth - 4,
-                  height: metrics.thumbHeight - 4,
-                  top: metrics.thumbBaseTop + 6,
-                  borderRadius: metrics.thumbRadius,
-                  backgroundColor: palette.paperSecondaryFill,
-                  borderColor: palette.paperBorder,
-                  transform: [
-                    { translateX: metrics.singleSlipOffsetX },
-                    { rotate: "6deg" },
-                  ],
-                  zIndex: 1,
-                },
-              ]}
+        {/* Layer 1: Single continuous tabbed backplate (zero seam artifact) */}
+        <View
+          pointerEvents="none"
+          accessible={false}
+          importantForAccessibility="no-hide-descendants"
+          style={StyleSheet.absoluteFill}
+        >
+          <Svg width={cardWidth} height={metrics.totalHeight}>
+            <Path d={backplateFillPath} fill={palette.backSleeve} />
+          </Svg>
+        </View>
+
+        {/* Layer 2: Count-aware peeking thumbnails / ruled slips / privacy slips */}
+        <Animated.View
+          pointerEvents="none"
+          accessible={false}
+          importantForAccessibility="no-hide-descendants"
+          style={[
+            styles.peekLayer,
+            peekMotionStyle,
+            {
+              height: metrics.totalHeight - metrics.pocketHeight + 28,
+            },
+          ]}
+        >
+          {folder.isPrivate ? (
+            <PrivacySlips
+              metrics={metrics}
+              palette={palette}
+              slipWidth={emptySlipWidth}
             />
-            <PeekingThumbnail
+          ) : slotCount === 0 ? (
+            <EmptyPaperSlips
+              metrics={metrics}
+              palette={palette}
+              slipWidth={emptySlipWidth}
+            />
+          ) : slotCount === 1 ? (
+            <PeekingCardSlot
               uri={visibleUris[0]}
-              width={metrics.thumbWidth + 6}
-              height={metrics.thumbHeight + 2}
-              top={metrics.thumbBaseTop}
-              radius={metrics.thumbRadius}
-              translateX={-3}
-              rotateDeg={-2}
-              zIndex={2}
-              borderColor={palette.thumbBorder}
-              placeholderColor={palette.thumbPlaceholder}
-              isDark={isDark}
-              onError={handleImageError}
-            />
-          </>
-        ) : visibleUris.length === 2 ? (
-          <>
-            <PeekingThumbnail
-              uri={visibleUris[1]}
-              width={metrics.thumbWidth}
-              height={metrics.thumbHeight}
-              top={metrics.thumbBaseTop + 4}
-              radius={metrics.thumbRadius}
-              translateX={metrics.pairSpreadX}
-              rotateDeg={5}
-              zIndex={1}
-              borderColor={palette.thumbBorder}
-              placeholderColor={palette.thumbPlaceholder}
-              isDark={isDark}
-              onError={handleImageError}
-            />
-            <PeekingThumbnail
-              uri={visibleUris[0]}
-              width={metrics.thumbWidth}
-              height={metrics.thumbHeight}
-              top={metrics.thumbBaseTop + 2}
-              radius={metrics.thumbRadius}
-              translateX={-metrics.pairSpreadX}
-              rotateDeg={-5}
-              zIndex={2}
-              borderColor={palette.thumbBorder}
-              placeholderColor={palette.thumbPlaceholder}
-              isDark={isDark}
-              onError={handleImageError}
-            />
-          </>
-        ) : (
-          <>
-            <PeekingThumbnail
-              uri={visibleUris[1]}
-              width={metrics.thumbWidth - 2}
-              height={metrics.thumbHeight - 2}
-              top={metrics.thumbBaseTop + metrics.sideDropY}
-              radius={metrics.thumbRadius}
-              translateX={-metrics.spreadX}
-              rotateDeg={-7}
-              zIndex={1}
-              borderColor={palette.thumbBorder}
-              placeholderColor={palette.thumbPlaceholder}
-              isDark={isDark}
-              onError={handleImageError}
-            />
-            <PeekingThumbnail
-              uri={visibleUris[2]}
-              width={metrics.thumbWidth - 2}
-              height={metrics.thumbHeight - 2}
-              top={metrics.thumbBaseTop + metrics.sideDropY}
-              radius={metrics.thumbRadius}
-              translateX={metrics.spreadX}
-              rotateDeg={7}
-              zIndex={2}
-              borderColor={palette.thumbBorder}
-              placeholderColor={palette.thumbPlaceholder}
-              isDark={isDark}
-              onError={handleImageError}
-            />
-            <PeekingThumbnail
-              uri={visibleUris[0]}
-              width={metrics.thumbWidth + 2}
-              height={metrics.thumbHeight + 2}
+              width={singleWidth}
+              height={metrics.singleHeight}
               top={metrics.thumbBaseTop}
               radius={metrics.thumbRadius}
               translateX={0}
-              rotateDeg={0}
-              zIndex={3}
-              borderColor={palette.thumbBorder}
-              placeholderColor={palette.thumbPlaceholder}
+              rotateDeg={-1.5}
+              zIndex={2}
+              palette={palette}
               isDark={isDark}
               onError={handleImageError}
             />
-          </>
-        )}
-      </View>
+          ) : slotCount === 2 ? (
+            <>
+              <PeekingCardSlot
+                uri={visibleUris[1]}
+                width={pairWidth}
+                height={metrics.pairHeight}
+                top={metrics.thumbBaseTop + 2}
+                radius={metrics.thumbRadius}
+                translateX={pairSpreadX}
+                rotateDeg={5}
+                zIndex={1}
+                palette={palette}
+                isDark={isDark}
+                onError={handleImageError}
+              />
+              <PeekingCardSlot
+                uri={visibleUris[0]}
+                width={pairWidth}
+                height={metrics.pairHeight}
+                top={metrics.thumbBaseTop + 1}
+                radius={metrics.thumbRadius}
+                translateX={-pairSpreadX}
+                rotateDeg={-5}
+                zIndex={2}
+                palette={palette}
+                isDark={isDark}
+                onError={handleImageError}
+              />
+            </>
+          ) : (
+            <>
+              <PeekingCardSlot
+                uri={visibleUris[1]}
+                width={triSideWidth}
+                height={metrics.triSideHeight}
+                top={metrics.thumbBaseTop + metrics.triSideDropY}
+                radius={metrics.thumbRadius}
+                translateX={-triSpreadX}
+                rotateDeg={-7}
+                zIndex={1}
+                palette={palette}
+                isDark={isDark}
+                onError={handleImageError}
+              />
+              <PeekingCardSlot
+                uri={visibleUris[2]}
+                width={triSideWidth}
+                height={metrics.triSideHeight}
+                top={metrics.thumbBaseTop + metrics.triSideDropY}
+                radius={metrics.thumbRadius}
+                translateX={triSpreadX}
+                rotateDeg={7}
+                zIndex={2}
+                palette={palette}
+                isDark={isDark}
+                onError={handleImageError}
+              />
+              <PeekingCardSlot
+                uri={visibleUris[0]}
+                width={triCenterWidth}
+                height={metrics.triCenterHeight}
+                top={metrics.thumbBaseTop}
+                radius={metrics.thumbRadius}
+                translateX={0}
+                rotateDeg={0}
+                zIndex={3}
+                palette={palette}
+                isDark={isDark}
+                onError={handleImageError}
+              />
+            </>
+          )}
+        </Animated.View>
 
-      {/* Layer 3: Raised front pocket */}
-      <View
-        style={[
-          styles.frontPocket,
-          {
-            height: metrics.pocketHeight,
-            borderTopLeftRadius: metrics.pocketTopRadius,
-            borderTopRightRadius: metrics.pocketTopRadius,
-            borderBottomLeftRadius: metrics.outerRadius,
-            borderBottomRightRadius: metrics.outerRadius,
-            backgroundColor: palette.frontPocket,
-            borderWidth: 1,
-            borderColor: palette.sleeveBorder,
-            borderTopWidth: 0,
-            paddingHorizontal: metrics.pocketPadX,
-            paddingTop: metrics.pocketPadTop,
-            paddingBottom: metrics.pocketPadBottom,
-            shadowColor: "#000000",
-            shadowOpacity: isDark ? 0.28 : 0.08,
-            shadowRadius: 4,
-            shadowOffset: { width: 0, height: -2 },
-          },
-        ]}
-      >
-        {/* Subtle 1px top-edge rim highlight */}
+        {/* Soft shadow gradient right above/behind the pocket crease */}
         <View
           pointerEvents="none"
+          accessible={false}
+          importantForAccessibility="no-hide-descendants"
           style={[
-            styles.pocketRim,
+            styles.pocketCrease,
             {
-              backgroundColor: palette.frontRim,
-              borderTopLeftRadius: metrics.pocketTopRadius,
-              borderTopRightRadius: metrics.pocketTopRadius,
+              bottom: metrics.pocketHeight,
+              height: metrics.creaseHeight,
             },
           ]}
-        />
+        >
+          <Svg width={cardWidth} height={metrics.creaseHeight}>
+            <Defs>
+              <LinearGradient id={creaseGradientId} x1="0" y1="0" x2="0" y2="1">
+                <Stop offset="0" stopColor="#000000" stopOpacity="0" />
+                <Stop
+                  offset="1"
+                  stopColor="#000000"
+                  stopOpacity={palette.creaseOpacity}
+                />
+              </LinearGradient>
+            </Defs>
+            <Rect
+              x="0"
+              y="0"
+              width={cardWidth}
+              height={metrics.creaseHeight}
+              fill={`url(#${creaseGradientId})`}
+            />
+          </Svg>
+        </View>
 
-        <View style={styles.pocketTopRow}>
-          <View style={styles.badgeCluster}>
-            <View
-              style={[
-                styles.iconBadge,
-                {
-                  width: metrics.badgeSize,
-                  height: metrics.badgeSize,
-                  borderRadius: metrics.badgeRadius,
-                  backgroundColor: palette.badgeBg,
-                },
-              ]}
-            >
-              <MaterialCommunityIcons
-                name={badgeIconName}
-                size={metrics.badgeIconSize}
-                color={palette.badgeInk}
-              />
+        {/* Layer 3: Flush front pocket (zero side notches, exact outer bottom radius) */}
+        <View
+          style={[
+            styles.frontPocket,
+            {
+              height: metrics.pocketHeight,
+              borderBottomLeftRadius: metrics.outerRadius,
+              borderBottomRightRadius: metrics.outerRadius,
+              backgroundColor: palette.frontPocket,
+              paddingHorizontal: metrics.pocketPadX,
+              paddingTop: metrics.pocketPadTop,
+              paddingBottom: metrics.pocketPadBottom,
+            },
+          ]}
+        >
+          {/* Crisp 1px top highlight lip */}
+          <View
+            pointerEvents="none"
+            style={[
+              styles.pocketLip,
+              {
+                backgroundColor: palette.frontLip,
+              },
+            ]}
+          />
+
+          <View style={styles.pocketTopRow}>
+            <View style={styles.badgeCluster}>
+              <View
+                style={[
+                  styles.iconBadge,
+                  {
+                    width: metrics.badgeSize,
+                    height: metrics.badgeSize,
+                    borderRadius: metrics.badgeRadius,
+                    backgroundColor: palette.badgeBg,
+                  },
+                ]}
+              >
+                <MaterialCommunityIcons
+                  name={badgeIconName}
+                  size={metrics.badgeIconSize}
+                  color={palette.badgeInk}
+                />
+              </View>
+              {folder.isPrivate ? (
+                <MaterialCommunityIcons
+                  name="lock-outline"
+                  size={variant === "compact" ? 12 : 13}
+                  color={theme.colors.onSurfaceVariant}
+                  style={styles.lockGlyph}
+                />
+              ) : null}
             </View>
-            {folder.isPrivate ? (
-              <MaterialCommunityIcons
-                name="lock-outline"
-                size={variant === "compact" ? 12 : 13}
-                color={theme.colors.onSurfaceVariant}
-                style={styles.lockGlyph}
-              />
+
+            {variant === "grid" && onMore ? (
+              <ExpressivePressable
+                accessibilityRole="button"
+                accessibilityLabel={`More actions for ${folder.name}`}
+                hitSlop={6}
+                rippleVariant="circular"
+                onPress={handleMorePress}
+                style={styles.moreButton}
+              >
+                <MaterialCommunityIcons
+                  name="dots-vertical"
+                  size={18}
+                  color={theme.colors.onSurfaceVariant}
+                />
+              </ExpressivePressable>
             ) : null}
           </View>
 
-          {variant === "grid" && onMore ? (
-            <ExpressivePressable
-              accessibilityRole="button"
-              accessibilityLabel={`More actions for ${folder.name}`}
-              hitSlop={8}
-              rippleVariant="borderless"
-              rippleRadius={18}
-              onPress={handleMorePress}
-              style={styles.moreButton}
+          <View style={[styles.copy, { gap: metrics.copyGap }]}>
+            <AppText
+              numberOfLines={1}
+              color={theme.colors.onSurface}
+              style={[
+                styles.title,
+                {
+                  fontSize: metrics.titleFontSize,
+                  lineHeight: metrics.titleLineHeight,
+                },
+              ]}
             >
-              <MaterialCommunityIcons
-                name="dots-vertical"
-                size={18}
-                color={theme.colors.onSurfaceVariant}
-              />
-            </ExpressivePressable>
-          ) : null}
+              {folder.name}
+            </AppText>
+            <AppText
+              numberOfLines={1}
+              color={theme.colors.onSurfaceVariant}
+              style={[
+                styles.meta,
+                {
+                  fontSize: metrics.metaFontSize,
+                  lineHeight: metrics.metaLineHeight,
+                },
+              ]}
+            >
+              {metaLabel}
+            </AppText>
+          </View>
         </View>
 
-        <View style={styles.copy}>
-          <AppText
-            numberOfLines={1}
-            color={theme.colors.onSurface}
-            style={[
-              styles.title,
-              {
-                fontSize: metrics.titleFontSize,
-                lineHeight: metrics.titleLineHeight,
-              },
-            ]}
-          >
-            {folder.name}
-          </AppText>
-          <AppText
-            numberOfLines={1}
-            color={theme.colors.onSurfaceVariant}
-            style={[
-              styles.meta,
-              {
-                fontSize: metrics.metaFontSize,
-                lineHeight: metrics.metaLineHeight,
-              },
-            ]}
-          >
-            {metaLabel}
-          </AppText>
+        {/* Layer 4: Continuous single-path 1px outer hairline border */}
+        <View
+          pointerEvents="none"
+          accessible={false}
+          importantForAccessibility="no-hide-descendants"
+          style={[StyleSheet.absoluteFill, styles.hairlineOverlay]}
+        >
+          <Svg width={cardWidth} height={metrics.totalHeight}>
+            <Path
+              d={backplateStrokePath}
+              fill="none"
+              stroke={palette.outerHairline}
+              strokeWidth={1}
+            />
+          </Svg>
         </View>
-      </View>
-    </ExpressivePressable>
+      </ExpressivePressable>
+    </Animated.View>
   );
 }
 
-const PeekingThumbnail = memo(function PeekingThumbnail({
+const PeekingCardSlot = memo(function PeekingCardSlot({
   uri,
   width,
   height,
@@ -622,12 +882,11 @@ const PeekingThumbnail = memo(function PeekingThumbnail({
   translateX,
   rotateDeg,
   zIndex,
-  borderColor,
-  placeholderColor,
+  palette,
   isDark,
   onError,
 }: {
-  uri: string;
+  uri?: string;
   width: number;
   height: number;
   top: number;
@@ -635,40 +894,71 @@ const PeekingThumbnail = memo(function PeekingThumbnail({
   translateX: number;
   rotateDeg: number;
   zIndex: number;
-  borderColor: string;
-  placeholderColor: string;
+  palette: PocketPalette;
   isDark: boolean;
   onError: (uri: string) => void;
 }) {
+  const frameStyle = [
+    styles.thumbWrap,
+    {
+      width,
+      height,
+      top,
+      borderRadius: radius,
+      borderColor: uri ? palette.thumbBorder : palette.slipBorder,
+      backgroundColor: uri ? palette.thumbPlaceholder : palette.slipFill,
+      zIndex,
+      shadowColor: "#000000",
+      shadowOpacity: isDark ? 0.36 : 0.14,
+      shadowRadius: 4,
+      shadowOffset: { width: 0, height: 2 },
+      elevation: isDark ? 1 : 2,
+      transform: [{ translateX }, { rotate: `${rotateDeg}deg` }],
+    },
+  ];
+
+  if (uri) {
+    return (
+      <View style={frameStyle}>
+        <Image
+          source={{ uri }}
+          recyclingKey={uri}
+          contentFit="cover"
+          transition={0}
+          cachePolicy="memory-disk"
+          style={styles.thumbImage}
+          onError={() => onError(uri)}
+        />
+      </View>
+    );
+  }
+
+  // Intentional ruled mini-card for saved items without a cover image URL.
   return (
-    <View
-      style={[
-        styles.thumbWrap,
-        {
-          width,
-          height,
-          top,
-          borderRadius: radius,
-          borderColor,
-          backgroundColor: placeholderColor,
-          zIndex,
-          shadowColor: "#000000",
-          shadowOpacity: isDark ? 0.34 : 0.14,
-          shadowRadius: 4,
-          shadowOffset: { width: 0, height: 2 },
-          elevation: isDark ? 0 : 2,
-          transform: [{ translateX }, { rotate: `${rotateDeg}deg` }],
-        },
-      ]}
-    >
-      <Image
-        source={{ uri }}
-        recyclingKey={uri}
-        contentFit="cover"
-        transition={0}
-        cachePolicy="memory-disk"
-        style={styles.thumbImage}
-        onError={() => onError(uri)}
+    <View style={[frameStyle, styles.ruledSlip]}>
+      <View
+        style={[
+          styles.ruledSlipAccent,
+          { backgroundColor: palette.slipAccent },
+        ]}
+      />
+      <View
+        style={[
+          styles.paperLine,
+          { width: "78%", backgroundColor: palette.slipLine },
+        ]}
+      />
+      <View
+        style={[
+          styles.paperLine,
+          { width: "62%", backgroundColor: palette.slipLine },
+        ]}
+      />
+      <View
+        style={[
+          styles.paperLine,
+          { width: "46%", backgroundColor: palette.slipLine },
+        ]}
       />
     </View>
   );
@@ -677,12 +967,13 @@ const PeekingThumbnail = memo(function PeekingThumbnail({
 const EmptyPaperSlips = memo(function EmptyPaperSlips({
   metrics,
   palette,
+  slipWidth,
 }: {
   metrics: VariantMetrics;
   palette: PocketPalette;
+  slipWidth: number;
 }) {
-  const slipWidth = metrics.thumbWidth + 2;
-  const slipHeight = metrics.thumbHeight - 2;
+  const slipHeight = metrics.triSideHeight - 4;
   return (
     <>
       <View
@@ -721,9 +1012,24 @@ const EmptyPaperSlips = memo(function EmptyPaperSlips({
           },
         ]}
       >
-        <View style={[styles.paperLine, { width: "58%", backgroundColor: palette.paperLine }]} />
-        <View style={[styles.paperLine, { width: "76%", backgroundColor: palette.paperLine }]} />
-        <View style={[styles.paperLine, { width: "44%", backgroundColor: palette.paperLine }]} />
+        <View
+          style={[
+            styles.paperLine,
+            { width: "58%", backgroundColor: palette.paperLine },
+          ]}
+        />
+        <View
+          style={[
+            styles.paperLine,
+            { width: "76%", backgroundColor: palette.paperLine },
+          ]}
+        />
+        <View
+          style={[
+            styles.paperLine,
+            { width: "44%", backgroundColor: palette.paperLine },
+          ]}
+        />
       </View>
     </>
   );
@@ -732,12 +1038,13 @@ const EmptyPaperSlips = memo(function EmptyPaperSlips({
 const PrivacySlips = memo(function PrivacySlips({
   metrics,
   palette,
+  slipWidth,
 }: {
   metrics: VariantMetrics;
   palette: PocketPalette;
+  slipWidth: number;
 }) {
-  const slipWidth = metrics.thumbWidth;
-  const slipHeight = metrics.thumbHeight - 4;
+  const slipHeight = metrics.triSideHeight - 6;
   return (
     <>
       <View
@@ -793,33 +1100,33 @@ const styles = StyleSheet.create({
     position: "relative",
     justifyContent: "flex-end",
   },
-  tab: {
-    position: "absolute",
-    top: 0,
-    left: 0,
-  },
-  backSleeve: {
-    position: "absolute",
-    left: 0,
-    right: 0,
-    bottom: 0,
-  },
   peekLayer: {
     position: "absolute",
     top: 0,
     left: 0,
     right: 0,
     alignItems: "center",
+    zIndex: 2,
   },
   thumbWrap: {
     position: "absolute",
-    borderWidth: 1,
+    borderWidth: 1.5,
     overflow: "hidden",
-    backgroundColor: "rgba(128, 128, 128, 0.14)",
   },
   thumbImage: {
     width: "100%",
     height: "100%",
+  },
+  ruledSlip: {
+    paddingHorizontal: 9,
+    paddingTop: 10,
+    gap: 5,
+  },
+  ruledSlipAccent: {
+    width: "40%",
+    height: 4,
+    borderRadius: 2,
+    marginBottom: 1,
   },
   slip: {
     position: "absolute",
@@ -839,17 +1146,24 @@ const styles = StyleSheet.create({
     height: 3,
     borderRadius: 2,
   },
+  pocketCrease: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    zIndex: 9,
+  },
   frontPocket: {
+    position: "relative",
     width: "100%",
     justifyContent: "space-between",
     overflow: "hidden",
     zIndex: 10,
   },
-  pocketRim: {
+  pocketLip: {
     position: "absolute",
     top: 0,
-    left: 0,
-    right: 0,
+    left: 1,
+    right: 1,
     height: 1,
   },
   pocketTopRow: {
@@ -870,23 +1184,27 @@ const styles = StyleSheet.create({
     opacity: 0.78,
   },
   moreButton: {
-    width: 28,
-    height: 28,
-    marginRight: -4,
-    marginTop: -2,
-    borderRadius: 14,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: "transparent",
     alignItems: "center",
     justifyContent: "center",
   },
   copy: {
-    gap: 1,
+    alignItems: "flex-start",
   },
   title: {
     fontWeight: "700",
     letterSpacing: -0.2,
+    includeFontPadding: false,
   },
   meta: {
     fontWeight: "500",
     fontVariant: ["tabular-nums"],
+    includeFontPadding: false,
+  },
+  hairlineOverlay: {
+    zIndex: 20,
   },
 });
