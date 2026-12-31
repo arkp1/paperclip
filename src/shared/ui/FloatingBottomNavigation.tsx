@@ -16,14 +16,12 @@ import Animated, {
 
 import { useReaderAudioInset } from "@/features/reader/audio/ReaderAudioProvider";
 
-import { AppText } from "@/shared/ui/AppText";
 import { ExpressivePressable } from "@/shared/ui/ExpressivePressable";
 import { useReducedMotion } from "@/shared/hooks/useReducedMotion";
 import { haptics } from "@/shared/utils/haptics";
 import { MaterialCommunityIcons, type IconName } from "@/shared/ui/icons";
 import {
   CAPSULE_HEIGHT,
-  CAPSULE_PADDING,
   DOCK_BOTTOM_GAP,
   DOCK_MIN_BOTTOM_INSET,
   getDockIslandSurfaceStyle,
@@ -184,13 +182,22 @@ export function FloatingBottomNavigation({
     });
 
   const handleItemLayout = useCallback((index: number, layout: TabLayout) => {
+    // Account for the 1dp capsule border when positioning the absolute pill.
+    const adjustedLayout: TabLayout = {
+      x: Math.max(0, layout.x - 1),
+      width: layout.width,
+    };
     setLayouts((previous) => {
       const current = previous[index];
-      if (current && current.x === layout.x && current.width === layout.width) {
+      if (
+        current &&
+        current.x === adjustedLayout.x &&
+        current.width === adjustedLayout.width
+      ) {
         return previous;
       }
       const next = [...previous];
-      next[index] = layout;
+      next[index] = adjustedLayout;
       return next;
     });
   }, []);

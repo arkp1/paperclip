@@ -52,9 +52,11 @@ function FloatingSearchButtonComponent({ onPress }: FloatingSearchButtonProps) {
   }, [pressScale, reduceMotion]);
 
   const handlePressOut = useCallback(() => {
-    if (!reduceMotion) {
-      pressScale.value = withTiming(1, { duration: 140, easing: PRESS_EASING });
+    if (reduceMotion) {
+      pressScale.value = 1;
+      return;
     }
+    pressScale.value = withTiming(1, { duration: 140, easing: PRESS_EASING });
   }, [pressScale, reduceMotion]);
 
   return (

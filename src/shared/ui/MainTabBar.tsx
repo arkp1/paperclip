@@ -113,7 +113,7 @@ function MainTabBarComponent({
     const w0 = INACTIVE_WIDTH + ACTIVE_EXTRA_WIDTH * Math.max(0, 1 - Math.abs(p));
     const w1 = INACTIVE_WIDTH + ACTIVE_EXTRA_WIDTH * Math.max(0, 1 - Math.abs(p - 1));
     const w2 = INACTIVE_WIDTH + ACTIVE_EXTRA_WIDTH * Math.max(0, 1 - Math.abs(p - 2));
-    const x0 = CAPSULE_PADDING;
+    const x0 = CAPSULE_PADDING - 1;
     const x1 = x0 + w0;
     const x2 = x1 + w1;
 
@@ -226,9 +226,11 @@ const TabItem = memo(function TabItem({
   }, [pressScale, reduceMotion]);
 
   const handlePressOut = useCallback(() => {
-    if (!reduceMotion) {
-      pressScale.value = withTiming(1, { duration: 140, easing: PRESS_EASING });
+    if (reduceMotion) {
+      pressScale.value = 1;
+      return;
     }
+    pressScale.value = withTiming(1, { duration: 140, easing: PRESS_EASING });
   }, [pressScale, reduceMotion]);
 
   const widthStyle = useAnimatedStyle(() => ({

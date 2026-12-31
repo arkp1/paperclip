@@ -65,7 +65,9 @@ export const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     height: CAPSULE_HEIGHT,
-    paddingHorizontal: CAPSULE_PADDING,
+    // Account for the 1dp island border so inner pills sit at an exact 6dp inset.
+    paddingHorizontal: CAPSULE_PADDING - 1,
+    paddingVertical: CAPSULE_PADDING - 1,
     borderRadius: CAPSULE_HEIGHT / 2,
   },
   item: {
@@ -89,7 +91,7 @@ export const styles = StyleSheet.create({
   selectionPill: {
     position: "absolute",
     left: 0,
-    top: CAPSULE_PADDING,
+    top: CAPSULE_PADDING - 1,
     height: INDICATOR_HEIGHT,
     borderRadius: INDICATOR_RADIUS,
   },

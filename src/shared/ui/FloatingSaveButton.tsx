@@ -136,13 +136,16 @@ function FloatingSaveButtonComponent({
           }
         }}
         onPressOut={() => {
-          if (!reduceMotion) {
-            cornerRadius.value = withSpring(shapes.fabRadius, FAB_PRESS_SPRING);
-            pressScale.value = withTiming(1, {
-              duration: 140,
-              easing: PRESS_EASING,
-            });
+          if (reduceMotion) {
+            cornerRadius.value = shapes.fabRadius;
+            pressScale.value = 1;
+            return;
           }
+          cornerRadius.value = withSpring(shapes.fabRadius, FAB_PRESS_SPRING);
+          pressScale.value = withTiming(1, {
+            duration: 140,
+            easing: PRESS_EASING,
+          });
         }}
         onPress={() => {
           if (hidden) {
