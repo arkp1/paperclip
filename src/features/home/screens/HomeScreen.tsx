@@ -191,7 +191,7 @@ export function HomeScreen() {
   );
   const hasMoreSaved =
     matchingBookmarks.length > filteredBookmarks.length ||
-    (inboxFilter === "all" && bookmarks.length >= 60);
+    bookmarks.length >= 60;
 
   // Prefetch adjacent hero preview images.
   useEffect(() => {
@@ -587,45 +587,47 @@ export function HomeScreen() {
                 onPress: () => router.push("/bookmarks/save"),
               }}
             />
-          ) : filteredBookmarks.length === 0 ? (
-            <View
-              style={[
-                styles.emptyFilterCard,
-                { backgroundColor: theme.colors.surfaceContainer },
-              ]}
-            >
-              <MaterialCommunityIcons
-                name={
-                  inboxFilter === "quick"
-                    ? "lightning-bolt-outline"
-                    : "check-circle-outline"
-                }
-                size={18}
-                color={theme.colors.onSurfaceVariant}
-              />
-              <AppText
-                variant="bodyMedium"
-                color={theme.colors.onSurfaceVariant}
-                style={{ flex: 1 }}
-              >
-                {emptyFilterMessage}
-              </AppText>
-            </View>
           ) : (
             <>
-              <SegmentedListGroup>
-                {filteredBookmarks.map((bookmark, index) => (
-                  <Animated.View key={bookmark.id} layout={bookmarkItemLayout}>
-                    <HomeInboxRow
-                      bookmark={bookmark}
-                      index={index}
-                      count={filteredBookmarks.length}
-                      onPress={openBookmark}
-                      onMorePress={setSelectedBookmark}
-                    />
-                  </Animated.View>
-                ))}
-              </SegmentedListGroup>
+              {filteredBookmarks.length === 0 ? (
+                <View
+                  style={[
+                    styles.emptyFilterCard,
+                    { backgroundColor: theme.colors.surfaceContainer },
+                  ]}
+                >
+                  <MaterialCommunityIcons
+                    name={
+                      inboxFilter === "quick"
+                        ? "lightning-bolt-outline"
+                        : "check-circle-outline"
+                    }
+                    size={18}
+                    color={theme.colors.onSurfaceVariant}
+                  />
+                  <AppText
+                    variant="bodyMedium"
+                    color={theme.colors.onSurfaceVariant}
+                    style={{ flex: 1 }}
+                  >
+                    {emptyFilterMessage}
+                  </AppText>
+                </View>
+              ) : (
+                <SegmentedListGroup>
+                  {filteredBookmarks.map((bookmark, index) => (
+                    <Animated.View key={bookmark.id} layout={bookmarkItemLayout}>
+                      <HomeInboxRow
+                        bookmark={bookmark}
+                        index={index}
+                        count={filteredBookmarks.length}
+                        onPress={openBookmark}
+                        onMorePress={setSelectedBookmark}
+                      />
+                    </Animated.View>
+                  ))}
+                </SegmentedListGroup>
+              )}
               {hasMoreSaved ? (
                 <ExpressivePressable
                   accessibilityRole="button"
