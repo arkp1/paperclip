@@ -21,6 +21,8 @@ export type AppSettingKey =
   | "reader_paginate"
   | "reader_open_links"
   | "reader_browser_domains"
+  | "tts_rate"
+  | "tts_voice"
   | "share_retry_queue"
   | `reader_progress:${string}`
   | `reader_annotations:${string}`;
