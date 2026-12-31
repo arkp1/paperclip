@@ -68,21 +68,23 @@ export const styles = StyleSheet.create({
   sectionHeaderRow: {
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "space-between",
   },
   sectionTitle: {
     fontWeight: "700",
     letterSpacing: -0.2,
   },
-  viewAll: {
+  seeAllPill: {
+    height: 48,
+    borderRadius: 24,
+    paddingHorizontal: spacing[5],
     flexDirection: "row",
     alignItems: "center",
-    gap: 2,
-    paddingVertical: 5,
-    paddingLeft: 10,
-    paddingRight: 6,
-    borderRadius: shapes.pillRadius,
+    justifyContent: "center",
+    gap: spacing[2],
     overflow: "hidden",
+  },
+  seeAllPillText: {
+    fontWeight: "600",
   },
   recentFoldersStrip: {
     paddingHorizontal: spacing[4],

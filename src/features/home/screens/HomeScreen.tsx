@@ -180,16 +180,18 @@ export function HomeScreen() {
     [bookmarks]
   );
 
-  const filteredBookmarks = useMemo(
-    () =>
-      filterHomeBookmarks(
-        bookmarks,
-        inboxFilter,
-        heroBookmarkIds,
-        inboxFilter === "all" ? INBOX_PREVIEW_LIMIT : 8
-      ),
+  const previewLimit = inboxFilter === "all" ? INBOX_PREVIEW_LIMIT : 8;
+  const matchingBookmarks = useMemo(
+    () => filterHomeBookmarks(bookmarks, inboxFilter, heroBookmarkIds),
     [bookmarks, heroBookmarkIds, inboxFilter]
   );
+  const filteredBookmarks = useMemo(
+    () => matchingBookmarks.slice(0, previewLimit),
+    [matchingBookmarks, previewLimit]
+  );
+  const hasMoreSaved =
+    matchingBookmarks.length > filteredBookmarks.length ||
+    bookmarks.length >= 60;
 
   // Prefetch adjacent hero preview images.
   useEffect(() => {
@@ -488,27 +490,13 @@ export function HomeScreen() {
         {/* 2. Expressive Folders Shelf */}
         <View style={styles.sectionBlock}>
           <View style={styles.sectionHeaderRow}>
-            <AppText variant="titleMedium" style={styles.sectionTitle}>
+            <AppText
+              variant="titleMedium"
+              style={styles.sectionTitle}
+              accessibilityRole="header"
+            >
               Folders
             </AppText>
-            {folders.length > 0 ? (
-              <ExpressivePressable
-                accessibilityRole="button"
-                accessibilityLabel="View all folders"
-                onPress={() => router.navigate("/folders")}
-                rippleVariant="circular"
-                style={styles.viewAll}
-              >
-                <AppText variant="labelLarge" color={theme.colors.primary}>
-                  View all
-                </AppText>
-                <MaterialCommunityIcons
-                  name="chevron-right"
-                  size={16}
-                  color={theme.colors.primary}
-                />
-              </ExpressivePressable>
-            ) : null}
           </View>
 
           {foldersStatus === "loading" ? (
@@ -557,27 +545,13 @@ export function HomeScreen() {
         {/* 3. Filterable M3 Expressive Segmented Inbox */}
         <View style={styles.sectionBlock}>
           <View style={styles.sectionHeaderRow}>
-            <AppText variant="titleMedium" style={styles.sectionTitle}>
+            <AppText
+              variant="titleMedium"
+              style={styles.sectionTitle}
+              accessibilityRole="header"
+            >
               Recently saved
             </AppText>
-            {bookmarks.length > 0 ? (
-              <ExpressivePressable
-                accessibilityRole="button"
-                accessibilityLabel="View all saved links"
-                onPress={() => router.push("/bookmarks/all")}
-                rippleVariant="circular"
-                style={styles.viewAll}
-              >
-                <AppText variant="labelLarge" color={theme.colors.primary}>
-                  View all
-                </AppText>
-                <MaterialCommunityIcons
-                  name="chevron-right"
-                  size={16}
-                  color={theme.colors.primary}
-                />
-              </ExpressivePressable>
-            ) : null}
           </View>
 
           {bookmarks.length > 0 ? (
@@ -613,44 +587,72 @@ export function HomeScreen() {
                 onPress: () => router.push("/bookmarks/save"),
               }}
             />
-          ) : filteredBookmarks.length === 0 ? (
-            <View
-              style={[
-                styles.emptyFilterCard,
-                { backgroundColor: theme.colors.surfaceContainer },
-              ]}
-            >
-              <MaterialCommunityIcons
-                name={
-                  inboxFilter === "quick"
-                    ? "lightning-bolt-outline"
-                    : "check-circle-outline"
-                }
-                size={18}
-                color={theme.colors.onSurfaceVariant}
-              />
-              <AppText
-                variant="bodyMedium"
-                color={theme.colors.onSurfaceVariant}
-                style={{ flex: 1 }}
-              >
-                {emptyFilterMessage}
-              </AppText>
-            </View>
           ) : (
-            <SegmentedListGroup>
-              {filteredBookmarks.map((bookmark, index) => (
-                <Animated.View key={bookmark.id} layout={bookmarkItemLayout}>
-                  <HomeInboxRow
-                    bookmark={bookmark}
-                    index={index}
-                    count={filteredBookmarks.length}
-                    onPress={openBookmark}
-                    onMorePress={setSelectedBookmark}
+            <>
+              {filteredBookmarks.length === 0 ? (
+                <View
+                  style={[
+                    styles.emptyFilterCard,
+                    { backgroundColor: theme.colors.surfaceContainer },
+                  ]}
+                >
+                  <MaterialCommunityIcons
+                    name={
+                      inboxFilter === "quick"
+                        ? "lightning-bolt-outline"
+                        : "check-circle-outline"
+                    }
+                    size={18}
+                    color={theme.colors.onSurfaceVariant}
                   />
-                </Animated.View>
-              ))}
-            </SegmentedListGroup>
+                  <AppText
+                    variant="bodyMedium"
+                    color={theme.colors.onSurfaceVariant}
+                    style={{ flex: 1 }}
+                  >
+                    {emptyFilterMessage}
+                  </AppText>
+                </View>
+              ) : (
+                <SegmentedListGroup>
+                  {filteredBookmarks.map((bookmark, index) => (
+                    <Animated.View key={bookmark.id} layout={bookmarkItemLayout}>
+                      <HomeInboxRow
+                        bookmark={bookmark}
+                        index={index}
+                        count={filteredBookmarks.length}
+                        onPress={openBookmark}
+                        onMorePress={setSelectedBookmark}
+                      />
+                    </Animated.View>
+                  ))}
+                </SegmentedListGroup>
+              )}
+              {hasMoreSaved ? (
+                <ExpressivePressable
+                  accessibilityRole="button"
+                  accessibilityLabel="See all saved links"
+                  onPress={() => router.push("/bookmarks/all")}
+                  style={[
+                    styles.seeAllPill,
+                    { backgroundColor: theme.colors.secondaryContainer },
+                  ]}
+                >
+                  <AppText
+                    variant="labelLarge"
+                    color={theme.colors.onSecondaryContainer}
+                    style={styles.seeAllPillText}
+                  >
+                    See all
+                  </AppText>
+                  <MaterialCommunityIcons
+                    name="arrow-right"
+                    size={16}
+                    color={theme.colors.onSecondaryContainer}
+                  />
+                </ExpressivePressable>
+              ) : null}
+            </>
           )}
         </View>
       </ScrollView>
