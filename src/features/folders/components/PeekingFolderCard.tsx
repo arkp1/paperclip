@@ -586,7 +586,10 @@ function PeekingFolderCardComponent({
           {
             width: "100%",
             height: metrics.totalHeight,
-            borderRadius: metrics.outerRadius,
+            borderTopLeftRadius: metrics.tabTopRadius,
+            borderTopRightRadius: metrics.shoulderRadius,
+            borderBottomLeftRadius: metrics.outerRadius,
+            borderBottomRightRadius: metrics.outerRadius,
           },
         ]}
       >
