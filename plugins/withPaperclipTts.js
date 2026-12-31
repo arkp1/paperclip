@@ -29,7 +29,7 @@ const MEDIA_DEP = '    implementation("androidx.media:media:1.7.0")';
  */
 function withPaperclipTts(config) {
   config = withAndroidManifest(config, (mod) => {
-    mod.modResults = AndroidConfig.Permissions.ensurePermissions(
+    AndroidConfig.Permissions.ensurePermissions(
       mod.modResults,
       TTS_PERMISSIONS
     );

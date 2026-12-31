@@ -1406,7 +1406,18 @@ export function buildReaderDocumentHtml(
     var sourceWrap = document.createElement('div');
     sourceWrap.innerHTML = sourceHeaderHtml + '<div id="measure-body">' + sourceBodyHtml + '</div>';
     var measureBody = sourceWrap.querySelector('#measure-body');
-    var globalCursor = 0;
+    var measureTextNodes = measureBody ? getTextNodes(measureBody) : [];
+    var tnIndex = 0;
+    var tnOffset = 0;
+    function getChildGlobalOffset(el) {
+      var firstNode = getTextNodes(el)[0];
+      if (!firstNode) return tnOffset;
+      while (tnIndex < measureTextNodes.length && measureTextNodes[tnIndex] !== firstNode) {
+        tnOffset += (measureTextNodes[tnIndex].nodeValue || '').length;
+        tnIndex += 1;
+      }
+      return tnOffset;
+    }
     var rawBlocks = [];
     var headerEl = sourceWrap.querySelector('.pc-header');
     if (headerEl) {
@@ -1421,12 +1432,9 @@ export function buildReaderDocumentHtml(
         el: child,
         isText: isText,
         blockOffset: 0,
-        globalOffset: globalCursor,
+        globalOffset: isText ? getChildGlobalOffset(child) : tnOffset,
         totalLen: plainLen
       });
-      if (isText) {
-        globalCursor += plainLen;
-      }
     }
 
     var builtPages = [];

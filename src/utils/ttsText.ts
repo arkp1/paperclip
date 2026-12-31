@@ -291,12 +291,24 @@ export function splitIntoSentences(text: string): string[] {
   return sentences;
 }
 
+function safeUnicodeCut(text: string, maxLength: number): number {
+  if (text.length <= maxLength) {
+    return text.length;
+  }
+  let cut = Math.max(1, maxLength);
+  const code = text.charCodeAt(cut - 1);
+  // Avoid splitting a UTF-16 surrogate pair (high surrogate 0xD800-0xDBFF).
+  if (code >= 0xd800 && code <= 0xdbff) {
+    cut = cut > 1 ? cut - 1 : Math.min(text.length, 2);
+  }
+  return cut;
+}
+
 function splitLongText(text: string, maxLength: number): string[] {
   const parts: string[] = [];
   let rest = text.trim();
   while (rest.length > maxLength) {
     // Prefer clause boundary (; , — -) near the upper half of the budget, then word boundary.
-    // NEVER cut mid-word.
     const minCut = Math.floor(maxLength * 0.4);
     const slice = rest.slice(0, maxLength);
     let cut = -1;
@@ -310,9 +322,17 @@ function splitLongText(text: string, maxLength: number): string[] {
       cut = slice.lastIndexOf(" ");
     }
     if (cut <= 0) {
-      // Single token longer than maxLength: advance to the next whitespace boundary.
-      const nextSpace = rest.indexOf(" ", maxLength);
-      cut = nextSpace > 0 ? nextSpace : rest.length;
+      // Unspaced text (e.g. CJK or oversized token): prefer CJK punctuation in
+      // [minCut, maxLength), otherwise enforce maxLength at a Unicode-safe boundary.
+      for (const sep of ["。", "！", "？", "；", "，", "、", "："]) {
+        const idx = slice.lastIndexOf(sep);
+        if (idx >= minCut && idx + sep.length > cut) {
+          cut = idx + sep.length;
+        }
+      }
+    }
+    if (cut <= 0) {
+      cut = safeUnicodeCut(rest, maxLength);
     }
     const piece = rest.slice(0, cut).trim();
     if (piece) {

@@ -306,15 +306,24 @@ export function ReaderAudioProvider({ children }: { children: ReactNode }) {
       if (sameTrack) {
         const { chunks } = chunksRef.current;
         if (chunks.length > 0) {
-          const clampedIdx = Math.max(
-            0,
-            Math.min(chunks.length - 1, snapshot.chunkIndex)
-          );
-          if (clampedIdx !== chunkIndexRef.current) {
-            chunkIndexRef.current = clampedIdx;
-            charInChunkRef.current = 0;
-            setCurrentChunkIndex(clampedIdx);
-            setCharInChunk(0);
+          if (snapshot.status === "completed") {
+            const lastIdx = chunks.length - 1;
+            const endChar = chunks[lastIdx]!.text.length;
+            chunkIndexRef.current = lastIdx;
+            charInChunkRef.current = endChar;
+            setCurrentChunkIndex(lastIdx);
+            setCharInChunk(endChar);
+          } else {
+            const clampedIdx = Math.max(
+              0,
+              Math.min(chunks.length - 1, snapshot.chunkIndex)
+            );
+            if (clampedIdx !== chunkIndexRef.current) {
+              chunkIndexRef.current = clampedIdx;
+              charInChunkRef.current = 0;
+              setCurrentChunkIndex(clampedIdx);
+              setCharInChunk(0);
+            }
           }
         }
         setSpeaking(snapshot.isPlaying);
