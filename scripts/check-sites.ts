@@ -327,22 +327,8 @@ function detectMethod(ctx, article, error) {
     return "error";
   }
   if (!article) return "none";
-  if (ctx.rawHtml) {
-    if (isNyTimesHost(ctx.finalUrl)) {
-      const pre = extractNyTimesPreloadedBlocks(ctx.rawHtml);
-      if (pre && pre.length > 0) {
-        const preWords = pre.reduce(
-          (n, b) => n + (b.text.trim() ? b.text.trim().split(/\s+/).length : 0),
-          0
-        );
-        if (Math.abs(preWords - article.wordCount) <= 15) {
-          return "nytimes-preloaded";
-        }
-      }
-    }
-    if (/"articleBody"\s*:/i.test(ctx.rawHtml)) {
-      return "json-ld";
-    }
+  if (typeof article.extractionMethod === "string" && article.extractionMethod) {
+    return article.extractionMethod;
   }
   return "html";
 }
@@ -468,6 +454,20 @@ async function checkEntry(entry, index) {
     if (gotType === "article") {
       result = "FAIL";
       reason = `false positive: classified as article (words=${wordCount ?? 0})`;
+    } else if (error) {
+      const message = error.message ?? String(error);
+      if (
+        /cannot be read in the app/i.test(message) ||
+        /not an article page/i.test(message)
+      ) {
+        result = "PASS";
+      } else if (isWebViewFallback) {
+        result = "WEBVIEW_FALLBACK";
+        reason = `${message}${ctx.httpStatus ? ` (HTTP ${ctx.httpStatus})` : ""}`;
+      } else {
+        result = "UNAVAILABLE";
+        reason = `${message}${ctx.httpStatus ? ` (HTTP ${ctx.httpStatus})` : ""}`;
+      }
     } else {
       result = "PASS";
     }
@@ -589,15 +589,23 @@ console.log("");
 
 const passed = results.filter((r) => r.result === "PASS").length;
 const webviewFallbacks = results.filter((r) => r.result === "WEBVIEW_FALLBACK");
+const unavailable = results.filter((r) => r.result === "UNAVAILABLE");
 const failures = results.filter((r) => r.result === "FAIL");
 
 console.log(
-  `Summary: ${passed} / ${results.length} PASS | ${webviewFallbacks.length} WEBVIEW_FALLBACK | ${failures.length} FAIL`
+  `Summary: ${passed} / ${results.length} PASS | ${webviewFallbacks.length} WEBVIEW_FALLBACK | ${unavailable.length} UNAVAILABLE | ${failures.length} FAIL`
 );
 
 if (webviewFallbacks.length > 0) {
   console.log("\nWebView fallback (needs on-device verification):");
   for (const r of webviewFallbacks) {
+    console.log(`  - ${r.entry.name} (${r.entry.url}): ${r.reason}`);
+  }
+}
+
+if (unavailable.length > 0) {
+  console.log("\nUnavailable negative checks (inconclusive):");
+  for (const r of unavailable) {
     console.log(`  - ${r.entry.name} (${r.entry.url}): ${r.reason}`);
   }
 }

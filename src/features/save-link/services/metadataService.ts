@@ -15,6 +15,8 @@ export type LinkMetadata = {
   description: string | null;
   siteName: string | null;
   canonicalUrl: string | null;
+  /** True when `canonicalUrl` came from the fetched fallback URL rather than explicit metadata. */
+  canonicalUrlIsFallback?: boolean;
   imageUrl: string | null;
 };
 
@@ -1129,15 +1131,22 @@ function parseMetadata(html: string, fallbackUrl: string): LinkMetadata {
     readLinkHref(html, "image_src");
   const canonicalCandidate =
     readLinkHref(html, "canonical") ?? readMetaContent(html, "og:url");
-  const canonicalUrl =
-    readSafeRemoteUrl(canonicalCandidate, fallbackUrl) ??
-    (isSafeRemoteHttpUrl(fallbackUrl) ? fallbackUrl : null);
+  const explicitCanonicalUrl = readSafeRemoteUrl(
+    canonicalCandidate,
+    fallbackUrl
+  );
+  const inferredCanonicalUrl =
+    !explicitCanonicalUrl && isSafeRemoteHttpUrl(fallbackUrl)
+      ? fallbackUrl
+      : null;
+  const canonicalUrl = explicitCanonicalUrl ?? inferredCanonicalUrl;
 
   return {
     title: truncate(ogTitle ?? documentTitle, MAX_TITLE_LENGTH),
     description: truncate(description, MAX_DESCRIPTION_LENGTH),
     siteName: truncate(siteName, MAX_SITE_NAME_LENGTH),
     canonicalUrl,
+    canonicalUrlIsFallback: Boolean(inferredCanonicalUrl),
     imageUrl: readSafeRemoteUrl(imageCandidate, fallbackUrl),
   };
 }

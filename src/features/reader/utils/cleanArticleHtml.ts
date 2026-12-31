@@ -293,6 +293,47 @@ export type PreloadedTextBlock = {
 };
 
 /**
+ * Replaces JS literal `: undefined` property values outside JSON string
+ * literals with `:null` so quoted prose such as `"result: undefined behavior"`
+ * is preserved verbatim.
+ */
+function sanitizeJsonUndefinedLiterals(raw: string): string {
+  let out = "";
+  let inString = false;
+  let escaped = false;
+  for (let i = 0; i < raw.length; i += 1) {
+    const ch = raw[i]!;
+    if (inString) {
+      out += ch;
+      if (escaped) {
+        escaped = false;
+      } else if (ch === "\\") {
+        escaped = true;
+      } else if (ch === '"') {
+        inString = false;
+      }
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+      out += ch;
+      continue;
+    }
+    if (ch === ":") {
+      const rest = raw.slice(i + 1);
+      const undefMatch = rest.match(/^(\s*)undefined\b/);
+      if (undefMatch) {
+        out += `:${undefMatch[1]}null`;
+        i += undefMatch[0].length;
+        continue;
+      }
+    }
+    out += ch;
+  }
+  return out;
+}
+
+/**
  * Extracts structured article text blocks from `window.__preloadedData` inside
  * an already-fetched HTTP 200 NYTimes HTML document when the SSR `<article>`
  * markup only contains a truncated preview or verification boilerplate.
@@ -315,7 +356,7 @@ export function extractNyTimesPreloadedBlocks(
   let data: unknown;
   try {
     // NYTimes embeds JS object literals with occasional `: undefined` values.
-    const sanitizedJson = match[1].replace(/:\s*undefined\b/g, ":null");
+    const sanitizedJson = sanitizeJsonUndefinedLiterals(match[1]);
     data = JSON.parse(sanitizedJson);
   } catch {
     return null;
@@ -403,7 +444,7 @@ export function extractNyTimesPreloadedBlocks(
  * score and render them directly without falling back to WebView.
  */
 export function convertDoubleBrToParagraphs(html: string): string {
-  if (!/(?:<br\s*\/?>\s*(?:&nbsp;|\s)*){2,}/i.test(html)) {
+  if (!/(?:<br\s*\/?>(?:&nbsp;|\s)*){2,}/i.test(html)) {
     return html;
   }
   const body = html.match(/<body[^>]*>([\s\S]*?)<\/body>/i)?.[1] ?? html;
@@ -416,7 +457,7 @@ export function convertDoubleBrToParagraphs(html: string): string {
       )
   );
   const segments = cleaned.split(
-    /(?:<br\s*\/?>\s*(?:&nbsp;|\s)*){2,}|<\/?(?:td|tr|table|tbody|thead|center)\b[^>]*>/gi
+    /(?:<br\s*\/?>(?:&nbsp;|\s)*){2,}|<\/?(?:td|tr|table|tbody|thead|center)\b[^>]*>/gi
   );
   const paragraphs: string[] = [];
   for (const segment of segments) {
@@ -512,7 +553,7 @@ export function hasGenuineArticleSignals(
   const proseBlocks = blocks.filter(
     (b) => (b.type === "paragraph" || b.type === "quote") && typeof b.text === "string"
   );
-  if (proseBlocks.length < 3) {
+  if (proseBlocks.length < 2) {
     return false;
   }
   const totalChars = proseBlocks.reduce((sum, b) => sum + (b.text?.trim().length ?? 0), 0);
@@ -525,9 +566,10 @@ export function hasGenuineArticleSignals(
   }).length;
 
   return (
+    totalChars >= 600 &&
     avgChars >= 140 &&
     shortCount / proseBlocks.length < 0.45 &&
-    multiSentenceCount >= 3
+    multiSentenceCount >= 2
   );
 }
 

@@ -831,4 +831,51 @@ test("shouldRejectRootLandingPage rejects marketing homepages while allowing rea
     shouldRejectRootLandingPage("https://singlepage.example/", marketingHtml, essayBlocks),
     false
   );
+
+  // Dense 2-paragraph (~152 word) root essay passes without requiring 3 separate blocks.
+  const twoParaEssay = [
+    {
+      type: "paragraph",
+      text: "Software tools shape how people think about complex problems over long periods of time. When an interface removes unnecessary friction and keeps context visible, readers can follow difficult arguments from start to finish without losing track of the underlying thesis. Careful typographic pacing, reliable offline caching, and honest extraction rules all contribute to a calmer reading environment that rewards sustained attention.",
+    },
+    {
+      type: "paragraph",
+      text: "Engineering teams often underestimate how strongly small heuristics influence perceived quality. A single brittle pattern or premature redirect write can turn a dependable bookmark library into a confusing pile of broken links. Treating root essays fairly while still rejecting thin marketing landing pages keeps the distinction meaningful, predictable, and easy to verify with automated regression tests across real-world documents.",
+    },
+  ];
+  assert.equal(
+    shouldRejectRootLandingPage("https://two-para.example/", marketingHtml, twoParaEssay),
+    false
+  );
+});
+
+test("PR #34 CodeRabbit regression guards: JSON string undefined preservation, ReDoS safety, media retention, stale bypass, and fallback canonical provenance", () => {
+  // 1. Quoted ": undefined" inside JSON strings must stay intact while literal `: undefined` converts to `:null`.
+  const jsonWithQuotedUndefined = `{"initialData":{"data":{"article":{"body":{"__typename":"DocumentBlock","content":[{"__typename":"ParagraphBlock","content":[{"__typename":"TextInline","text":"The result: undefined behavior appears here."}]}]},"meta":undefined}}}}`;
+  const extracted = extractNyTimesPreloadedBlocks(
+    `<script>window.__preloadedData = ${jsonWithQuotedUndefined};</script>`
+  );
+  assert.deepEqual(extracted, [
+    { type: "paragraph", text: "The result: undefined behavior appears here." },
+  ]);
+
+  // 2. ReDoS guard: single <br> followed by 64,000 spaces must complete linearly.
+  const start = Date.now();
+  convertDoubleBrToParagraphs(`<br>${" ".repeat(64_000)}`);
+  assert.ok(Date.now() - start < 500, "convertDoubleBrToParagraphs took too long on 64k spaces");
+
+  // 3. Structural guards for articleService & previewService.
+  const articleSrc = readFileSync(
+    new URL("../src/features/reader/services/articleService.ts", import.meta.url),
+    "utf8"
+  );
+  assert.match(articleSrc, /if \(error instanceof NonArticlePageError\) \{\s*throw error;\s*\}/);
+  assert.match(articleSrc, /const existingMedia = htmlBlocks\.filter/);
+  assert.match(articleSrc, /extractionMethod = "json-ld"/);
+
+  const previewSrc = readFileSync(
+    new URL("../src/features/bookmarks/services/previewService.ts", import.meta.url),
+    "utf8"
+  );
+  assert.match(previewSrc, /metadata\.canonicalUrlIsFallback/);
 });

@@ -141,7 +141,9 @@ export async function refreshBookmarkPreview(bookmarkId: string): Promise<void> 
       title: metadata.title,
       description: metadata.description,
       sourceName: metadata.siteName,
-      canonicalUrl: metadata.canonicalUrl,
+      canonicalUrl: metadata.canonicalUrlIsFallback
+        ? current.canonicalUrl ?? metadata.canonicalUrl
+        : metadata.canonicalUrl,
       previewStatus,
       previewFetchedAt: Date.now(),
       previewImagePath: effectivePreviewImagePath,

@@ -34,6 +34,7 @@ import {
 } from "@/features/reader/utils/cleanArticleHtml";
 import { isVideoMediaUrl } from "@/features/reader/utils/readerWebViewHtml";
 import type { WebViewExtractionPayload } from "@/features/reader/utils/webViewExtractionScript";
+import { isLikelyArticleUrl } from "@/shared/utils/linkClassifier";
 import {
   isSafeRemoteHttpUrl,
   resolveUrlAgainstBase,
@@ -68,10 +69,18 @@ export type ArticleBlock =
       sourceKey?: string;
     };
 
+export type ArticleExtractionMethod =
+  | "html"
+  | "nytimes-preloaded"
+  | "double-br"
+  | "json-ld";
+
 export type CachedArticle = {
   blocks: ArticleBlock[];
   wordCount: number;
   fetchedAt: number;
+  /** In-memory diagnostic label for the pipeline path that produced `blocks`. */
+  extractionMethod?: ArticleExtractionMethod;
 };
 
 const CACHE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
@@ -86,6 +95,13 @@ export class NeedsWebViewError extends Error {
   constructor(message = "Article requires browser rendering.") {
     super(message);
     this.name = "NeedsWebViewError";
+  }
+}
+
+class NonArticlePageError extends Error {
+  constructor(message = "This link is not an article page.") {
+    super(message);
+    this.name = "NonArticlePageError";
   }
 }
 
@@ -117,6 +133,9 @@ export async function loadArticle(
       void backfillCanonicalUrl(bookmarkId, finalUrl);
     });
   } catch (error) {
+    if (error instanceof NonArticlePageError) {
+      throw error;
+    }
     const stale = await getCachedArticle(bookmarkId, true);
     if (stale) {
       return stale;
@@ -662,9 +681,12 @@ async function fetchArticle(
       headers: BROWSER_HTML_HEADERS,
     });
 
-    if (finalUrl !== url && isSafeRemoteHttpUrl(finalUrl)) {
-      onResolvedUrl?.(finalUrl);
-    }
+    const isNyTimes = isNyTimesHost(finalUrl);
+    const persistValidatedCanonical = () => {
+      if (finalUrl !== url && isSafeRemoteHttpUrl(finalUrl)) {
+        onResolvedUrl?.(finalUrl);
+      }
+    };
 
     if (
       response.status === 401 ||
@@ -672,6 +694,9 @@ async function fetchArticle(
       response.status === 429
     ) {
       await response.body?.cancel().catch(() => undefined);
+      if (isNyTimes && isLikelyArticleUrl(finalUrl)) {
+        persistValidatedCanonical();
+      }
       throw new NeedsWebViewError(`HTTP ${response.status}`);
     }
     if (!response.ok) {
@@ -683,7 +708,7 @@ async function fetchArticle(
 
     const contentType = response.headers.get("content-type") ?? "";
     if (!contentType.toLowerCase().includes("html")) {
-      throw new Error("This link is not an article page.");
+      throw new NonArticlePageError("This link is not an article page.");
     }
 
     const html = await readBoundedText(
@@ -692,7 +717,6 @@ async function fetchArticle(
       MAX_HTML_CHARACTERS
     );
 
-    const isNyTimes = isNyTimesHost(finalUrl);
     const htmlBlocks = extractBlocks(html, finalUrl).filter((block) =>
       block.type === "image"
         ? true
@@ -700,6 +724,7 @@ async function fetchArticle(
     );
     let blocks = htmlBlocks;
     let wordCount = countArticleWords(blocks);
+    let extractionMethod: ArticleExtractionMethod = "html";
 
     if (isNyTimes) {
       const preloadedBlocks = extractNyTimesPreloadedBlocks(html);
@@ -710,8 +735,15 @@ async function fetchArticle(
             ? preloadedWordCount > wordCount
             : preloadedWordCount > wordCount * 1.5
         ) {
-          blocks = preloadedBlocks;
+          const existingMedia = htmlBlocks.filter(
+            (block) => block.type === "image"
+          );
+          blocks =
+            existingMedia.length > 0
+              ? [...existingMedia, ...preloadedBlocks]
+              : preloadedBlocks;
           wordCount = preloadedWordCount;
+          extractionMethod = "nytimes-preloaded";
         }
       }
     }
@@ -728,6 +760,7 @@ async function fetchArticle(
         if (brWords > wordCount) {
           blocks = brBlocks;
           wordCount = brWords;
+          extractionMethod = "double-br";
         }
       }
     }
@@ -737,10 +770,14 @@ async function fetchArticle(
       if (jsonLd && jsonLd.wordCount > wordCount) {
         blocks = jsonLd.blocks;
         wordCount = jsonLd.wordCount;
+        extractionMethod = "json-ld";
       }
     }
 
     if (isBotChallengeHtml(html) && wordCount < MIN_ARTICLE_WORDS) {
+      if (isNyTimes && isLikelyArticleUrl(finalUrl)) {
+        persistValidatedCanonical();
+      }
       throw new NeedsWebViewError("Bot challenge or JavaScript required.");
     }
 
@@ -751,8 +788,10 @@ async function fetchArticle(
     }
 
     if (shouldRejectRootLandingPage(finalUrl, html, blocks)) {
-      throw new Error("This link is not an article page.");
+      throw new NonArticlePageError("This link is not an article page.");
     }
+
+    persistValidatedCanonical();
 
     if (!blocks.some((block) => block.type === "image")) {
       const heroMedia = extractHeroMediaMeta(html, finalUrl);
@@ -772,7 +811,7 @@ async function fetchArticle(
       }
     }
 
-    return { blocks, wordCount, fetchedAt: Date.now() };
+    return { blocks, wordCount, fetchedAt: Date.now(), extractionMethod };
   } finally {
     clearTimeout(timeout);
   }
