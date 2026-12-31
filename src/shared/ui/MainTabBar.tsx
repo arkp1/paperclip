@@ -1,37 +1,39 @@
-import { memo, useCallback } from "react";
-import { View } from "react-native";
+import { memo, useCallback, useMemo } from "react";
+import { Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Animated, {
+  Easing,
   interpolateColor,
   useAnimatedProps,
   useAnimatedStyle,
+  useSharedValue,
+  withTiming,
   type SharedValue,
 } from "react-native-reanimated";
 
 import { useReaderAudioInset } from "@/features/reader/audio/ReaderAudioProvider";
-
 import { useReducedMotion } from "@/shared/hooks/useReducedMotion";
-import { AppText } from "@/shared/ui/AppText";
 import { ExpressivePressable } from "@/shared/ui/ExpressivePressable";
-import { haptics } from "@/shared/utils/haptics";
 import { MaterialCommunityIcons, type IconName } from "@/shared/ui/icons";
+import { haptics } from "@/shared/utils/haptics";
 import {
   CAPSULE_HEIGHT,
+  CAPSULE_PADDING,
+  DOCK_BOTTOM_GAP,
+  DOCK_MIN_BOTTOM_INSET,
+  getDockIslandSurfaceStyle,
   styles,
 } from "@/styles/shared/ui/FloatingBottomNavigation.styles";
 import { spacing, useTheme } from "@/theme";
 
-const CAPSULE_BOTTOM_GAP = spacing[5];
-const MIN_BOTTOM_INSET = spacing[4];
 const CONTENT_GAP_ABOVE_BAR = spacing[4];
 
-/** Matches the capsule's horizontal padding and inter-item gap. */
-const CAPSULE_PADDING = spacing[1];
-const ITEM_GAP = spacing[1];
-const INACTIVE_WIDTH = 48;
-const ACTIVE_EXTRA_WIDTH = 52;
-const LABEL_MAX_WIDTH = 62;
+/** Symmetrical M3E slot geometry: constant 206dp width on all pages (fits 360dp). */
+const INACTIVE_WIDTH = 44;
+const ACTIVE_EXTRA_WIDTH = 62;
+const LABEL_MAX_WIDTH = 64;
 const PAGE_COUNT = 3;
+const PRESS_EASING = Easing.bezier(0.2, 0, 0, 1);
 
 export type MainTabKey = "index" | "folders" | "settings";
 
@@ -64,7 +66,7 @@ const TABS: {
 const AnimatedIcon = Animated.createAnimatedComponent(MaterialCommunityIcons);
 
 export function getBarBottomOffset(bottomInset: number): number {
-  return Math.max(bottomInset, MIN_BOTTOM_INSET) + CAPSULE_BOTTOM_GAP;
+  return Math.max(bottomInset, DOCK_MIN_BOTTOM_INSET) + DOCK_BOTTOM_GAP;
 }
 
 export function useFloatingNavigationInset(): number {
@@ -86,9 +88,9 @@ type MainTabBarProps = {
 };
 
 /**
- * Progress-driven floating navigation. Item widths, icon colours and the
- * selection pill all read the same shared progress value as the page row, so
- * the indicator moves continuously with the finger instead of snapping.
+ * Progress-driven M3 Expressive floating navigation pill. Symmetrical 56dp
+ * outer capsule with 6dp padding and a 44dp expanding active indicator driven
+ * directly by the pager's shared scroll progress on the UI thread.
  */
 function MainTabBarComponent({
   activeIndex,
@@ -100,21 +102,25 @@ function MainTabBarComponent({
   const insets = useSafeAreaInsets();
   const reduceMotion = useReducedMotion();
 
+  const surfaceStyle = useMemo(
+    () => getDockIslandSurfaceStyle(colors, isDark, amoled),
+    [amoled, colors, isDark]
+  );
+
   const pillStyle = useAnimatedStyle(() => {
     const p = Math.max(0, Math.min(PAGE_COUNT - 1, scrollProgress.value));
 
-    // Scalar math (no array allocations per frame on the UI thread).
     const w0 = INACTIVE_WIDTH + ACTIVE_EXTRA_WIDTH * Math.max(0, 1 - Math.abs(p));
     const w1 = INACTIVE_WIDTH + ACTIVE_EXTRA_WIDTH * Math.max(0, 1 - Math.abs(p - 1));
     const w2 = INACTIVE_WIDTH + ACTIVE_EXTRA_WIDTH * Math.max(0, 1 - Math.abs(p - 2));
-    const x0 = CAPSULE_PADDING;
-    const x1 = x0 + w0 + ITEM_GAP;
-    const x2 = x1 + w1 + ITEM_GAP;
+    const x0 = CAPSULE_PADDING - 1;
+    const x1 = x0 + w0;
+    const x2 = x1 + w1;
 
-    let fromX: number = x0;
-    let toX: number = x0;
-    let fromW: number = w0;
-    let toW: number = w0;
+    let fromX = x0;
+    let toX = x0;
+    let fromW = w0;
+    let toW = w0;
     let fraction = 0;
 
     if (p <= 1) {
@@ -132,8 +138,8 @@ function MainTabBarComponent({
     }
 
     return {
-      transform: [{ translateX: fromX + (toX - fromX) * fraction - 2 }],
-      width: fromW + (toW - fromW) * fraction + 4,
+      transform: [{ translateX: fromX + (toX - fromX) * fraction }],
+      width: fromW + (toW - fromW) * fraction,
       opacity: 1,
     };
   });
@@ -151,20 +157,7 @@ function MainTabBarComponent({
       pointerEvents="box-none"
       style={[styles.overlay, { bottom: getBarBottomOffset(insets.bottom) }]}
     >
-      <View
-        style={[
-          styles.capsule,
-          {
-            backgroundColor: colors.surfaceContainerHigh,
-            borderWidth: isDark ? 0.5 : 0,
-            borderColor: amoled
-              ? "rgba(255, 255, 255, 0.12)"
-              : "rgba(255, 255, 255, 0.08)",
-            shadowOpacity: isDark ? 0 : 0.12,
-            elevation: isDark ? (amoled ? 0 : 2) : 6,
-          },
-        ]}
-      >
+      <View style={[styles.capsule, surfaceStyle]}>
         <Animated.View
           pointerEvents="none"
           style={[
@@ -220,22 +213,39 @@ const TabItem = memo(function TabItem({
 }: TabItemProps) {
   const { theme } = useTheme();
   const { colors } = theme;
+  const pressScale = useSharedValue(1);
+
   const handlePress = useCallback(() => {
     onSelect(tabKey);
   }, [onSelect, tabKey]);
+
+  const handlePressIn = useCallback(() => {
+    if (!reduceMotion) {
+      pressScale.value = withTiming(0.96, { duration: 100, easing: PRESS_EASING });
+    }
+  }, [pressScale, reduceMotion]);
+
+  const handlePressOut = useCallback(() => {
+    if (reduceMotion) {
+      pressScale.value = 1;
+      return;
+    }
+    pressScale.value = withTiming(1, { duration: 140, easing: PRESS_EASING });
+  }, [pressScale, reduceMotion]);
 
   const widthStyle = useAnimatedStyle(() => ({
     width:
       INACTIVE_WIDTH +
       ACTIVE_EXTRA_WIDTH *
         Math.max(0, 1 - Math.abs(scrollProgress.value - index)),
+    transform: [{ scale: reduceMotion ? 1 : pressScale.value }],
   }));
 
   const iconStyle = useAnimatedStyle(() => {
     const focus = Math.max(0, 1 - Math.abs(scrollProgress.value - index));
     return {
-      opacity: 0.72 + focus * 0.28,
-      transform: [{ scale: reduceMotion ? 1 : 1 + focus * 0.05 }],
+      opacity: 0.78 + focus * 0.22,
+      transform: [{ scale: reduceMotion ? 1 : 1 + focus * 0.04 }],
     };
   });
 
@@ -252,10 +262,10 @@ const TabItem = memo(function TabItem({
 
   const labelContainerStyle = useAnimatedStyle(() => {
     const focus = Math.max(0, 1 - Math.abs(scrollProgress.value - index));
-    const opacity = Math.max(0, Math.min(1, (focus - 0.18) / 0.82));
+    const opacity = Math.max(0, Math.min(1, (focus - 0.22) / 0.78));
     return {
       maxWidth: focus * LABEL_MAX_WIDTH,
-      marginLeft: focus * 4,
+      marginLeft: focus * 5,
       opacity,
       overflow: "hidden" as const,
     };
@@ -268,27 +278,31 @@ const TabItem = memo(function TabItem({
         accessibilityLabel={`${label} tab`}
         accessibilityState={{ selected: isFocused }}
         onPress={handlePress}
+        onPressIn={handlePressIn}
+        onPressOut={handlePressOut}
         rippleVariant="circular"
         onContainerColor={isFocused ? colors.onAccentContainer : undefined}
-        style={[styles.item, { gap: 0 }]}
+        style={styles.item}
       >
         <Animated.View style={iconStyle}>
           <AnimatedIcon
             name={isFocused ? activeIcon : inactiveIcon}
-            size={isFocused ? 23 : 22}
+            size={21}
             animatedProps={iconProps}
           />
         </Animated.View>
 
         <Animated.View style={labelContainerStyle}>
-          <AppText
-            variant="labelMedium"
-            color={colors.onAccentContainer}
+          <Text
             numberOfLines={1}
-            style={styles.itemLabelText}
+            maxFontSizeMultiplier={1.2}
+            style={[
+              styles.itemLabelText,
+              { color: colors.onAccentContainer },
+            ]}
           >
             {label}
-          </AppText>
+          </Text>
         </Animated.View>
       </ExpressivePressable>
     </Animated.View>

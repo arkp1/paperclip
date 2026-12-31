@@ -1,8 +1,56 @@
-import { StyleSheet } from "react-native";
+import { StyleSheet, type ViewStyle } from "react-native";
 
-import { spacing } from "@/theme";
+import type { ColorScheme } from "@/theme/colors";
+import { hexToRgba, mixHex } from "@/theme/colorMath";
 
 export const CAPSULE_HEIGHT = 56;
+export const CAPSULE_PADDING = 6;
+export const INDICATOR_HEIGHT = 44;
+export const INDICATOR_RADIUS = 22;
+export const DOCK_SIDE_MARGIN = 12;
+export const DOCK_MIN_BOTTOM_INSET = 12;
+export const DOCK_BOTTOM_GAP = 8;
+
+export function getDockIslandSurfaceStyle(
+  colors: ColorScheme,
+  isDark: boolean,
+  amoled: boolean
+): ViewStyle {
+  if (!isDark) {
+    return {
+      backgroundColor: colors.surfaceContainerLowest,
+      borderWidth: 1,
+      borderColor: hexToRgba(colors.outlineVariant, 0.45),
+      shadowColor: "#000000",
+      shadowOpacity: 0.08,
+      shadowRadius: 10,
+      shadowOffset: { width: 0, height: 3 },
+      elevation: 3,
+    };
+  }
+  if (amoled) {
+    return {
+      backgroundColor: mixHex("#141615", colors.primary, 0.03),
+      borderWidth: 1,
+      borderColor: "rgba(255, 255, 255, 0.09)",
+      shadowColor: "#000000",
+      shadowOpacity: 0,
+      shadowRadius: 0,
+      shadowOffset: { width: 0, height: 0 },
+      elevation: 0,
+    };
+  }
+  return {
+    backgroundColor: colors.surfaceContainerHigh,
+    borderWidth: 1,
+    borderColor: "rgba(255, 255, 255, 0.06)",
+    shadowColor: "#000000",
+    shadowOpacity: 0,
+    shadowRadius: 0,
+    shadowOffset: { width: 0, height: 0 },
+    elevation: 2,
+  };
+}
 
 export const styles = StyleSheet.create({
   overlay: {
@@ -10,39 +58,41 @@ export const styles = StyleSheet.create({
     left: 0,
     right: 0,
     alignItems: "center",
-    paddingLeft: 72,
-    paddingRight: 72,
+    paddingLeft: 76,
+    paddingRight: 76,
   },
   capsule: {
     flexDirection: "row",
     alignItems: "center",
     height: CAPSULE_HEIGHT,
-    paddingHorizontal: spacing[1],
-    borderRadius: 999,
-    gap: spacing[1],
-    shadowColor: "#1A1625",
-    shadowRadius: 16,
-    shadowOffset: { width: 0, height: 6 },
+    // Account for the 1dp island border so inner pills sit at an exact 6dp inset.
+    paddingHorizontal: CAPSULE_PADDING - 1,
+    paddingVertical: CAPSULE_PADDING - 1,
+    borderRadius: CAPSULE_HEIGHT / 2,
   },
   item: {
     width: "100%",
-    height: 52,
-    paddingHorizontal: 6,
-    borderRadius: 999,
+    height: INDICATOR_HEIGHT,
+    borderRadius: INDICATOR_RADIUS,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: 4,
     zIndex: 1,
+    overflow: "hidden",
   },
   itemLabelText: {
-    flexShrink: 1,
+    fontFamily: "GoogleSansFlex-Regular",
+    fontSize: 13,
+    lineHeight: 16,
+    fontWeight: "600",
+    letterSpacing: 0.1,
+    flexShrink: 0,
   },
   selectionPill: {
     position: "absolute",
     left: 0,
-    top: 2,
-    height: 52,
-    borderRadius: 26,
+    top: CAPSULE_PADDING - 1,
+    height: INDICATOR_HEIGHT,
+    borderRadius: INDICATOR_RADIUS,
   },
 });
