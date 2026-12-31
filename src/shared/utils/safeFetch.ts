@@ -15,8 +15,12 @@ export const BROWSER_USER_AGENT =
   "Mozilla/5.0 (Android 14; Mobile; rv:133.0) Gecko/133.0 Firefox/133.0";
 
 export const BROWSER_HTML_HEADERS = {
-  Accept: "text/html,application/xhtml+xml",
+  Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
   "Accept-Language": "en-US,en;q=0.9",
+  "Sec-Fetch-Dest": "document",
+  "Sec-Fetch-Mode": "navigate",
+  "Sec-Fetch-Site": "none",
+  "Upgrade-Insecure-Requests": "1",
   "User-Agent": BROWSER_USER_AGENT,
 } as const;
 

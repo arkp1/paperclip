@@ -221,3 +221,369 @@ export function cleanExtractedText(value: string): string {
     .replace(/\s+\)/g, ")")
     .trim();
 }
+
+export function isNyTimesHost(rawUrl: string | null | undefined): boolean {
+  if (!rawUrl || typeof rawUrl !== "string") {
+    return false;
+  }
+  try {
+    const host = new URL(rawUrl).hostname.trim().toLowerCase().replace(/^www\./, "");
+    return host === "nytimes.com" || host.endsWith(".nytimes.com");
+  } catch {
+    return false;
+  }
+}
+
+export function isShortlinkHost(rawUrl: string | null | undefined): boolean {
+  if (!rawUrl || typeof rawUrl !== "string") {
+    return false;
+  }
+  try {
+    const host = new URL(rawUrl).hostname.trim().toLowerCase().replace(/^www\./, "");
+    return host === "nyti.ms";
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Detects bot-challenge / DataDome / Cloudflare / JS-gate HTML pages so Tier 1
+ * hands off cleanly to Tier 2 offscreen WebView extraction instead of treating
+ * the interstitial as article content.
+ */
+export function isBotChallengeHtml(html: string): boolean {
+  const sample = html.slice(0, 60_000);
+  return (
+    /\bjust a moment\b/i.test(sample) ||
+    /cf-browser-verification|cf_chl_opt|challenge-platform/i.test(sample) ||
+    /captcha-delivery\.com|\bdatadome\b/i.test(sample) ||
+    /\bvar\s+dd\s*=\s*\{['"]rt['"]/i.test(sample) ||
+    /\bpx-captcha\b|_pxCaptcha/i.test(sample) ||
+    /\bg-recaptcha\b|\bhcaptcha\b/i.test(sample) ||
+    /please enable js\b|please enable javascript|enable javascript to continue|javascript is required|turn on javascript/i.test(
+      sample
+    )
+  );
+}
+
+/**
+ * Filters publisher access-verification / boilerplate notices (such as
+ * NYTimes's DataDome verification footer) so they are neither rendered as
+ * article body text nor counted toward article word counts.
+ */
+export function isAccessCheckBoilerplate(text: string): boolean {
+  const normalized = text.trim();
+  if (!normalized) {
+    return true;
+  }
+  return (
+    /^thank you for your patience while we verify access\b/i.test(normalized) ||
+    /^you have a preview view of this article while we are checking your access\b/i.test(
+      normalized
+    ) ||
+    /^already a subscriber\?\s*log in\.?$/i.test(normalized) ||
+    /^want all of the times\?\s*subscribe\.?$/i.test(normalized) ||
+    /^related content$/i.test(normalized)
+  );
+}
+
+export type PreloadedTextBlock = {
+  type: "heading" | "paragraph" | "quote";
+  text: string;
+};
+
+/**
+ * Replaces JS literal `: undefined` property values outside JSON string
+ * literals with `:null` so quoted prose such as `"result: undefined behavior"`
+ * is preserved verbatim.
+ */
+function sanitizeJsonUndefinedLiterals(raw: string): string {
+  let out = "";
+  let inString = false;
+  let escaped = false;
+  for (let i = 0; i < raw.length; i += 1) {
+    const ch = raw[i]!;
+    if (inString) {
+      out += ch;
+      if (escaped) {
+        escaped = false;
+      } else if (ch === "\\") {
+        escaped = true;
+      } else if (ch === '"') {
+        inString = false;
+      }
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+      out += ch;
+      continue;
+    }
+    if (ch === ":") {
+      const rest = raw.slice(i + 1);
+      const undefMatch = rest.match(/^(\s*)undefined\b/);
+      if (undefMatch) {
+        out += `:${undefMatch[1]}null`;
+        i += undefMatch[0].length;
+        continue;
+      }
+    }
+    out += ch;
+  }
+  return out;
+}
+
+/**
+ * Extracts structured article text blocks from `window.__preloadedData` inside
+ * an already-fetched HTTP 200 NYTimes HTML document when the SSR `<article>`
+ * markup only contains a truncated preview or verification boilerplate.
+ */
+export function extractNyTimesPreloadedBlocks(
+  html: string
+): PreloadedTextBlock[] | null {
+  const markerIndex = html.indexOf("window.__preloadedData");
+  if (markerIndex < 0) {
+    return null;
+  }
+  const scriptSlice = html.slice(markerIndex);
+  const match = scriptSlice.match(
+    /window\.__preloadedData\s*=\s*(\{[\s\S]*?\});\s*<\/script>/
+  );
+  if (!match?.[1]) {
+    return null;
+  }
+
+  let data: unknown;
+  try {
+    // NYTimes embeds JS object literals with occasional `: undefined` values.
+    const sanitizedJson = sanitizeJsonUndefinedLiterals(match[1]);
+    data = JSON.parse(sanitizedJson);
+  } catch {
+    return null;
+  }
+
+  let documentBlock: { content?: unknown[] } | null = null;
+  const findDocumentBlock = (node: unknown, depth: number): void => {
+    if (documentBlock || !node || typeof node !== "object" || depth > 24) {
+      return;
+    }
+    if (Array.isArray(node)) {
+      for (const item of node) {
+        findDocumentBlock(item, depth + 1);
+      }
+      return;
+    }
+    const record = node as Record<string, unknown>;
+    if (
+      record.__typename === "DocumentBlock" &&
+      Array.isArray(record.content)
+    ) {
+      documentBlock = record as { content: unknown[] };
+      return;
+    }
+    for (const value of Object.values(record)) {
+      findDocumentBlock(value, depth + 1);
+    }
+  };
+  findDocumentBlock(data, 0);
+
+  if (!documentBlock || !Array.isArray((documentBlock as { content?: unknown[] }).content)) {
+    return null;
+  }
+
+  const readInlineText = (node: unknown): string => {
+    if (!node || typeof node !== "object") {
+      return "";
+    }
+    if (Array.isArray(node)) {
+      return node.map(readInlineText).join("");
+    }
+    const record = node as Record<string, unknown>;
+    if (typeof record.text === "string") {
+      return record.text;
+    }
+    if (Array.isArray(record.content)) {
+      return readInlineText(record.content);
+    }
+    return "";
+  };
+
+  const blocks: PreloadedTextBlock[] = [];
+  for (const child of (documentBlock as { content: unknown[] }).content) {
+    if (!child || typeof child !== "object") {
+      continue;
+    }
+    const record = child as Record<string, unknown>;
+    const typename =
+      typeof record.__typename === "string" ? record.__typename : "";
+    let type: PreloadedTextBlock["type"] | null = null;
+    if (typename === "ParagraphBlock") {
+      type = "paragraph";
+    } else if (/^Heading[1-4]Block$/.test(typename)) {
+      type = "heading";
+    } else if (typename === "BlockquoteBlock") {
+      type = "quote";
+    }
+    if (!type) {
+      continue;
+    }
+    const text = cleanExtractedText(readInlineText(record.content));
+    if (!text || isAccessCheckBoilerplate(text)) {
+      continue;
+    }
+    blocks.push({ type, text });
+  }
+
+  return blocks.length > 0 ? blocks : null;
+}
+
+/**
+ * Converts classic plain-HTML essays delimited by double `<br>` tags (often
+ * wrapped in legacy `<font>` or layout `<table>` markup without `<p>` tags,
+ * e.g. Paul Graham essays) into `<p>`-wrapped HTML so block extraction can
+ * score and render them directly without falling back to WebView.
+ */
+export function convertDoubleBrToParagraphs(html: string): string {
+  if (!/(?:<br\s*\/?>(?:&nbsp;|\s)*){2,}/i.test(html)) {
+    return html;
+  }
+  const body = html.match(/<body[^>]*>([\s\S]*?)<\/body>/i)?.[1] ?? html;
+  const cleaned = stripHiddenElements(
+    body
+      .replace(/<!--[\s\S]*?-->/g, " ")
+      .replace(
+        /<(script|style|head|nav|header|footer|aside|form|svg|noscript)(?=\s|>)[\s\S]*?<\/\1\s*>/gi,
+        " "
+      )
+  );
+  const segments = cleaned.split(
+    /(?:<br\s*\/?>(?:&nbsp;|\s)*){2,}|<\/?(?:td|tr|table|tbody|thead|center)\b[^>]*>/gi
+  );
+  const paragraphs: string[] = [];
+  for (const segment of segments) {
+    const trimmed = segment.trim();
+    if (!trimmed) {
+      continue;
+    }
+    if (/<(?:p|h[1-4]|li|blockquote)\b/i.test(trimmed)) {
+      paragraphs.push(trimmed);
+      continue;
+    }
+    const textOnly = trimmed.replace(/<[^>]*>/g, " ").replace(/&nbsp;/gi, " ").trim();
+    if (textOnly.length >= 40) {
+      paragraphs.push(`<p>${trimmed}</p>`);
+    }
+  }
+  return paragraphs.length > 0 ? paragraphs.join("\n") : html;
+}
+
+/**
+ * True when the URL points to a bare site root (`/` or `/index.html`).
+ */
+export function isRootPathUrl(rawUrl: string | null | undefined): boolean {
+  if (!rawUrl || typeof rawUrl !== "string") {
+    return false;
+  }
+  try {
+    const path = new URL(rawUrl).pathname.toLowerCase();
+    return path === "" || path === "/" || path === "/index.html" || path === "/index.htm";
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Detects explicit article metadata or genuine multi-sentence prose density
+ * so SaaS/marketing homepages (~400 words of short UI cards & blurbs) are not
+ * misclassified as long-form articles solely on word count.
+ */
+export function hasGenuineArticleSignals(
+  html: string,
+  blocks: ReadonlyArray<{ type: string; text?: string }>
+): boolean {
+  const head = html.slice(0, 120_000);
+  if (
+    /<meta[^>]+(?:property|name)\s*=\s*["']og:type["'][^>]+content\s*=\s*["']article["']/i.test(
+      head
+    ) ||
+    /<meta[^>]+content\s*=\s*["']article["'][^>]+(?:property|name)\s*=\s*["']og:type["']/i.test(
+      head
+    )
+  ) {
+    return true;
+  }
+
+  const ldScripts = html.matchAll(
+    /<script[^>]*type\s*=\s*["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi
+  );
+  const articleSchemaType =
+    /^(?:NewsArticle|BlogPosting|TechArticle|ScholarlyArticle|Report|Article)$/i;
+  const hasArticleSchema = (node: unknown): boolean => {
+    if (!node || typeof node !== "object") {
+      return false;
+    }
+    if (Array.isArray(node)) {
+      return node.some(hasArticleSchema);
+    }
+    const record = node as Record<string, unknown>;
+    const type = record["@type"];
+    if (typeof type === "string" && articleSchemaType.test(type.trim())) {
+      return true;
+    }
+    if (Array.isArray(type) && type.some((t) => typeof t === "string" && articleSchemaType.test(t.trim()))) {
+      return true;
+    }
+    if (Array.isArray(record["@graph"]) && hasArticleSchema(record["@graph"])) {
+      return true;
+    }
+    return false;
+  };
+  for (const match of ldScripts) {
+    const raw = (match[1] ?? "").trim();
+    if (!raw) continue;
+    try {
+      if (hasArticleSchema(JSON.parse(raw))) {
+        return true;
+      }
+    } catch {
+      // Ignore malformed JSON-LD blocks.
+    }
+  }
+
+  const proseBlocks = blocks.filter(
+    (b) => (b.type === "paragraph" || b.type === "quote") && typeof b.text === "string"
+  );
+  if (proseBlocks.length < 2) {
+    return false;
+  }
+  const totalChars = proseBlocks.reduce((sum, b) => sum + (b.text?.trim().length ?? 0), 0);
+  const avgChars = totalChars / proseBlocks.length;
+  const shortCount = proseBlocks.filter((b) => (b.text?.trim().length ?? 0) < 80).length;
+  const multiSentenceCount = proseBlocks.filter((b) => {
+    const text = b.text?.trim() ?? "";
+    const sentences = text.match(/[.!?]["'”’]?(?:\s|$)/g);
+    return (sentences?.length ?? 0) >= 2;
+  }).length;
+
+  return (
+    totalChars >= 600 &&
+    avgChars >= 140 &&
+    shortCount / proseBlocks.length < 0.45 &&
+    multiSentenceCount >= 2
+  );
+}
+
+/**
+ * Returns true when a root/marketing homepage should be rejected as a
+ * non-article rather than saved to `article_contents`.
+ */
+export function shouldRejectRootLandingPage(
+  finalUrl: string,
+  html: string,
+  blocks: ReadonlyArray<{ type: string; text?: string }>
+): boolean {
+  if (!isRootPathUrl(finalUrl)) {
+    return false;
+  }
+  return !hasGenuineArticleSignals(html, blocks);
+}

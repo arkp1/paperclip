@@ -6,9 +6,20 @@ import {
   MIN_ARTICLE_WORD_COUNT,
   classifyLink,
   getLinkTypeMeta,
+  isLikelyArticleUrl,
   normalizeOpenMode,
   resolveOpenTarget,
 } from "../src/shared/utils/linkClassifier.ts";
+import {
+  convertDoubleBrToParagraphs,
+  extractNyTimesPreloadedBlocks,
+  isAccessCheckBoilerplate,
+  isBotChallengeHtml,
+  isNyTimesHost,
+  isRootPathUrl,
+  isShortlinkHost,
+  shouldRejectRootLandingPage,
+} from "../src/features/reader/utils/cleanArticleHtml.ts";
 import {
   filterBookmarkList,
   isQuickBookmarkItem,
@@ -610,4 +621,261 @@ test("guardrails: no SQLite migrations or native changes; UI wires honest cards,
     "utf8"
   );
   assert.match(folderRepoSrc, /movePublicFolderToVault\(folderId\);[\s\S]{0,400}emitBookmarkChanged\(`folder:\$\{folderId\}`\)/);
+});
+
+test("nytimes.com articles classify as article when unextracted; nyti.ms resolves via canonicalUrl; indexes/tools stay link", () => {
+  const articleUrls = [
+    "https://www.nytimes.com/2026/12/30/world/americas/cuba-military-weaknesses.html",
+    "https://nytimes.com/2025/04/12/opinion/something.html?unlocked_article_code=abc",
+    "https://mobile.nytimes.com/2025/04/12/us/story.html",
+  ];
+  for (const url of articleUrls) {
+    assert.equal(isLikelyArticleUrl(url), true, url);
+    assert.equal(classifyLink({ originalUrl: url, wordCount: null }), "article", url);
+    assert.equal(resolveOpenTarget({ originalUrl: url, wordCount: null }, "smart"), "reader", url);
+    assert.equal(
+      resolveOpenTarget({ originalUrl: url, wordCount: null, isPrivate: true }, "browser"),
+      "reader",
+      `private ${url} stays in Reader`
+    );
+  }
+
+  // Confirmed short extraction is never overridden by URL heuristic.
+  assert.equal(
+    classifyLink({
+      originalUrl: "https://www.nytimes.com/2026/12/30/us/story.html",
+      wordCount: 50,
+    }),
+    "link"
+  );
+
+  // nyti.ms shortlinks must resolve to a canonical nytimes.com article URL first.
+  assert.equal(isShortlinkHost("https://nyti.ms/3xYzAbC"), true);
+  assert.equal(isNyTimesHost("https://www.nytimes.com/2026/12/30/us/story.html"), true);
+  assert.equal(
+    classifyLink({ originalUrl: "https://nyti.ms/3xYzAbC", canonicalUrl: null, wordCount: null }),
+    "link"
+  );
+  assert.equal(
+    classifyLink({
+      originalUrl: "https://nyti.ms/3xYzAbC",
+      canonicalUrl: "https://www.nytimes.com/2026/12/30/world/americas/story.html",
+      wordCount: null,
+    }),
+    "article"
+  );
+  assert.equal(
+    classifyLink({
+      originalUrl: "https://nyti.ms/3xYzAbC",
+      canonicalUrl: "https://www.nytimes.com/section/world",
+      wordCount: null,
+    }),
+    "link"
+  );
+  assert.equal(
+    classifyLink({
+      originalUrl: "https://nyti.ms/3xYzAbC",
+      canonicalUrl: "https://www.nytimes.com/",
+      wordCount: null,
+    }),
+    "link"
+  );
+
+  // False-positive guards: homepages, section indexes, interactives, games, cooking, live, video, podcasts.
+  const nonArticleUrls = [
+    "https://www.nytimes.com/",
+    "https://www.nytimes.com/section/world",
+    "https://www.nytimes.com/interactive/2026/12/30/us/map.html",
+    "https://www.nytimes.com/2026/12/30/interactive/world/map.html",
+    "https://www.nytimes.com/2026/12/30/live/world/updates.html",
+    "https://www.nytimes.com/2026/12/30/video/world/clip.html",
+    "https://www.nytimes.com/2026/12/30/podcasts/the-daily/episode.html",
+    "https://cooking.nytimes.com/recipes/12345-pasta",
+    "https://www.nytimes.com/games/wordle/index.html",
+    "https://www.nytimes.com/wirecutter/reviews/best-laptop/",
+  ];
+  for (const url of nonArticleUrls) {
+    assert.equal(isLikelyArticleUrl(url), false, url);
+    assert.equal(classifyLink({ originalUrl: url, wordCount: null }), "link", url);
+  }
+});
+
+test("NYTimes DataDome challenge detection, boilerplate filtering, and __preloadedData fallback extraction", () => {
+  const dataDomeHtml =
+    '<html lang="en"><head><title>nytimes.com</title></head><body><p id="cmsg">Please enable JS and disable any ad blocker</p><script data-cfasync="false">var dd={\'rt\':\'i\',\'cid\':\'AHrlqAAAA\'}</script></body></html>';
+  assert.equal(isBotChallengeHtml(dataDomeHtml), true);
+  assert.equal(isBotChallengeHtml("<article><p>Real article paragraph with plenty of readable text.</p></article>"), false);
+
+  assert.equal(
+    isAccessCheckBoilerplate(
+      "Thank you for your patience while we verify access. If you are in Reader mode please exit and log into your Times account."
+    ),
+    true
+  );
+  assert.equal(isAccessCheckBoilerplate("Related Content"), true);
+  assert.equal(
+    isAccessCheckBoilerplate("It was once one of Latin America's largest militaries."),
+    false
+  );
+
+  const preloadedPayload = JSON.stringify({
+    initialData: {
+      data: {
+        article: {
+          sprinkledBody: {
+            __typename: "DocumentBlock",
+            content: [
+              {
+                __typename: "Heading1Block",
+                content: [{ __typename: "TextInline", text: "Real Headline" }],
+              },
+              {
+                __typename: "ParagraphBlock",
+                content: [
+                  {
+                    __typename: "TextInline",
+                    text: "First full paragraph from hydration payload.",
+                  },
+                ],
+              },
+              {
+                __typename: "ParagraphBlock",
+                content: [
+                  {
+                    __typename: "TextInline",
+                    text: "Thank you for your patience while we verify access.",
+                  },
+                ],
+              },
+              {
+                __typename: "ParagraphBlock",
+                content: [
+                  {
+                    __typename: "TextInline",
+                    text: "Second full paragraph from hydration payload.",
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      },
+    },
+  }).replace(/\}\}\}\}\}$/, ',"meta":undefined}}}}}');
+  const preloadedHtml = `<html><body><script>window.__preloadedData = ${preloadedPayload};</script></body></html>`;
+  const extracted = extractNyTimesPreloadedBlocks(preloadedHtml);
+  assert.deepEqual(extracted, [
+    { type: "heading", text: "Real Headline" },
+    { type: "paragraph", text: "First full paragraph from hydration payload." },
+    { type: "paragraph", text: "Second full paragraph from hydration payload." },
+  ]);
+
+  assert.equal(extractNyTimesPreloadedBlocks("<html><body>no data</body></html>"), null);
+  assert.equal(
+    extractNyTimesPreloadedBlocks("<script>window.__preloadedData = {broken;</script>"),
+    null
+  );
+});
+
+test("convertDoubleBrToParagraphs handles legacy <br><br> and table-layout essays", () => {
+  const legacyHtml = `<html><body><table><tr><td><font face="verdana">First long paragraph about compounding returns and exponential curves in ambitious careers.<br /><br />Second long paragraph describing how early feedback loops accelerate mastery and create durable leverage over time.<br><br>Tiny<br><br>Third substantial paragraph explaining why choosing the right problem matters far more than raw hours worked.</font></td></tr></table></body></html>`;
+  const converted = convertDoubleBrToParagraphs(legacyHtml);
+  const pMatches = [...converted.matchAll(/<p>([\s\S]*?)<\/p>/gi)].map((m) => m[1]);
+  assert.equal(pMatches.length, 3);
+  assert.match(pMatches[0], /First long paragraph/);
+  assert.match(pMatches[1], /Second long paragraph/);
+  assert.match(pMatches[2], /Third substantial paragraph/);
+});
+
+test("shouldRejectRootLandingPage rejects marketing homepages while allowing real articles", () => {
+  assert.equal(isRootPathUrl("https://linear.app/"), true);
+  assert.equal(isRootPathUrl("https://linear.app"), true);
+  assert.equal(isRootPathUrl("https://linear.app/blog/post"), false);
+
+  const marketingBlocks = Array.from({ length: 12 }, (_, i) => ({
+    type: "paragraph",
+    text: `Feature card ${i + 1}. Plan, build, and ship faster with modern workflows.`,
+  }));
+  const marketingHtml = "<html><head><title>Acme App</title></head><body><main>...</main></body></html>";
+  assert.equal(
+    shouldRejectRootLandingPage("https://linear.app/", marketingHtml, marketingBlocks),
+    true
+  );
+
+  // Root URL WITH explicit og:type=article or JSON-LD BlogPosting passes.
+  const ogArticleHtml =
+    '<html><head><meta property="og:type" content="article" /></head><body>...</body></html>';
+  assert.equal(
+    shouldRejectRootLandingPage("https://essay.example/", ogArticleHtml, marketingBlocks),
+    false
+  );
+  const jsonLdHtml =
+    '<html><head><script type="application/ld+json">{"@type":"BlogPosting","headline":"Essay"}</script></head><body>...</body></html>';
+  assert.equal(
+    shouldRejectRootLandingPage("https://essay.example/", jsonLdHtml, marketingBlocks),
+    false
+  );
+
+  // Non-root path is never rejected by root landing page guard.
+  assert.equal(
+    shouldRejectRootLandingPage("https://example.com/blog/launch", marketingHtml, marketingBlocks),
+    false
+  );
+
+  // Root single-page essay with genuine multi-sentence prose density passes.
+  const essayBlocks = Array.from({ length: 4 }, (_, i) => ({
+    type: "paragraph",
+    text: `Paragraph ${i + 1} explores the historical foundations of computing systems in careful detail. It connects early theoretical insights to practical software engineering constraints. Readers gain a durable mental model for designing resilient tools.`,
+  }));
+  assert.equal(
+    shouldRejectRootLandingPage("https://singlepage.example/", marketingHtml, essayBlocks),
+    false
+  );
+
+  // Dense 2-paragraph (~152 word) root essay passes without requiring 3 separate blocks.
+  const twoParaEssay = [
+    {
+      type: "paragraph",
+      text: "Software tools shape how people think about complex problems over long periods of time. When an interface removes unnecessary friction and keeps context visible, readers can follow difficult arguments from start to finish without losing track of the underlying thesis. Careful typographic pacing, reliable offline caching, and honest extraction rules all contribute to a calmer reading environment that rewards sustained attention.",
+    },
+    {
+      type: "paragraph",
+      text: "Engineering teams often underestimate how strongly small heuristics influence perceived quality. A single brittle pattern or premature redirect write can turn a dependable bookmark library into a confusing pile of broken links. Treating root essays fairly while still rejecting thin marketing landing pages keeps the distinction meaningful, predictable, and easy to verify with automated regression tests across real-world documents.",
+    },
+  ];
+  assert.equal(
+    shouldRejectRootLandingPage("https://two-para.example/", marketingHtml, twoParaEssay),
+    false
+  );
+});
+
+test("PR #34 CodeRabbit regression guards: JSON string undefined preservation, ReDoS safety, media retention, stale bypass, and fallback canonical provenance", () => {
+  // 1. Quoted ": undefined" inside JSON strings must stay intact while literal `: undefined` converts to `:null`.
+  const jsonWithQuotedUndefined = `{"initialData":{"data":{"article":{"body":{"__typename":"DocumentBlock","content":[{"__typename":"ParagraphBlock","content":[{"__typename":"TextInline","text":"The result: undefined behavior appears here."}]}]},"meta":undefined}}}}`;
+  const extracted = extractNyTimesPreloadedBlocks(
+    `<script>window.__preloadedData = ${jsonWithQuotedUndefined};</script>`
+  );
+  assert.deepEqual(extracted, [
+    { type: "paragraph", text: "The result: undefined behavior appears here." },
+  ]);
+
+  // 2. ReDoS guard: single <br> followed by 64,000 spaces must complete linearly.
+  const start = Date.now();
+  convertDoubleBrToParagraphs(`<br>${" ".repeat(64_000)}`);
+  assert.ok(Date.now() - start < 500, "convertDoubleBrToParagraphs took too long on 64k spaces");
+
+  // 3. Structural guards for articleService & previewService.
+  const articleSrc = readFileSync(
+    new URL("../src/features/reader/services/articleService.ts", import.meta.url),
+    "utf8"
+  );
+  assert.match(articleSrc, /if \(error instanceof NonArticlePageError\) \{\s*throw error;\s*\}/);
+  assert.match(articleSrc, /const existingMedia = htmlBlocks\.filter/);
+  assert.match(articleSrc, /extractionMethod = "json-ld"/);
+
+  const previewSrc = readFileSync(
+    new URL("../src/features/bookmarks/services/previewService.ts", import.meta.url),
+    "utf8"
+  );
+  assert.match(previewSrc, /metadata\.canonicalUrlIsFallback/);
 });
