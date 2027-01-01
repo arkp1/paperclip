@@ -113,6 +113,28 @@ const accentPalettes: Record<AccentKey, AccentPalette> = {
   },
 };
 
+const accentSwatches: Record<AccentKey, string> = {
+  violet: "#9E8FD4",
+  coral: "#DF8676",
+  moss: "#63AE86",
+  ocean: "#5A9EC0",
+  amber: "#DAA94B",
+  black: "#3B3640",
+};
+
+const accentCheckColors: Record<AccentKey, string> = {
+  violet: "#1F1B24",
+  coral: "#1F1B24",
+  moss: "#1F1B24",
+  ocean: "#1F1B24",
+  amber: "#1F1B24",
+  black: "#FFFFFF",
+};
+
+export function accentCheckColor(key: AccentKey): string {
+  return accentCheckColors[key];
+}
+
 export function isAccentKey(value: unknown): value is AccentKey {
   return typeof value === "string" && value in accentPalettes;
 }
@@ -192,9 +214,5 @@ export function applyAccent(
 }
 
 export function accentSwatch(accent: AccentKey): string {
-  return (
-    accentPalettes[accent].light.primaryContainer ??
-    accentPalettes[accent].light.primary ??
-    "#E7E0F5"
-  );
+  return accentSwatches[accent] ?? "#9E8FD4";
 }

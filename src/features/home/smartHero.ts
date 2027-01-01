@@ -170,6 +170,40 @@ function dailyJitter(todayKey: string, id: string): number {
   return (seededHash(`${todayKey}:${id}`) & 0xffff) / 0x10000;
 }
 
+export function normalizeTimestampMs(value: unknown): number {
+  if (typeof value === "number" && Number.isFinite(value)) {
+    return value;
+  }
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (!trimmed) return 0;
+    const numeric = Number(trimmed);
+    if (Number.isFinite(numeric)) {
+      return numeric;
+    }
+    // Handle SQLite CURRENT_TIMESTAMP ("YYYY-MM-DD HH:MM:SS") as UTC too.
+    const isoCandidate = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}/.test(trimmed)
+      ? `${trimmed.replace(" ", "T")}Z`
+      : trimmed;
+    const parsed = Date.parse(isoCandidate);
+    if (Number.isFinite(parsed)) {
+      return parsed;
+    }
+  }
+  return 0;
+}
+
+export function compareBookmarksByCreatedDesc(
+  a: Pick<HomeBookmarkLike, "id" | "createdAt">,
+  b: Pick<HomeBookmarkLike, "id" | "createdAt">
+): number {
+  const diff = normalizeTimestampMs(b.createdAt) - normalizeTimestampMs(a.createdAt);
+  if (diff !== 0) return diff;
+  if (b.id > a.id) return 1;
+  if (b.id < a.id) return -1;
+  return 0;
+}
+
 function normalizedProgress(bookmark: Pick<HomeBookmarkLike, "readingProgress">): number {
   const p = bookmark.readingProgress;
   if (typeof p !== "number" || !Number.isFinite(p) || p <= 0) return 0;
@@ -306,7 +340,9 @@ export function buildSmartHeroDeck<T extends HomeBookmarkLike>(
       const hit = pickBest(
         articlePool,
         skipArticle,
-        (e) => e.progress > 0 && e.progress < CONTINUE_MAX_PROGRESS,
+        (e) =>
+          e.progress > CONTINUE_MIN_PROGRESS &&
+          e.progress < CONTINUE_MAX_PROGRESS,
         (e) => e.lastOpenedAt
       );
       return hit ? makeArticleCard("continue", hit) : null;
@@ -429,15 +465,15 @@ export function buildSmartHeroDeck<T extends HomeBookmarkLike>(
 }
 
 /**
- * Filters bookmarks for Home's segmented inbox.
- * - `all`: excludes IDs surfaced in the Smart Hero Deck so nothing repeats on Home.
- * - `unread`: shows all matching unread items (including those featured in hero).
- * - `quick`: shows all matching articles with estimated read time <= 5 min.
+ * Filters bookmarks for Home's `Recently saved` list.
+ * Always sorted strictly by `created_at DESC, id DESC` across all tabs.
+ * Never excludes bookmarks surfaced in `Continue reading` / Smart Hero Deck so
+ * opening or reading an article never shifts or reorders `Recently saved`.
  */
 export function filterHomeBookmarks<T extends HomeBookmarkLike>(
   bookmarks: readonly T[],
   filter: HomeInboxFilter,
-  heroBookmarkIds: ReadonlySet<string>,
+  _heroBookmarkIds?: ReadonlySet<string>,
   limit?: number
 ): T[] {
   let result: T[];
@@ -450,7 +486,8 @@ export function filterHomeBookmarks<T extends HomeBookmarkLike>(
       return minutes != null && minutes <= QUICK_READ_MAX_MINUTES;
     });
   } else {
-    result = bookmarks.filter((bookmark) => !heroBookmarkIds.has(bookmark.id));
+    result = [...bookmarks];
   }
+  result.sort(compareBookmarksByCreatedDesc);
   return typeof limit === "number" ? result.slice(0, limit) : result;
 }

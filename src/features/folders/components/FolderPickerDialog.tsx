@@ -68,7 +68,7 @@ export function FolderPickerContent({
       <FolderRow
         title="Uncategorized"
         subtitle="No folder"
-        colorKey="butter"
+        colorKey="marigold"
         selected={selectedFolderId === null}
         onPress={() => onSelect(null)}
       />

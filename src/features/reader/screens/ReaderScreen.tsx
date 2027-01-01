@@ -501,7 +501,9 @@ export function ReaderScreen({
       const identity =
         block.type === "image"
           ? `image:${block.src}:${block.alt}`
-          : `${block.type}:${block.text}`;
+          : block.type === "hr"
+            ? "hr"
+            : `${block.type}:${block.text}`;
       const occurrence = occurrences.get(identity) ?? 0;
       occurrences.set(identity, occurrence + 1);
       return {
@@ -515,7 +517,9 @@ export function ReaderScreen({
     const result: ReaderWebViewBlock[] = [];
     for (const block of keyedBlocks) {
       const blockKey = block.sourceKey ?? blockAnnotationKey(block);
-      if (block.type === "image") {
+      if (block.type === "hr") {
+        result.push({ type: "hr", blockKey });
+      } else if (block.type === "image") {
         const localUri = block.localSrc
           ? resolvePreviewImageUri(block.localSrc)
           : null;
@@ -531,12 +535,32 @@ export function ReaderScreen({
               ? "video"
               : "image"),
           alt: block.alt,
+          caption: block.caption,
+          captionHtml: block.captionHtml,
           blockKey,
+        });
+      } else if (block.type === "list") {
+        result.push({
+          type: "list",
+          ordered: block.ordered,
+          items: block.items,
+          text: block.text,
+          blockKey,
+          legacyKey: contentAnnotationKey(block),
+        });
+      } else if (block.type === "code") {
+        result.push({
+          type: "code",
+          text: block.text,
+          blockKey,
+          legacyKey: contentAnnotationKey(block),
         });
       } else {
         result.push({
           type: block.type,
           text: block.text,
+          html: block.html,
+          level: block.level,
           blockKey,
           legacyKey: contentAnnotationKey(block),
         });
@@ -579,7 +603,7 @@ export function ReaderScreen({
   const blockTextByKey = useMemo(() => {
     const map = new Map<string, string>();
     for (const block of keyedBlocks) {
-      if (block.type !== "image") {
+      if (block.type !== "image" && block.type !== "hr") {
         const key = block.sourceKey ?? blockAnnotationKey(block);
         map.set(key, block.text);
         map.set(contentAnnotationKey(block), block.text);
@@ -627,10 +651,12 @@ export function ReaderScreen({
       keyedBlocks
         .filter(
           (block): block is Extract<ArticleBlock, { text: string }> & { sourceKey: string } =>
-            block.type !== "image"
+            block.type !== "image" && block.type !== "hr"
         )
         .map((block) => ({
-          text: block.text,
+          text: block.type === "list"
+            ? block.items.map((item) => item.text).join(". ")
+            : block.text,
           blockKey: block.sourceKey ?? blockAnnotationKey(block),
         })),
     [keyedBlocks]

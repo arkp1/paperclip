@@ -737,7 +737,7 @@ function ShareOverlayContent({
     ? (selectedFolder.colorKey ?? pickFolderColorKey(selectedFolder.id))
     : currentFolderId !== null
       ? pickFolderColorKey(currentFolderId)
-      : "butter";
+      : "marigold";
 
   const canAct =
     bookmarkId !== null && (phase === "saved" || phase === "duplicate");
@@ -776,7 +776,7 @@ function ShareOverlayContent({
         id: null,
         title: "Uncategorized",
         subtitle: "No folder",
-        colorKey: "butter",
+        colorKey: "marigold",
         disabled: false,
       },
     ];

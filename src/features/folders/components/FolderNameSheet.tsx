@@ -41,6 +41,7 @@ import { haptics } from "@/shared/utils/haptics";
 import {
   defaultFolderColorKey,
   folderColors,
+  folderSwatches,
   motion,
   spacing,
   springs,
@@ -63,8 +64,8 @@ const COLOR_KEYS = Object.keys(folderColors) as FolderColorKey[];
 const FOLDER_SWATCH_OPTIONS: ColorSwatchOption<FolderColorKey>[] = COLOR_KEYS.map(
   (key) => ({
     key,
-    color: folderColors[key].background,
-    checkColor: folderColors[key].foreground,
+    color: folderSwatches[key].background,
+    checkColor: folderSwatches[key].foreground,
     accessibilityLabel: `${key} folder color`,
   })
 );
@@ -566,7 +567,9 @@ export function FolderNameSheet({
                 options={FOLDER_SWATCH_OPTIONS}
                 selectedKey={colorKey}
                 onSelect={setColorKey}
-                columns={5}
+                columns={6}
+                swatchSize={40}
+                gap={spacing[2]}
               />
             </View>
 

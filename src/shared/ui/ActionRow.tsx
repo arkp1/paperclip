@@ -35,7 +35,7 @@ export function ActionRow({
   role = "button",
   style,
 }: ActionRowProps) {
-  const { theme } = useTheme();
+  const { theme, isDark } = useTheme();
   const contentColor = destructive
     ? theme.colors.error
     : theme.colors.onSurface;
@@ -55,12 +55,17 @@ export function ActionRow({
       accessibilityState={{ disabled, selected }}
       disabled={disabled}
       onPress={onPress}
-      onContainerColor={
+      rippleColor={
         destructive
-          ? theme.colors.error
-          : selected
-            ? theme.colors.onPrimaryContainer
-            : undefined
+          ? isDark
+            ? "rgba(255, 82, 82, 0.14)"
+            : "rgba(198, 40, 40, 0.10)"
+          : undefined
+      }
+      onContainerColor={
+        !destructive && selected
+          ? theme.colors.onPrimaryContainer
+          : undefined
       }
       style={[
         styles.row,

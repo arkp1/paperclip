@@ -32,6 +32,8 @@ import { styles } from "@/styles/features/folders/FolderNameDialog.styles";
 import {
   defaultFolderColorKey,
   folderColors,
+  folderSwatches,
+  resolveFolderColorKey,
   spacing,
   type FolderColorKey,
   useTheme,
@@ -59,8 +61,8 @@ const COLOR_KEYS = Object.keys(folderColors) as FolderColorKey[];
 const FOLDER_SWATCH_OPTIONS: ColorSwatchOption<FolderColorKey>[] = COLOR_KEYS.map(
   (key) => ({
     key,
-    color: folderColors[key].background,
-    checkColor: folderColors[key].foreground,
+    color: folderSwatches[key].background,
+    checkColor: folderSwatches[key].foreground,
     accessibilityLabel: `${key} folder color`,
   })
 );
@@ -81,7 +83,7 @@ export function FolderNameDialog({
   const reduceMotion = useReducedMotion();
   const [name, setName] = useState(initialValue);
   const [colorKey, setColorKey] = useState<FolderColorKey>(
-    initialColorKey ?? defaultFolderColorKey
+    resolveFolderColorKey(initialColorKey) ?? defaultFolderColorKey
   );
   const [iconKey, setIconKey] = useState<FolderIconKey>(() =>
     normalizeFolderIconKey(initialIconKey)
@@ -137,7 +139,9 @@ export function FolderNameDialog({
       cancelPendingTimers();
       setOpenSession((session) => session + 1);
       setName(initialValue);
-      setColorKey(initialColorKey ?? defaultFolderColorKey);
+      setColorKey(
+        resolveFolderColorKey(initialColorKey) ?? defaultFolderColorKey
+      );
       setIconKey(normalizeFolderIconKey(initialIconKey));
       setError(null);
       setSubmitting(false);
@@ -295,6 +299,9 @@ export function FolderNameDialog({
             options={FOLDER_SWATCH_OPTIONS}
             selectedKey={colorKey}
             onSelect={setColorKey}
+            columns={6}
+            swatchSize={40}
+            gap={spacing[1]}
           />
         </View>
 

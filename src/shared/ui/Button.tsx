@@ -88,8 +88,9 @@ function getButtonColors(
         disabledContentColor: colors.onSurfaceVariant,
       };
     case "destructive": {
-      // Warm terracotta-crimson with crisp WCAG AA white text across all modes.
-      const containerColor = isDark ? "#B8423A" : colors.error;
+      // Crisp high-contrast crimson pill with pure white text across all modes
+      // (#D32F2F achieves ~4.98:1 contrast on dark mode, #C62828 ~5.63:1 on light).
+      const containerColor = isDark ? "#D32F2F" : "#C62828";
       return {
         containerColor,
         contentColor: "#FFFFFF",
@@ -121,8 +122,8 @@ export function Button({
   const glowColor =
     variant === "destructive"
       ? isDark
-        ? "#B8423A"
-        : theme.colors.error
+        ? "#E53935"
+        : "#C62828"
       : theme.colors.primary;
   const subtleBorderColor = isDark
     ? "rgba(255, 255, 255, 0.1)"

@@ -78,7 +78,8 @@ const FILTER_OPTIONS: { key: HomeInboxFilter; label: string }[] = [
 ];
 
 export function HomeScreen() {
-  const { theme } = useTheme();
+  const { theme, isDark } = useTheme();
+  const brandInkColor = isDark ? "#FFFFFF" : "#111111";
   const router = useRouter();
   const { width } = useWindowDimensions();
   const bottomInset = useFloatingNavigationInset();
@@ -152,7 +153,7 @@ export function HomeScreen() {
     [bookmarks]
   );
 
-  const { cards: heroCards, heroBookmarkIds } = useMemo(
+  const { cards: heroCards } = useMemo(
     () =>
       buildSmartHeroDeck(bookmarks, highlights, {
         dateKey: todayKey,
@@ -182,8 +183,8 @@ export function HomeScreen() {
 
   const previewLimit = inboxFilter === "all" ? INBOX_PREVIEW_LIMIT : 8;
   const matchingBookmarks = useMemo(
-    () => filterHomeBookmarks(bookmarks, inboxFilter, heroBookmarkIds),
-    [bookmarks, heroBookmarkIds, inboxFilter]
+    () => filterHomeBookmarks(bookmarks, inboxFilter),
+    [bookmarks, inboxFilter]
   );
   const filteredBookmarks = useMemo(
     () => matchingBookmarks.slice(0, previewLimit),
@@ -369,7 +370,7 @@ export function HomeScreen() {
       ? "No quick reads under 5 minutes yet."
       : inboxFilter === "unread"
         ? "All caught up — nothing unread right now."
-        : "Everything saved is featured above.";
+        : "No saved links yet.";
 
   return (
     <Screen style={{ backgroundColor: theme.colors.canvas }}>
@@ -400,7 +401,7 @@ export function HomeScreen() {
                 resizeMode="contain"
                 style={[
                   styles.wordmarkLogo,
-                  { tintColor: theme.colors.primary },
+                  { tintColor: brandInkColor },
                 ]}
               />
             </View>

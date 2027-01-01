@@ -8,9 +8,12 @@ export {
   DARK_SURFACE_BASE,
   brandColors,
   defaultFolderColorKey,
+  folderColorKeys,
   folderColors,
+  folderSwatches,
   isFolderColorKey,
   pickFolderColorKey,
+  resolveFolderColorKey,
   type FolderColorKey,
 } from "./colors";
 export {
@@ -24,6 +27,7 @@ export {
 } from "./colorMath";
 export { folderTone, type FolderTone } from "./folderTones";
 export {
+  accentCheckColor,
   accentOptions,
   accentSwatch,
   buildTintedDarkSurfaces,

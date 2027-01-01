@@ -111,9 +111,11 @@ test("buildFolderPreviewMap and resolveFolderPreviewPaths strictly mask private/
 test("formatFolderPocketMeta formats empty, all-read, unread, and locked states", () => {
   assert.equal(formatFolderPocketMeta(null, null, true), "Locked");
   assert.equal(formatFolderPocketMeta(0, 0, false), "Empty");
-  assert.equal(formatFolderPocketMeta(5, 0, false), "5 saved");
-  assert.equal(formatFolderPocketMeta(5, 2, false), "5 saved · 2 unread");
-  assert.equal(formatFolderPocketMeta(2, 9, false), "2 saved · 2 unread");
+  assert.equal(formatFolderPocketMeta(1, 0, false), "1 link");
+  assert.equal(formatFolderPocketMeta(1, 1, false), "1 link · 1 unread");
+  assert.equal(formatFolderPocketMeta(5, 0, false), "5 links");
+  assert.equal(formatFolderPocketMeta(5, 2, false), "5 links · 2 unread");
+  assert.equal(formatFolderPocketMeta(2, 9, false), "2 links · 2 unread");
 });
 
 test("guardrails: PeekingFolderCard is memoized, masks private folders, and Home/Folders wire it", () => {

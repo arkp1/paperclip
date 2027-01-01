@@ -100,12 +100,15 @@ export function ColorSwatchGrid<T extends string>({
   selectedBorderColor,
   hapticSelection = true,
 }: ColorSwatchGridProps<T>) {
-  const { theme } = useTheme();
+  const { theme, isDark } = useTheme();
   const reduceMotion = useReducedMotion();
   const [gridWidth, setGridWidth] = useState(0);
   const columnCount = resolveSwatchColumns(options.length, columns);
   const resolvedGap = gap ?? (columnCount >= 6 ? spacing[2] : spacing[3]);
   const ringColor = selectedBorderColor ?? theme.colors.onSurface;
+  const innerBorderColor = isDark
+    ? "rgba(255, 255, 255, 0.16)"
+    : "rgba(0, 0, 0, 0.08)";
   // Scale swatch diameter down smoothly on narrow dialog viewports so selected
   // rings (outer = size + 8, scaled 1.05x) never overlap adjacent swatches.
   const effectiveSwatchSize = useMemo(() => {
@@ -173,6 +176,7 @@ export function ColorSwatchGrid<T extends string>({
                 checkSize={checkSize}
                 checkColor={checkColor}
                 ringColor={ringColor}
+                innerBorderColor={innerBorderColor}
                 hapticSelection={hapticSelection}
                 reduceMotion={reduceMotion}
                 onSelect={onSelect}
@@ -192,6 +196,7 @@ type SwatchItemProps<T extends string> = {
   checkSize: number;
   checkColor: string;
   ringColor: string;
+  innerBorderColor: string;
   hapticSelection: boolean;
   reduceMotion: boolean;
   onSelect: (key: T) => void;
@@ -204,6 +209,7 @@ function SwatchItem<T extends string>({
   checkSize,
   checkColor,
   ringColor,
+  innerBorderColor,
   hapticSelection,
   reduceMotion,
   onSelect,
@@ -287,6 +293,8 @@ function SwatchItem<T extends string>({
                 height: swatchSize,
                 borderRadius: swatchSize / 2,
                 backgroundColor: option.color,
+                borderWidth: 1,
+                borderColor: innerBorderColor,
               },
             ]}
           >

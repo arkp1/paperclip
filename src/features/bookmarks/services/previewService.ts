@@ -15,6 +15,7 @@ import type { PreviewStatus } from "@/features/bookmarks/types";
 import { emitBookmarkChanged } from "@/features/bookmarks/services/bookmarkEvents";
 import { runWithConcurrency } from "@/shared/utils/runWithConcurrency";
 import { fetchLinkMetadata } from "@/features/save-link/services/metadataService";
+import { loadArticle } from "@/features/reader/services/articleService";
 import {
   downloadPreviewImage,
   writePreviewImageBytes,
@@ -90,7 +91,10 @@ export async function enrichBookmarkPreview(
 /**
  * Re-fetches metadata and the preview image for an existing public bookmark.
  */
-export async function refreshBookmarkPreview(bookmarkId: string): Promise<void> {
+export async function refreshBookmarkPreview(
+  bookmarkId: string,
+  options?: { refreshArticle?: boolean }
+): Promise<void> {
   const bookmark = await getPublicBookmarkById(bookmarkId);
   if (!bookmark || (await getBookmarkPrivacy(bookmarkId)) !== "public") {
     throw new Error("This bookmark is not public.");
@@ -163,6 +167,13 @@ export async function refreshBookmarkPreview(bookmarkId: string): Promise<void> 
     }
     emitBookmarkChanged(bookmarkId);
   });
+
+  // Only re-run the full rich-HTML article extractor when explicitly triggered
+  // by the user's "Refresh preview" action so automatic quick-save does not
+  // issue a duplicate download alongside `cacheArticleInBackground`.
+  if (options?.refreshArticle) {
+    await loadArticle(bookmarkId, true).catch(() => undefined);
+  }
 }
 
 export async function deleteBookmarkWithAssets(bookmarkId: string): Promise<void> {

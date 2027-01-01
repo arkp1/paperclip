@@ -135,6 +135,28 @@ function parseReadingProgress(raw: string | null): number | null {
   return null;
 }
 
+function normalizeBookmarkTimestamp(value: unknown): number {
+  if (typeof value === "number" && Number.isFinite(value)) {
+    return value;
+  }
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (!trimmed) return 0;
+    const numeric = Number(trimmed);
+    if (Number.isFinite(numeric)) {
+      return numeric;
+    }
+    const isoCandidate = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}/.test(trimmed)
+      ? `${trimmed.replace(" ", "T")}Z`
+      : trimmed;
+    const parsed = Date.parse(isoCandidate);
+    if (Number.isFinite(parsed)) {
+      return parsed;
+    }
+  }
+  return 0;
+}
+
 function mapBookmarkRow(row: BookmarkRow): Bookmark {
   return {
     id: row.id,
@@ -151,8 +173,8 @@ function mapBookmarkRow(row: BookmarkRow): Bookmark {
     faviconPath: row.faviconPath,
     previewStatus: toPreviewStatus(row.previewStatus),
     isFavorite: row.isFavorite === 1,
-    createdAt: row.createdAt,
-    updatedAt: row.updatedAt,
+    createdAt: normalizeBookmarkTimestamp(row.createdAt),
+    updatedAt: normalizeBookmarkTimestamp(row.updatedAt),
     readingProgress: parseReadingProgress(row.readingProgress),
     wordCount: typeof row.wordCount === "number" ? row.wordCount : null,
   };
@@ -171,12 +193,12 @@ function collectionFilter(collection: BookmarkCollection): string {
 function bookmarkOrderBy(sort: BookmarkSortMode): string {
   switch (sort) {
     case "oldest":
-      return "b.created_at ASC";
+      return "b.created_at ASC, b.id ASC";
     case "title":
-      return "b.title COLLATE NOCASE ASC, b.created_at DESC";
+      return "b.title COLLATE NOCASE ASC, b.created_at DESC, b.id DESC";
     case "recent":
     default:
-      return "b.created_at DESC";
+      return "b.created_at DESC, b.id DESC";
   }
 }
 
@@ -723,7 +745,7 @@ export async function searchPublicBookmarks(
          JOIN bookmark_search bs ON bs.bookmark_id = b.id
          WHERE ${PUBLIC_BOOKMARKS_FILTER}
            AND bookmark_search MATCH ?
-         ORDER BY bm25(bookmark_search), b.created_at DESC${
+         ORDER BY bm25(bookmark_search), b.created_at DESC, b.id DESC${
            filter === "all" ? "\n         LIMIT ?" : ""
          }`;
       const rows =
@@ -747,7 +769,7 @@ export async function searchPublicBookmarks(
          OR b.note LIKE ? ESCAPE '\\'
          OR f.name LIKE ? ESCAPE '\\'
        )
-     ORDER BY b.created_at DESC${filter === "all" ? "\n     LIMIT ?" : ""}`;
+     ORDER BY b.created_at DESC, b.id DESC${filter === "all" ? "\n     LIMIT ?" : ""}`;
 
   const rows =
     filter === "all"
