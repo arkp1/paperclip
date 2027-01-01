@@ -32,6 +32,7 @@ import { styles } from "@/styles/features/folders/FolderNameDialog.styles";
 import {
   defaultFolderColorKey,
   folderColors,
+  folderSwatches,
   spacing,
   type FolderColorKey,
   useTheme,
@@ -59,8 +60,8 @@ const COLOR_KEYS = Object.keys(folderColors) as FolderColorKey[];
 const FOLDER_SWATCH_OPTIONS: ColorSwatchOption<FolderColorKey>[] = COLOR_KEYS.map(
   (key) => ({
     key,
-    color: folderColors[key].background,
-    checkColor: folderColors[key].foreground,
+    color: folderSwatches[key].background,
+    checkColor: folderSwatches[key].foreground,
     accessibilityLabel: `${key} folder color`,
   })
 );

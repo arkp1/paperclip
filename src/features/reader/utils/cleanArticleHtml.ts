@@ -587,3 +587,89 @@ export function shouldRejectRootLandingPage(
   }
   return !hasGenuineArticleSignals(html, blocks);
 }
+
+/**
+ * Extracts the inner HTML of the first occurrence of `<tagName ...>...</tagName>`
+ * using balanced nesting depth so nested `<article>` embeds (e.g. Penske Media
+ * list items or related-story cards on Variety, Deadline, and The Hollywood
+ * Reporter) never truncate the outer article body.
+ */
+export function extractOuterTagHtml(html: string, tagName: string): string | null {
+  const openPattern = new RegExp(`<${tagName}(?=\\s|>)[^>]*>`, "i");
+  const openMatch = openPattern.exec(html);
+  if (!openMatch) {
+    return null;
+  }
+  const innerStart = openMatch.index + openMatch[0].length;
+  const tagPattern = new RegExp(`<(\\/?)(${tagName})(?=\\s|>|\\/)[^>]*>`, "gi");
+  tagPattern.lastIndex = openMatch.index;
+  let depth = 0;
+  let match: RegExpExecArray | null;
+  while ((match = tagPattern.exec(html))) {
+    const isClosing = match[1] === "/";
+    const selfClosing = !isClosing && match[0].trimEnd().endsWith("/>");
+    if (selfClosing) {
+      continue;
+    }
+    if (isClosing) {
+      depth -= 1;
+      if (depth === 0) {
+        return html.slice(innerStart, match.index);
+      }
+    } else {
+      depth += 1;
+    }
+  }
+  // Unclosed outer tag: preserve content to the end rather than dropping it.
+  return html.slice(innerStart);
+}
+
+export function isPlaceholderImageUrl(rawUrl: string | null | undefined): boolean {
+  if (!rawUrl || typeof rawUrl !== "string") {
+    return true;
+  }
+  const trimmed = rawUrl.trim();
+  if (!trimmed) {
+    return true;
+  }
+  const lowered = trimmed.toLowerCase();
+  if (lowered.startsWith("data:")) {
+    return true;
+  }
+  return (
+    /lazyload[-_]?fallback|placeholder|blank\.gif|spacer\.gif|transparent\.gif|1x1\.(?:gif|png)|pixel\.(?:gif|png)/i.test(
+      lowered
+    ) ||
+    /\/wp-content\/themes\/[^/]+\/assets\//i.test(lowered)
+  );
+}
+
+function firstSrcsetUrl(rawSrcset: string | null): string | null {
+  if (!rawSrcset) {
+    return null;
+  }
+  const candidate = rawSrcset.split(",")[0]?.trim().split(/\s+/)[0]?.trim();
+  return candidate || null;
+}
+
+/**
+ * Selects the real image URL from an `<img>` attribute string, prioritizing
+ * lazy-loading attributes (`data-lazy-src`, `data-src`, `data-original`,
+ * `data-lazy-srcset`) ahead of `src` and ignoring theme/pixel placeholders.
+ */
+export function pickPreferredImageSource(attributes: string): string | null {
+  const candidates = [
+    readAttr(attributes, "data-lazy-src"),
+    readAttr(attributes, "data-src"),
+    readAttr(attributes, "data-original"),
+    firstSrcsetUrl(readAttr(attributes, "data-lazy-srcset")),
+    readAttr(attributes, "src"),
+    firstSrcsetUrl(readAttr(attributes, "srcset")),
+  ];
+  for (const candidate of candidates) {
+    if (candidate && !isPlaceholderImageUrl(candidate)) {
+      return candidate.trim();
+    }
+  }
+  return null;
+}

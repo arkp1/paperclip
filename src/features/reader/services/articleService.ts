@@ -25,10 +25,12 @@ import {
   cleanExtractedText,
   convertDoubleBrToParagraphs,
   extractNyTimesPreloadedBlocks,
+  extractOuterTagHtml,
   isAccessCheckBoilerplate,
   isBotChallengeHtml,
   isNyTimesHost,
   isShortlinkHost,
+  pickPreferredImageSource,
   shouldRejectRootLandingPage,
   stripHiddenElements,
 } from "@/features/reader/utils/cleanArticleHtml";
@@ -89,7 +91,7 @@ const MAX_ARTICLE_IMAGES = 20;
 const MAX_HTML_CHARACTERS = 1_500_000;
 const MAX_HTML_BYTES = 3_000_000;
 const REQUEST_TIMEOUT_MS = 10_000;
-export const MIN_ARTICLE_WORDS = 120;
+export const MIN_ARTICLE_WORDS = 150;
 
 export class NeedsWebViewError extends Error {
   constructor(message = "Article requires browser rendering.") {
@@ -834,8 +836,8 @@ function extractBlocks(html: string, baseUrl: string): ArticleBlock[] {
   );
 
   const article =
-    cleaned.match(/<article[^>]*>([\s\S]*?)<\/article>/i)?.[1] ??
-    cleaned.match(/<main[^>]*>([\s\S]*?)<\/main>/i)?.[1] ??
+    extractOuterTagHtml(cleaned, "article") ??
+    extractOuterTagHtml(cleaned, "main") ??
     cleaned;
 
   const entries: { index: number; block: ArticleBlock }[] = [];
@@ -883,11 +885,7 @@ function extractBlocks(html: string, baseUrl: string): ArticleBlock[] {
       continue;
     }
 
-    const src =
-      readAttribute(attributes, "src") ??
-      readAttribute(attributes, "data-src") ??
-      readAttribute(attributes, "data-original") ??
-      readAttribute(attributes, "srcset")?.split(",")[0]?.trim().split(" ")[0];
+    const src = pickPreferredImageSource(attributes);
     const safeSrc = src ? safeImageUrl(src, baseUrl) : null;
     if (!safeSrc || seenImages.has(safeSrc)) {
       continue;

@@ -3,6 +3,7 @@ import { View } from "react-native";
 import type { TextFieldRef } from "@expo/ui/jetpack-compose";
 
 import {
+  highlightSwatches,
   highlightTints,
   type HighlightColor,
 } from "@/features/reader/services/annotationService";
@@ -84,7 +85,7 @@ export function ReaderAnnotationSheet({
           {canDelete ? (
             <Button
               label="Remove highlight"
-              variant="tonal"
+              variant="destructive"
               onPress={handleDelete}
             />
           ) : null}
@@ -129,10 +130,10 @@ export function ReaderAnnotationSheet({
                 style={[
                   styles.swatch,
                   {
-                    backgroundColor: highlightTints[key].background,
+                    backgroundColor: highlightSwatches[key].background,
                     borderColor: selected
                       ? theme.colors.onSurface
-                      : "transparent",
+                      : "rgba(0, 0, 0, 0.10)",
                   },
                 ]}
               >
@@ -140,7 +141,7 @@ export function ReaderAnnotationSheet({
                   <MaterialCommunityIcons
                     name="check"
                     size={18}
-                    color={highlightTints[key].border}
+                    color={highlightSwatches[key].border}
                   />
                 ) : null}
               </ScalePressable>

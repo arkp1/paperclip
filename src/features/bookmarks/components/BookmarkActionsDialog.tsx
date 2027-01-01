@@ -1351,7 +1351,13 @@ export function BookmarkActionsDialog({
                         destructive
                         style={[
                           styles.deleteActionRow,
-                          { backgroundColor: theme.colors.errorContainer },
+                          {
+                            backgroundColor: rowSurface,
+                            borderWidth: StyleSheet.hairlineWidth,
+                            borderColor: isDark
+                              ? "rgba(255, 255, 255, 0.08)"
+                              : "rgba(0, 0, 0, 0.06)",
+                          },
                         ]}
                         onPress={() => {
                           setError(null);

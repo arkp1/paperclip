@@ -47,6 +47,20 @@ export const darkHighlightTints: Record<
   pink: { background: "#4A2733", border: "#F0AFC4" },
 };
 
+/**
+ * Softly brightened swatch dot colors for the highlight pickers, leaving the
+ * rendered article highlight mark tints unchanged.
+ */
+export const highlightSwatches: Record<
+  HighlightColor,
+  { background: string; border: string }
+> = {
+  yellow: { background: "#FFEC8A", border: "#D4A828" },
+  green: { background: "#BAE9C5", border: "#449A5E" },
+  blue: { background: "#B8DEF8", border: "#3F86BF" },
+  pink: { background: "#FBC7D9", border: "#C05D80" },
+};
+
 export function annotationTints(dark: boolean) {
   return dark ? darkHighlightTints : highlightTints;
 }

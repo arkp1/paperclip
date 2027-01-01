@@ -4,6 +4,7 @@ import Animated, { Easing, FadeInDown, FadeOutDown } from "react-native-reanimat
 import type { ReaderBackground } from "@/features/reader/hooks/useReaderPreferences";
 import {
   annotationTints,
+  highlightSwatches,
   highlightTints,
   type HighlightColor,
 } from "@/features/reader/services/annotationService";
@@ -50,8 +51,8 @@ function getDockedPalette(background: ReaderBackground): DockedPalette {
         muted: "rgba(232,229,221,0.62)",
         buttonBg: "#1F201D",
         buttonBorder: "#343631",
-        danger: "#F29999",
-        dangerBg: "rgba(242,153,153,0.14)",
+        danger: "#FF5252",
+        dangerBg: "rgba(255, 82, 82, 0.14)",
         activeTextOnTint: "#F7F6F2",
       };
     case "grey":
@@ -63,8 +64,8 @@ function getDockedPalette(background: ReaderBackground): DockedPalette {
         muted: "#B9B4AD",
         buttonBg: "#313337",
         buttonBorder: "#45474D",
-        danger: "#F29999",
-        dangerBg: "rgba(242,153,153,0.16)",
+        danger: "#FF5252",
+        dangerBg: "rgba(255, 82, 82, 0.14)",
         activeTextOnTint: "#F7F6F2",
       };
     case "sepia":
@@ -76,8 +77,8 @@ function getDockedPalette(background: ReaderBackground): DockedPalette {
         muted: "#6E5E4A",
         buttonBg: "#F7F0E2",
         buttonBorder: "#D2C4A8",
-        danger: "#A63232",
-        dangerBg: "rgba(166,50,50,0.10)",
+        danger: "#C62828",
+        dangerBg: "rgba(198, 40, 40, 0.10)",
         activeTextOnTint: "#231B12",
       };
     case "white":
@@ -90,8 +91,8 @@ function getDockedPalette(background: ReaderBackground): DockedPalette {
         muted: "#5D5A57",
         buttonBg: "#FFFFFF",
         buttonBorder: "#DCD6CC",
-        danger: "#B3261E",
-        dangerBg: "rgba(179,38,30,0.09)",
+        danger: "#C62828",
+        dangerBg: "rgba(198, 40, 40, 0.10)",
         activeTextOnTint: "#1B1916",
       };
   }
@@ -148,7 +149,7 @@ export function ReaderHighlightToolbar({
         <View style={styles.swatches}>
           {COLORS.map((key) => {
             const selected = key === activeColor;
-            const swatch = highlightTints[key];
+            const swatch = highlightSwatches[key];
             return (
               <ExpressivePressable
                 key={key}
@@ -274,12 +275,12 @@ export function ReaderHighlightToolbar({
               hitSlop={4}
               onPress={onRemove}
               rippleVariant="circular"
-              onContainerColor={palette.danger}
+              rippleColor={palette.dangerBg}
               style={[
                 styles.iconAction,
                 {
-                  backgroundColor: palette.dangerBg,
-                  borderColor: "transparent",
+                  backgroundColor: palette.buttonBg,
+                  borderColor: palette.buttonBorder,
                 },
               ]}
             >

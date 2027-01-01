@@ -13,11 +13,14 @@ import {
 import {
   convertDoubleBrToParagraphs,
   extractNyTimesPreloadedBlocks,
+  extractOuterTagHtml,
   isAccessCheckBoilerplate,
   isBotChallengeHtml,
   isNyTimesHost,
+  isPlaceholderImageUrl,
   isRootPathUrl,
   isShortlinkHost,
+  pickPreferredImageSource,
   shouldRejectRootLandingPage,
 } from "../src/features/reader/utils/cleanArticleHtml.ts";
 import {
@@ -878,4 +881,51 @@ test("PR #34 CodeRabbit regression guards: JSON string undefined preservation, R
     "utf8"
   );
   assert.match(previewSrc, /metadata\.canonicalUrlIsFallback/);
+});
+
+test("extractOuterTagHtml preserves nested <article> lists and related-card embeds", () => {
+  const listHtml = `<div class="page"><article class="outer"><p>Intro paragraph.</p><ul><li><article class="item"><p>Item 1</p></article></li><li><article class="item"><p>Item 2</p></article></li><li><article class="item"><p>Item 3</p></article></li></ul><p>Closing paragraph.</p></article><aside><article class="sidebar">Sidebar</article></aside></div>`;
+  const inner = extractOuterTagHtml(listHtml, "article");
+  assert.ok(inner);
+  assert.match(inner, /Intro paragraph\./);
+  assert.match(inner, /Item 1/);
+  assert.match(inner, /Item 2/);
+  assert.match(inner, /Item 3/);
+  assert.match(inner, /Closing paragraph\./);
+  assert.doesNotMatch(inner, /Sidebar/);
+
+  // Self-closing tag / absent tag handling.
+  assert.equal(extractOuterTagHtml("<div>no article here</div>", "article"), null);
+});
+
+test("pickPreferredImageSource prefers lazy-loading URLs over theme/pixel placeholders", () => {
+  const pmcAttrs =
+    'width="1000" height="674" src="https://www.hollywoodreporter.com/wp-content/themes/vip/pmc-hollywoodreporter-2021/assets/public/lazyload-fallback.gif" alt="Children of Blood and Bone" data-lazy-src="https://www.hollywoodreporter.com/wp-content/uploads/2026/12/CBNB.jpg?w=1000"';
+  assert.equal(
+    pickPreferredImageSource(pmcAttrs),
+    "https://www.hollywoodreporter.com/wp-content/uploads/2026/12/CBNB.jpg?w=1000"
+  );
+
+  assert.equal(
+    isPlaceholderImageUrl("data:image/gif;base64,R0lGODlhAQABAAAAACw="),
+    true
+  );
+  assert.equal(
+    pickPreferredImageSource(
+      'src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" data-lazy-srcset="https://cdn.example.com/photo-800.jpg 800w, https://cdn.example.com/photo-1200.jpg 1200w"'
+    ),
+    "https://cdn.example.com/photo-800.jpg"
+  );
+
+  // Normal non-placeholder src still works when no lazy attrs exist.
+  assert.equal(
+    pickPreferredImageSource('src="https://cdn.example.com/real-photo.jpg" alt="Real"'),
+    "https://cdn.example.com/real-photo.jpg"
+  );
+
+  // Placeholder-only img returns null.
+  assert.equal(
+    pickPreferredImageSource('src="https://example.com/wp-content/themes/site/assets/blank.gif"'),
+    null
+  );
 });

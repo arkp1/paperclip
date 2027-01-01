@@ -3,7 +3,7 @@ import { semantics } from "@expo/ui/jetpack-compose/modifiers";
 import Constants from "expo-constants";
 import { useRouter } from "expo-router";
 import { useEffect, useState } from "react";
-import { ScrollView, View } from "react-native";
+import { ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppDialog } from "@/shared/ui/AppDialog";
@@ -83,6 +83,7 @@ const ACCENT_SWATCH_OPTIONS: ColorSwatchOption<AccentKey>[] = accentOptions.map(
 export function SettingsScreen() {
   const {
     theme,
+    isDark,
     mode,
     setMode,
     accent,
@@ -181,8 +182,10 @@ export function SettingsScreen() {
   const badgeNeutralBg = theme.colors.surfaceContainerHigh;
   const badgeAccentBg = theme.colors.accentContainer;
   const badgeAccentFg = theme.colors.onAccentContainer;
-  const destructiveBgColor = theme.colors.errorContainer;
-  const destructiveTextColor = theme.colors.onErrorContainer;
+  const destructiveTextColor = theme.colors.error;
+  const destructiveRipple = isDark
+    ? "rgba(255, 82, 82, 0.14)"
+    : "rgba(198, 40, 40, 0.10)";
 
   return (
     <Screen>
@@ -450,14 +453,20 @@ export function SettingsScreen() {
             accessibilityRole="button"
             accessibilityLabel="Reset private vault"
             rippleVariant="circular"
-            onContainerColor={destructiveTextColor}
+            rippleColor={destructiveRipple}
             onPress={() => {
               setResetErrorMessage(null);
               setResetDialogPhase("confirm");
             }}
             style={[
               styles.destructiveButton,
-              { backgroundColor: destructiveBgColor },
+              {
+                backgroundColor: surfaceFill,
+                borderWidth: StyleSheet.hairlineWidth,
+                borderColor: isDark
+                  ? "rgba(255, 255, 255, 0.08)"
+                  : "rgba(0, 0, 0, 0.06)",
+              },
             ]}
           >
             <MaterialCommunityIcons
@@ -532,7 +541,7 @@ export function SettingsScreen() {
                 icon="paperclip"
                 title={`Paperclip ${version}`}
                 description="A local-first library for links worth keeping."
-                accent
+                monochromeIcon
               />
             </View>
           </SegmentedListGroup>
@@ -606,6 +615,7 @@ type InfoRowProps = {
   description: string;
   action?: boolean;
   accent?: boolean;
+  monochromeIcon?: boolean;
 };
 
 function InfoRow({
@@ -614,9 +624,17 @@ function InfoRow({
   description,
   action = false,
   accent = false,
+  monochromeIcon = false,
 }: InfoRowProps) {
-  const { theme } = useTheme();
-  const useAccent = action || accent;
+  const { theme, isDark } = useTheme();
+  const useAccent = (action || accent) && !monochromeIcon;
+  const iconColor = monochromeIcon
+    ? isDark
+      ? "#FFFFFF"
+      : "#111111"
+    : useAccent
+      ? theme.colors.onAccentContainer
+      : theme.colors.onSurfaceVariant;
 
   return (
     <View
@@ -637,11 +655,7 @@ function InfoRow({
         <MaterialCommunityIcons
           name={icon}
           size={20}
-          color={
-            useAccent
-              ? theme.colors.onAccentContainer
-              : theme.colors.onSurfaceVariant
-          }
+          color={iconColor}
         />
       </View>
       <View style={styles.rowCopy}>

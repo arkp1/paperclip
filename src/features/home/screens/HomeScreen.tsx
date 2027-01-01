@@ -78,7 +78,8 @@ const FILTER_OPTIONS: { key: HomeInboxFilter; label: string }[] = [
 ];
 
 export function HomeScreen() {
-  const { theme } = useTheme();
+  const { theme, isDark } = useTheme();
+  const brandInkColor = isDark ? "#FFFFFF" : "#111111";
   const router = useRouter();
   const { width } = useWindowDimensions();
   const bottomInset = useFloatingNavigationInset();
@@ -400,7 +401,7 @@ export function HomeScreen() {
                 resizeMode="contain"
                 style={[
                   styles.wordmarkLogo,
-                  { tintColor: theme.colors.primary },
+                  { tintColor: brandInkColor },
                 ]}
               />
             </View>

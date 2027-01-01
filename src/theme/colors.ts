@@ -73,10 +73,10 @@ export const lightColors: ColorScheme = {
   onTertiary: "#FFFFFF",
   tertiaryContainer: "#F4C9B5",
   onTertiaryContainer: "#57352D",
-  error: "#B8423A",
+  error: "#C62828",
   onError: "#FFFFFF",
-  errorContainer: "#F9E3E0",
-  onErrorContainer: "#8A2B24",
+  errorContainer: "#FCE8E8",
+  onErrorContainer: "#C62828",
   success: "#356B4A",
   warning: "#805600",
   scrim: "rgba(24, 21, 31, 0.44)",
@@ -134,10 +134,10 @@ export const darkColors: ColorScheme = {
   onTertiary: "#482B22",
   tertiaryContainer: "#563D40",
   onTertiaryContainer: "#FFDED4",
-  error: "#EC9C93",
-  onError: "#4E1512",
-  errorContainer: "#49292A",
-  onErrorContainer: "#FAD1CB",
+  error: "#FF5252",
+  onError: "#FFFFFF",
+  errorContainer: "#3D1C1E",
+  onErrorContainer: "#FF5252",
   success: "#A9D5B5",
   warning: "#F1C66D",
   scrim: "rgba(0, 0, 0, 0.55)",
@@ -174,8 +174,8 @@ export const amoledColors: ColorScheme = {
   popupMuted: "#B9B3C4",
   secondaryContainer: "#395B58",
   tertiaryContainer: "#68464B",
-  errorContainer: "#361E1F",
-  onErrorContainer: "#FAD1CB",
+  errorContainer: "#2E1416",
+  onErrorContainer: "#FF5252",
   inverseSurface: "#F4F0FA",
   inverseOnSurface: "#282431",
   inversePrimary: "#49378D",
@@ -206,6 +206,23 @@ export const folderColors = {
   olive: { background: "#DDE2C5", foreground: "#3D4624" },
   denim: { background: "#C9D4E6", foreground: "#293B55" },
   stone: { background: "#E1DEDA", foreground: "#403B36" },
+} as const;
+
+/**
+ * Slightly brighter, softly saturated circular swatch colors for the folder
+ * create/edit picker sheets without changing the actual folder card tones.
+ */
+export const folderSwatches = {
+  lavender: { background: "#DDD0F7", foreground: "#4A3E6B" },
+  mint: { background: "#C5EBD4", foreground: "#22533A" },
+  peach: { background: "#F8D1C0", foreground: "#663420" },
+  butter: { background: "#F9E6A6", foreground: "#5F4810" },
+  sky: { background: "#C3E4F7", foreground: "#1E4B66" },
+  rose: { background: "#F8C9D5", foreground: "#672034" },
+  teal: { background: "#BDE9DF", foreground: "#164F45" },
+  olive: { background: "#DBE8AD", foreground: "#3D4B16" },
+  denim: { background: "#C0D3F2", foreground: "#223B64" },
+  stone: { background: "#DFD9D0", foreground: "#413A33" },
 } as const;
 
 export type FolderColorKey = keyof typeof folderColors;

@@ -9,6 +9,7 @@ export {
   brandColors,
   defaultFolderColorKey,
   folderColors,
+  folderSwatches,
   isFolderColorKey,
   pickFolderColorKey,
   type FolderColorKey,
