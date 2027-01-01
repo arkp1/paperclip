@@ -24,6 +24,7 @@ import { isReadableArticleUrl } from "@/features/reader/utils/isReadableArticleU
 import {
   cleanExtractedText,
   convertDoubleBrToParagraphs,
+  deduplicateImageBlocks,
   extractNyTimesPreloadedBlocks,
   extractOuterTagHtml,
   extractPlainTextFromHtml,
@@ -39,6 +40,7 @@ import {
   sanitizeInlineSemanticHtml,
   shouldRejectRootLandingPage,
   stripArticleNoisePreservingInlineStyles,
+  stripGalleryThumbnailStrips,
   stripHeadingAnchoredRecirculation,
   stripRecirculationContainers,
 } from "@/features/reader/utils/cleanArticleHtml";
@@ -1204,8 +1206,10 @@ export function extractRichBlocksFromHtml(
     extractOuterTagHtml(withoutComments, "main") ??
     withoutComments;
 
+  // Layer 0: Strip duplicate carousel/gallery thumbnail navigation strips BEFORE flattening.
+  const withoutThumbs = stripGalleryThumbnailStrips(rootInner);
   // Layer 1: Pre-sanitize container/attribute pruning (BEFORE stripping class/id/data-*).
-  const layer1 = stripRecirculationContainers(rootInner);
+  const layer1 = stripRecirculationContainers(withoutThumbs);
   // Layer 2a: Heading-anchored wrapper pruning.
   const layer2 = stripHeadingAnchoredRecirculation(layer1);
   // Preserve inline style attributes for bold/italic <span> promotion.
@@ -1215,7 +1219,7 @@ export function extractRichBlocksFromHtml(
   const annotated = extractRichBlocksFromContainer(cleaned, baseUrl, seenImages, 0);
 
   // Layer 2b + Layer 3: Flat-stream heading pruning & link-card cluster pruning.
-  const pruned = pruneAnnotatedBlocks(annotated);
+  const pruned = deduplicateImageBlocks(pruneAnnotatedBlocks(annotated));
 
   return pruned.slice(0, 400);
 }

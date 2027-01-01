@@ -8,14 +8,19 @@ import {
   computeReaderSidePadding,
   escapeHtml,
   getReaderWebViewThemeTokens,
+  isLowSignalSeoAltText,
   isSafeDisplayImageUri,
   isVideoMediaUrl,
   splitTextIntoLinkParts,
 } from "../src/features/reader/utils/readerWebViewHtml.ts";
 import {
+  deduplicateImageBlocks,
+  estimateImageResolution,
   extractPlainTextFromHtml,
+  getCanonicalImageKey,
   sanitizeInlineSemanticHtml,
   sanitizeSemanticHtml,
+  stripGalleryThumbnailStrips,
 } from "../src/features/reader/utils/cleanArticleHtml.ts";
 import { resolveBlockHighlightRanges } from "../src/features/reader/utils/selection.ts";
 
@@ -470,4 +475,171 @@ test("buildReaderDocumentHtml does not promote raw wire-service alt strings into
   assert.equal(html.includes('<figcaption class="pc-caption">LOS ANGELES'), false);
   assert.equal(html.includes('<figcaption class="pc-caption">A long descriptive'), false);
   assert.ok(html.includes('<figcaption class="pc-caption">Editorial caption</figcaption>'));
+});
+
+test("stripGalleryThumbnailStrips removes carousel thumbnail nav containers while keeping main gallery slides", () => {
+  const html =
+    '<div class="article-gallery">' +
+    '<div class="swiper-wrapper">' +
+    '<figure><img src="https://cdn.example.com/photo-1.jpg?w=1200" alt="Slide 1" /><figcaption>Photo: Jane Doe</figcaption></figure>' +
+    '<figure><img src="https://cdn.example.com/photo-2.jpg?w=1200" alt="Slide 2" /></figure>' +
+    '</div>' +
+    '<div class="gallery-thumbs"><img src="https://cdn.example.com/photo-1.jpg?w=300" /><img src="https://cdn.example.com/photo-2.jpg?w=300" /></div>' +
+    '<ul class="slick-dots"><li><button>1</button></li><li><button>2</button></li></ul>' +
+    '<nav class="thumbnail-strip"><img src="https://cdn.example.com/photo-1.jpg?w=150" /></nav>' +
+    '</div>';
+
+  const stripped = stripGalleryThumbnailStrips(html);
+  assert.ok(stripped.includes("https://cdn.example.com/photo-1.jpg?w=1200"));
+  assert.ok(stripped.includes("https://cdn.example.com/photo-2.jpg?w=1200"));
+  assert.ok(stripped.includes("<figcaption>Photo: Jane Doe</figcaption>"));
+  assert.equal(stripped.includes("gallery-thumbs"), false);
+  assert.equal(stripped.includes("?w=300"), false);
+  assert.equal(stripped.includes("?w=150"), false);
+  assert.equal(stripped.includes("slick-dots"), false);
+  assert.equal(stripped.includes("thumbnail-strip"), false);
+});
+
+test("deduplicateImageBlocks collapses resized gallery thumbnails to highest-res while keeping distinct photos", () => {
+  assert.equal(
+    getCanonicalImageKey("https://static0.polygonimages.com/wp-content/uploads/2026/04/scene.jpg?q=49&fit=crop&w=300&h=200"),
+    getCanonicalImageKey("https://static0.polygonimages.com/wp-content/uploads/2026/04/scene.jpg?q=70&fit=crop&w=1200&h=800")
+  );
+  assert.equal(
+    getCanonicalImageKey("https://cdn.example.com/wp-content/uploads/2026/04/still-300x200.jpg"),
+    getCanonicalImageKey("https://cdn.example.com/wp-content/uploads/2026/04/still-1200x800.jpg")
+  );
+  assert.equal(
+    getCanonicalImageKey("https://cdn.example.com/resize/300x200/2026/frame.jpg"),
+    getCanonicalImageKey("https://cdn.example.com/resize/1200x800/2026/frame.jpg")
+  );
+  assert.ok(
+    estimateImageResolution("https://cdn.example.com/still.jpg?w=1200") >
+      estimateImageResolution("https://cdn.example.com/still.jpg?w=300")
+  );
+  assert.ok(
+    estimateImageResolution("https://cdn.example.com/still.jpg") >
+      estimateImageResolution("https://cdn.example.com/still-300x200.jpg")
+  );
+
+  const blocks = [
+    { type: "paragraph", text: "Opening paragraph." },
+    {
+      type: "image",
+      src: "https://cdn.example.com/photo-a.jpg?w=300&h=200",
+      alt: "scene a",
+      caption: "Image: Polygon",
+    },
+    {
+      type: "image",
+      src: "https://cdn.example.com/photo-a.jpg?w=1200&h=800",
+      alt: "scene a",
+    },
+    {
+      type: "image",
+      src: "https://cdn.example.com/photo-b-300x200.jpg",
+      alt: "scene b",
+    },
+    {
+      type: "image",
+      src: "https://cdn.example.com/photo-b-1400x933.jpg",
+      alt: "scene b",
+      caption: "Image: Warner Bros.",
+    },
+    {
+      type: "image",
+      src: "https://cdn.example.com/resize/300x200/2026/photo-c.jpg",
+      alt: "scene c",
+    },
+    {
+      type: "image",
+      src: "https://cdn.example.com/resize/1600x1000/2026/photo-c.jpg",
+      alt: "scene c",
+    },
+  ];
+
+  const deduped = deduplicateImageBlocks(blocks);
+  assert.equal(deduped.length, 4);
+  assert.equal(deduped[0].type, "paragraph");
+  assert.equal(deduped[1].src, "https://cdn.example.com/photo-a.jpg?w=1200&h=800");
+  assert.equal(deduped[1].caption, "Image: Polygon");
+  assert.equal(deduped[2].src, "https://cdn.example.com/photo-b-1400x933.jpg");
+  assert.equal(deduped[2].caption, "Image: Warner Bros.");
+  assert.equal(deduped[3].src, "https://cdn.example.com/resize/1600x1000/2026/photo-c.jpg");
+});
+
+test("buildReaderDocumentHtml suppresses raw lowercase SEO alt strings while keeping genuine editorial figcaption", () => {
+  assert.equal(isLowSignalSeoAltText("the prestige hugh jackman backstage"), true);
+  assert.equal(isLowSignalSeoAltText("the prestige hugh jackman seated"), true);
+  assert.equal(isLowSignalSeoAltText("the-prestige-hugh-jackman"), true);
+  assert.equal(isLowSignalSeoAltText("IMG_4821.jpg"), true);
+  assert.equal(isLowSignalSeoAltText("photo"), true);
+  assert.equal(isLowSignalSeoAltText("Hugh Jackman and Christian Bale in The Prestige."), false);
+
+  const html = buildReaderDocumentHtml({
+    title: "SEO Alt Cleanup Test",
+    domain: "polygon.com",
+    wordCount: 400,
+    blocks: [
+      {
+        type: "image",
+        src: "https://static0.polygonimages.com/prestige-1.jpg",
+        alt: "the prestige hugh jackman backstage",
+        blockKey: "img-seo-1",
+      },
+      {
+        type: "image",
+        src: "https://static0.polygonimages.com/prestige-2.jpg",
+        alt: "the prestige hugh jackman seated",
+        blockKey: "img-seo-2",
+      },
+      {
+        type: "image",
+        src: "https://static0.polygonimages.com/prestige-3.jpg",
+        alt: "the prestige backstage alt",
+        caption: "Image: Buena Vista Pictures",
+        blockKey: "img-cap-3",
+      },
+    ],
+    style: BASE_STYLE,
+    highlights: [],
+  });
+
+  // Alt attributes remain on <img> for accessibility
+  assert.ok(html.includes('alt="the prestige hugh jackman backstage"'));
+  assert.ok(html.includes('alt="the prestige hugh jackman seated"'));
+  // Junk lowercase SEO alt strings must NOT become visible <figcaption> elements
+  assert.equal(html.includes('<figcaption class="pc-caption">the prestige hugh jackman backstage</figcaption>'), false);
+  assert.equal(html.includes('<figcaption class="pc-caption">the prestige hugh jackman seated</figcaption>'), false);
+  // Real editorial <figcaption> stays intact
+  assert.ok(html.includes('<figcaption class="pc-caption">Image: Buena Vista Pictures</figcaption>'));
+
+  // Verify gallery DOM grouping pass, CSS tokens, gesture isolation, and TTS exclusion are present
+  assert.ok(html.includes("groupConsecutiveImageGalleries(bodyRoot);"));
+  assert.ok(html.includes(".pc-gallery-stage"));
+  assert.ok(html.includes("aspect-ratio: 16 / 10;"));
+  assert.ok(html.includes("max-height: 44vh;"));
+  assert.ok(html.includes(".pc-gallery-counter"));
+  assert.ok(html.includes(".pc-gallery-prev"));
+  assert.ok(html.includes(".pc-gallery-next"));
+  assert.ok(html.includes(".pc-gallery-thumbs"));
+  assert.ok(html.includes(".pc-gallery-dots"));
+  assert.ok(html.includes(".pc-note, .pc-caption, .pc-figure, .pc-gallery"));
+  assert.ok(html.includes("--gallery-bg: rgba(255, 255, 255, 0.05);"));
+
+  // Light theme uses dark-tinted neutral backdrop
+  const lightHtml = buildReaderDocumentHtml({
+    title: "Light Gallery",
+    domain: "polygon.com",
+    wordCount: 200,
+    blocks: [],
+    style: { ...BASE_STYLE, background: "white" },
+    highlights: [],
+  });
+  assert.ok(lightHtml.includes("--gallery-bg: rgba(0, 0, 0, 0.06);"));
+
+  // Inline script must compile cleanly with zero syntax errors
+  const scriptMatch = html.match(/<script>([\s\S]*?)<\/script>/);
+  assert.ok(scriptMatch);
+  assert.doesNotThrow(() => new Function(scriptMatch[1]));
 });

@@ -950,6 +950,342 @@ export function stripSocialShareOverlays(html: string): string {
   return parts.join("");
 }
 
+const GALLERY_THUMB_STRIP_PATTERN =
+  /(?:^|[\s_-])(?:gallery[-_]?thumbs?|swiper[-_]?thumbs?|carousel[-_]?thumbs?|c[-_]?carousel__thumbs?|thumb(?:nail)?[-_]?(?:nav|strip|list|bar|rail|container|wrapper)|thumbs?[-_]?(?:strip|nav|list|bar|rail|container|wrapper)|slick[-_]?dots|slick[-_]?thumbs?|flex[-_]?control[-_]?thumbs?|owl[-_]?thumbs?|swiper[-_]?pagination)(?:$|[\s_-])/i;
+
+const RESIZE_QUERY_KEYS = new Set([
+  "w",
+  "h",
+  "width",
+  "height",
+  "resize",
+  "fit",
+  "crop",
+  "q",
+  "quality",
+  "dpr",
+  "auto",
+  "format",
+  "fm",
+  "s",
+  "ssl",
+  "sw",
+  "sh",
+  "sz",
+  "upscale",
+  "strip",
+  "ixlib",
+  "imwidth",
+  "imdensity",
+]);
+
+function isGalleryThumbStripContainer(tag: string, attrs: string): boolean {
+  if (PROTECTED_MEDIA_TAGS.has(tag)) {
+    return false;
+  }
+  const candidates = [
+    readAttr(attrs, "class"),
+    readAttr(attrs, "id"),
+    readAttr(attrs, "aria-label"),
+    readAttr(attrs, "data-component"),
+    readAttr(attrs, "data-module"),
+    readAttr(attrs, "data-testid"),
+  ];
+  for (const val of candidates) {
+    if (val && GALLERY_THUMB_STRIP_PATTERN.test(val)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Removes nested carousel/gallery thumbnail navigation strips (e.g.
+ * `gallery-thumbs`, `swiper-thumbs`, `carousel-thumbs`, `thumb-nav`,
+ * `thumbnail-strip`, `slick-dots`) BEFORE flattening images so duplicate
+ * thumbnail images never leak into extracted article blocks.
+ */
+export function stripGalleryThumbnailStrips(html: string): string {
+  if (!html) {
+    return "";
+  }
+  const tagPattern =
+    /<(\/?)(div|section|aside|nav|ul|ol)(?=\s|>|\/)([^>]*)>/gi;
+  const parts: string[] = [];
+  let cursor = 0;
+  let match: RegExpExecArray | null;
+
+  while ((match = tagPattern.exec(html))) {
+    if (match[1] === "/") {
+      continue;
+    }
+    const tag = (match[2] ?? "").toLowerCase();
+    const attrs = match[3] ?? "";
+    const selfClosing = attrs.trimEnd().endsWith("/") || VOID_TAGS.has(tag);
+    if (!isGalleryThumbStripContainer(tag, attrs)) {
+      continue;
+    }
+    if (selfClosing) {
+      parts.push(html.slice(cursor, match.index));
+      cursor = tagPattern.lastIndex;
+      continue;
+    }
+    const bounds = findMatchingTagEnd(html, tag, match.index);
+    if (!bounds) {
+      continue;
+    }
+    const innerHtml = html.slice(tagPattern.lastIndex, bounds.innerEnd);
+    // Safety guard: never drop a container carrying substantial prose paragraphs.
+    const proseWords = measureHtmlLinkMetrics(innerHtml).unlinkedWords;
+    if (proseWords >= 30) {
+      continue;
+    }
+    parts.push(html.slice(cursor, match.index));
+    parts.push(" ");
+    cursor = bounds.endIndex;
+    tagPattern.lastIndex = bounds.endIndex;
+  }
+
+  if (cursor === 0) {
+    return html;
+  }
+  parts.push(html.slice(cursor));
+  return parts.join("");
+}
+
+/**
+ * Computes a canonical identity key for an image URL by stripping CDN resize
+ * path segments, WordPress `-WxH` filename suffixes, and resize query params
+ * (`?w=300` vs `?w=1200`), so duplicate thumbnails of the same photo collapse
+ * to a single entry while distinct photos remain separate.
+ */
+export function getCanonicalImageKey(rawUrl: string): string {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) {
+    return "";
+  }
+  try {
+    let parsed = new URL(trimmed);
+
+    // Unwrap Next.js image proxy URLs (`/_next/image?url=...&w=...`).
+    if (parsed.pathname === "/_next/image") {
+      const inner = parsed.searchParams.get("url");
+      if (inner) {
+        try {
+          parsed = new URL(inner, parsed.origin);
+        } catch {
+          // Keep original URL if inner URL is invalid.
+        }
+      }
+    }
+
+    const host = parsed.hostname.toLowerCase().replace(/^www\./, "");
+    let pathname = decodeURIComponent(parsed.pathname);
+
+    // Unwrap Cloudflare image-resizing paths (`/cdn-cgi/image/<opts>/<url>`).
+    const cfMatch = pathname.match(/^\/cdn-cgi\/image\/[^/]+\/(.+)$/i);
+    if (cfMatch?.[1]) {
+      const remainder = cfMatch[1];
+      if (/^https?:\/\//i.test(remainder)) {
+        return getCanonicalImageKey(remainder);
+      }
+      pathname = `/${remainder}`;
+    }
+
+    // Handle Thumbor URLs (`/<prefix>/<sig>/[fit-in/][WxH/][smart/][filters:...]/<real-path>`).
+    const thumborMatch = pathname.match(
+      /(?:\/fit-in)?\/\d+x\d+(?:\/(?:smart|center|middle|top|bottom|left|right))*(?:\/filters:[^/]+)*\/(.+)$/i
+    );
+    if (
+      thumborMatch?.[1] &&
+      /\/(?:thumbor|unsafe|fit-in)\//i.test(pathname)
+    ) {
+      pathname = `/${thumborMatch[1]}`;
+    }
+
+    // Strip common CDN resize path segments (`/resize/300x200/`, `/w_600/`, `/300x200/`).
+    pathname = pathname
+      .replace(/\/resize\/\d+x\d+(?=\/)/gi, "")
+      .replace(/\/fit-in\/\d+x\d+(?=\/)/gi, "")
+      .replace(/\/(?:w_\d+|h_\d+|c_[a-z]+|q_\d+|dpr_[\d.]+)(?:,(?:w_\d+|h_\d+|c_[a-z]+|q_\d+|dpr_[\d.]+))*(?=\/)/gi, "")
+      .replace(/\/{2,}/g, "/");
+
+    // Strip WordPress resized filename suffixes (`still-300x200.jpg` -> `still.jpg`).
+    pathname = pathname.replace(
+      /-\d{2,4}x\d{2,4}(?=\.(?:jpe?g|png|webp|avif|gif)$)/i,
+      ""
+    );
+
+    // Strip resize/format query params while keeping identity params.
+    const keptParams: [string, string][] = [];
+    parsed.searchParams.forEach((value, key) => {
+      if (!RESIZE_QUERY_KEYS.has(key.toLowerCase())) {
+        keptParams.push([key.toLowerCase(), value]);
+      }
+    });
+    keptParams.sort((a, b) => a[0].localeCompare(b[0]) || a[1].localeCompare(b[1]));
+    const querySuffix =
+      keptParams.length > 0
+        ? `?${keptParams.map(([k, v]) => `${k}=${v}`).join("&")}`
+        : "";
+
+    return `${host}${pathname.toLowerCase()}${querySuffix}`;
+  } catch {
+    return trimmed.toLowerCase();
+  }
+}
+
+/**
+ * Estimates the effective pixel width of an image URL from query params, CDN
+ * resize path segments, or WordPress `-WxH` suffixes. Bare/original URLs with
+ * no resize hints score `5000` so an unresized original beats a `?w=300` or
+ * `-300x200.jpg` thumbnail.
+ */
+export function estimateImageResolution(rawUrl: string): number {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) {
+    return 0;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    const dprRaw = Number.parseFloat(
+      parsed.searchParams.get("dpr") ??
+        parsed.searchParams.get("imdensity") ??
+        "1"
+    );
+    const dpr = Number.isFinite(dprRaw) && dprRaw > 0 ? Math.min(dprRaw, 4) : 1;
+
+    for (const key of ["w", "width", "imwidth", "sw"]) {
+      const val = Number.parseInt(parsed.searchParams.get(key) ?? "", 10);
+      if (Number.isFinite(val) && val > 0) {
+        return Math.round(val * dpr);
+      }
+    }
+
+    const resizeParam =
+      parsed.searchParams.get("resize") ??
+      parsed.searchParams.get("fit") ??
+      parsed.searchParams.get("sz");
+    if (resizeParam) {
+      const dims = resizeParam.match(/(\d+)\s*[x,]\s*(\d+)/i);
+      if (dims?.[1]) {
+        const w = Number.parseInt(dims[1], 10);
+        if (Number.isFinite(w) && w > 0) {
+          return Math.round(w * dpr);
+        }
+      }
+    }
+
+    const path = decodeURIComponent(parsed.pathname);
+    const pathResize = path.match(/\/(?:resize|fit-in)\/(\d+)x(\d+)(?=\/)/i);
+    if (pathResize?.[1]) {
+      const w = Number.parseInt(pathResize[1], 10);
+      if (Number.isFinite(w) && w > 0) {
+        return w;
+      }
+    }
+
+    const cloudWidth = path.match(/(?:\/|,)w_(\d+)(?:,|\/|$)/i);
+    if (cloudWidth?.[1]) {
+      const w = Number.parseInt(cloudWidth[1], 10);
+      if (Number.isFinite(w) && w > 0) {
+        return w;
+      }
+    }
+
+    const thumborDims = path.match(/\/(\d+)x(\d+)\//i);
+    if (thumborDims?.[1] && /\/(?:thumbor|unsafe|fit-in)\//i.test(path)) {
+      const w = Number.parseInt(thumborDims[1], 10);
+      if (Number.isFinite(w) && w > 0) {
+        return w;
+      }
+    }
+
+    const wpSuffix = path.match(
+      /-(\d{2,4})x(\d{2,4})\.(?:jpe?g|png|webp|avif|gif)$/i
+    );
+    if (wpSuffix?.[1]) {
+      const w = Number.parseInt(wpSuffix[1], 10);
+      if (Number.isFinite(w) && w > 0) {
+        return w;
+      }
+    }
+
+    // No explicit resize hint -> treat as original full-resolution asset.
+    return 5000;
+  } catch {
+    return 0;
+  }
+}
+
+/**
+ * Deduplicates image blocks that share the same canonical image URL (differing
+ * only by width/resize params or `/resize/` variants), keeping only the
+ * highest-resolution version and preserving any real editorial caption.
+ */
+export function deduplicateImageBlocks<
+  T extends {
+    type: string;
+    src?: string;
+    alt?: string;
+    caption?: string;
+    captionHtml?: string;
+  },
+>(blocks: T[]): T[] {
+  const seen = new Map<string, { index: number; score: number }>();
+  const out: T[] = [];
+
+  for (const block of blocks) {
+    if (block.type !== "image" || !block.src) {
+      out.push(block);
+      continue;
+    }
+    const key = getCanonicalImageKey(block.src);
+    const score = estimateImageResolution(block.src);
+    const existing = key ? seen.get(key) : undefined;
+    if (!existing) {
+      if (key) {
+        seen.set(key, { index: out.length, score });
+      }
+      out.push(block);
+      continue;
+    }
+
+    const prev = out[existing.index]!;
+    const shouldUpgrade = score > existing.score;
+    const mergedCaption = prev.caption || block.caption;
+    const mergedCaptionHtml = prev.captionHtml || block.captionHtml;
+    const mergedAlt =
+      prev.alt && prev.alt !== "Article image" ? prev.alt : block.alt;
+
+    if (shouldUpgrade) {
+      out[existing.index] = {
+        ...prev,
+        ...block,
+        ...(mergedAlt !== undefined ? { alt: mergedAlt } : {}),
+        ...(mergedCaption !== undefined ? { caption: mergedCaption } : {}),
+        ...(mergedCaptionHtml !== undefined
+          ? { captionHtml: mergedCaptionHtml }
+          : {}),
+      };
+      existing.score = score;
+    } else if (
+      (!prev.caption && block.caption) ||
+      (!prev.captionHtml && block.captionHtml)
+    ) {
+      out[existing.index] = {
+        ...prev,
+        ...(mergedCaption !== undefined ? { caption: mergedCaption } : {}),
+        ...(mergedCaptionHtml !== undefined
+          ? { captionHtml: mergedCaptionHtml }
+          : {}),
+      };
+    }
+  }
+
+  return out;
+}
+
 /**
  * Strips comments, dangerous/non-content containers, social share overlays,
  * and hidden screen-reader nodes while keeping inline `style` attributes intact
@@ -962,7 +1298,9 @@ export function stripArticleNoisePreservingInlineStyles(html: string): string {
       /<(script|style|iframe|object|embed|noscript|nav|header|footer|aside|form|button|svg|canvas)(?=\s|>)[\s\S]*?<\/\1\s*>/gi,
       " "
     );
-  return stripSocialShareOverlays(stripHiddenElements(withoutCommentsAndNoise));
+  return stripSocialShareOverlays(
+    stripGalleryThumbnailStrips(stripHiddenElements(withoutCommentsAndNoise))
+  );
 }
 
 /**
@@ -1411,13 +1749,15 @@ export function stripRecirculationContainers(articleInnerHtml: string): string {
   }
   // Remove comments and hard non-content tags first (keep <aside>/<footer>/<nav>
   // for balanced scanning below so genuine <blockquote> inside <aside> can be preserved).
-  const preCleaned = stripHiddenElements(
-    articleInnerHtml
-      .replace(/<!--[\s\S]*?-->/g, " ")
-      .replace(
-        /<(script|style|iframe|object|embed|noscript|form|button|svg|canvas)(?=\s|>)[\s\S]*?<\/\1\s*>/gi,
-        " "
-      )
+  const preCleaned = stripGalleryThumbnailStrips(
+    stripHiddenElements(
+      articleInnerHtml
+        .replace(/<!--[\s\S]*?-->/g, " ")
+        .replace(
+          /<(script|style|iframe|object|embed|noscript|form|button|svg|canvas)(?=\s|>)[\s\S]*?<\/\1\s*>/gi,
+          " "
+        )
+    )
   );
   const totalUnlinkedWords = measureHtmlLinkMetrics(preCleaned).unlinkedWords;
 

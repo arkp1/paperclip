@@ -153,6 +153,29 @@ export function buildExtractionScript(options: ExtractionScriptOptions): string 
       } catch (e) {}
     }
 
+    // Strip duplicate carousel/gallery thumbnail navigation strips BEFORE flattening images.
+    try {
+      var thumbAttrRe = /(?:^|[\\s_-])(?:gallery[-_]?thumbs?|swiper[-_]?thumbs?|carousel[-_]?thumbs?|c[-_]?carousel__thumbs?|thumb(?:nail)?[-_]?(?:nav|strip|list|bar|rail|container|wrapper)|thumbs?[-_]?(?:strip|nav|list|bar|rail|container|wrapper)|slick[-_]?dots|slick[-_]?thumbs?|flex[-_]?control[-_]?thumbs?|owl[-_]?thumbs?|swiper[-_]?pagination)(?:$|[\\s_-])/i;
+      var thumbCandidates = root.querySelectorAll("div, section, aside, nav, ul, ol");
+      for (var t = thumbCandidates.length - 1; t >= 0; t--) {
+        var tEl = thumbCandidates[t];
+        if (!tEl.parentNode || tEl === root) continue;
+        var tSig = [
+          tEl.getAttribute("class") || "",
+          tEl.getAttribute("id") || "",
+          tEl.getAttribute("aria-label") || "",
+          tEl.getAttribute("data-component") || "",
+          tEl.getAttribute("data-module") || "",
+          tEl.getAttribute("data-testid") || "",
+        ].join(" ");
+        if (tSig.trim() && thumbAttrRe.test(tSig)) {
+          if (countWords(tEl.innerText || tEl.textContent || "") < 30) {
+            tEl.parentNode.removeChild(tEl);
+          }
+        }
+      }
+    } catch (e) {}
+
     // Layer 1 recirculation/promo pruning with >45% unlinked-prose root protection.
     try {
       var totalWords = countWords((root.innerText || root.textContent || ""));

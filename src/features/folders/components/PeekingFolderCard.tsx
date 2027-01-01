@@ -27,6 +27,7 @@ import { ExpressivePressable } from "@/shared/ui/ExpressivePressable";
 import { MaterialCommunityIcons } from "@/shared/ui/icons";
 import type { MenuAnchor } from "@/shared/ui/MenuAnchor";
 import {
+  folderSwatches,
   folderTone,
   hexToRgba,
   mixHex,
@@ -398,6 +399,7 @@ function PeekingFolderCardComponent({
       theme.colors.background,
       theme.colors.surfaceContainer
     );
+    const swatch = folderSwatches[colorKey];
 
     if (isDark) {
       const baseSurface = isAmoled ? "#141518" : theme.colors.surfaceContainer;
@@ -407,14 +409,16 @@ function PeekingFolderCardComponent({
       const liftedBase = isAmoled
         ? "#17181B"
         : mixHex(baseSurface, "#FFFFFF", 0.05);
+      const richFlap = mixHex(swatch.background, swatch.foreground, 0.32);
+      const richPocket = mixHex(swatch.background, swatch.foreground, 0.35);
 
       const backSleeve = folderTonal
-        ? mixHex(recessedBase, tone.backFlap, 0.36)
+        ? mixHex(recessedBase, richFlap, isAmoled ? 0.56 : 0.58)
         : isAmoled
           ? "#111214"
           : mixHex(baseSurface, "#000000", 0.22);
       const frontPocket = folderTonal
-        ? mixHex(liftedBase, tone.frontPocket, isAmoled ? 0.32 : 0.3)
+        ? mixHex(liftedBase, richPocket, isAmoled ? 0.44 : 0.42)
         : isAmoled
           ? "#1B1C1F"
           : mixHex(baseSurface, "#FFFFFF", 0.06);
@@ -432,10 +436,14 @@ function PeekingFolderCardComponent({
           : "rgba(255, 255, 255, 0.08)",
         creaseOpacity: isAmoled ? 0.28 : 0.2,
         badgeBg: hexToRgba(
-          mixHex(frontPocket, tone.frontPocket, folderTonal ? 0.46 : 0.32),
-          0.9
+          folderTonal
+            ? mixHex(swatch.background, swatch.foreground, 0.42)
+            : mixHex(frontPocket, tone.frontPocket, 0.36),
+          0.92
         ),
-        badgeInk: tone.icon,
+        badgeInk: folderTonal
+          ? mixHex("#FFFFFF", swatch.background, 0.55)
+          : tone.icon,
         paperFill: isAmoled ? "#24262A" : mixHex(baseSurface, "#FFFFFF", 0.12),
         paperSecondaryFill: isAmoled
           ? "#1B1D21"
@@ -443,11 +451,11 @@ function PeekingFolderCardComponent({
         paperBorder: "rgba(255, 255, 255, 0.12)",
         paperLine: "rgba(255, 255, 255, 0.16)",
         slipFill: isAmoled
-          ? mixHex("#1E2024", tone.frontPocket, 0.18)
-          : mixHex(baseSurface, tone.frontPocket, 0.16),
+          ? mixHex("#1E2024", richPocket, 0.22)
+          : mixHex(baseSurface, richPocket, 0.2),
         slipBorder: "rgba(255, 255, 255, 0.12)",
-        slipAccent: hexToRgba(tone.icon, 0.45),
-        slipLine: hexToRgba(tone.icon, 0.28),
+        slipAccent: hexToRgba(swatch.background, 0.55),
+        slipLine: hexToRgba(swatch.background, 0.34),
         thumbBorder: "rgba(255, 255, 255, 0.12)",
         thumbPlaceholder: isAmoled
           ? "#1F2024"
@@ -460,12 +468,12 @@ function PeekingFolderCardComponent({
       };
     }
 
-    // Light mode (#FFFFFF canvas) — pastel backplate, softer lighter pocket, crisp 5% hairline
+    // Light mode (#FFFFFF canvas) — bright, clean swatch-matched backplate & pocket
     const backSleeve = folderTonal
-      ? mixHex(theme.colors.surfaceContainer, tone.backFlap, 0.46)
+      ? mixHex(swatch.background, swatch.foreground, 0.16)
       : mixHex(theme.colors.surfaceContainer, "#C9CCD3", 0.28);
     const frontPocket = folderTonal
-      ? mixHex("#FFFFFF", tone.frontPocket, 0.3)
+      ? mixHex("#FFFFFF", swatch.background, 0.72)
       : "#F7F7F8";
 
     return {
@@ -479,10 +487,12 @@ function PeekingFolderCardComponent({
       outerHairline: "rgba(0, 0, 0, 0.06)",
       creaseOpacity: 0.06,
       badgeBg: hexToRgba(
-        mixHex("#FFFFFF", tone.frontPocket, folderTonal ? 0.62 : 0.38),
-        0.9
+        folderTonal
+          ? mixHex(swatch.background, swatch.foreground, 0.06)
+          : mixHex("#FFFFFF", tone.frontPocket, 0.42),
+        0.94
       ),
-      badgeInk: tone.icon,
+      badgeInk: folderTonal ? swatch.foreground : tone.icon,
       paperFill: "#F5F2EA",
       paperSecondaryFill: "#EBE7DD",
       paperBorder: "rgba(0, 0, 0, 0.08)",
