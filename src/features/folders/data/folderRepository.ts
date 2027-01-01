@@ -27,7 +27,11 @@ import { bumpLibraryRevision } from "@/core/database/libraryRevision";
 import { emitBookmarkChanged } from "@/features/bookmarks/services/bookmarkEvents";
 import { isPrivateSpaceUnlocked } from "@/core/security/privateSpaceSession";
 import { createId } from "@/core/utils/id";
-import { isFolderColorKey, type FolderColorKey } from "@/theme/colors";
+import {
+  defaultFolderColorKey,
+  resolveFolderColorKey,
+  type FolderColorKey,
+} from "@/theme/colors";
 import {
   FolderNameTakenError,
   FolderNotFoundError,
@@ -80,9 +84,7 @@ LEFT JOIN bookmarks b
 `;
 
 function mapFolderRow(row: FolderRow): Folder {
-  const colorKey: FolderColorKey | null = isFolderColorKey(row.colorKey)
-    ? row.colorKey
-    : null;
+  const colorKey: FolderColorKey | null = resolveFolderColorKey(row.colorKey);
 
   return {
     id: row.id,
@@ -430,7 +432,7 @@ export async function createPrivateFolder(
   try {
     const folder = await createVaultFolder(
       validation.name,
-      input.colorKey ?? "lavender",
+      input.colorKey ?? defaultFolderColorKey,
       input.iconKey && input.iconKey !== "none" ? input.iconKey : null
     );
     bumpLibraryRevision();

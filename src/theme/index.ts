@@ -8,10 +8,12 @@ export {
   DARK_SURFACE_BASE,
   brandColors,
   defaultFolderColorKey,
+  folderColorKeys,
   folderColors,
   folderSwatches,
   isFolderColorKey,
   pickFolderColorKey,
+  resolveFolderColorKey,
   type FolderColorKey,
 } from "./colors";
 export {

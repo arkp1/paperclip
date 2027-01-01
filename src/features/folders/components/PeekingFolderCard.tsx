@@ -27,11 +27,13 @@ import { ExpressivePressable } from "@/shared/ui/ExpressivePressable";
 import { MaterialCommunityIcons } from "@/shared/ui/icons";
 import type { MenuAnchor } from "@/shared/ui/MenuAnchor";
 import {
-  folderSwatches,
+  defaultFolderColorKey,
+  folderColors,
   folderTone,
   hexToRgba,
   mixHex,
   pickFolderColorKey,
+  resolveFolderColorKey,
   spacing,
   useTheme,
 } from "@/theme";
@@ -334,7 +336,8 @@ function PeekingFolderCardComponent({
 
   const metrics = VARIANT_METRICS[variant];
   const isAmoled = amoled && isDark;
-  const colorKey = folder.colorKey ?? pickFolderColorKey(folder.id);
+  const colorKey =
+    resolveFolderColorKey(folder.colorKey) ?? pickFolderColorKey(folder.id);
 
   // Measure actual card width on grid so SVG silhouette matches pixel-for-pixel;
   // seed with the exact 2-column grid calculation to avoid a first-frame jump.
@@ -399,26 +402,20 @@ function PeekingFolderCardComponent({
       theme.colors.background,
       theme.colors.surfaceContainer
     );
-    const swatch = folderSwatches[colorKey];
+    const anchor = (folderColors[colorKey] ?? folderColors[defaultFolderColorKey]).anchor;
+    const cardBgSeed = mixHex("#FFFFFF", anchor, 0.36);
+    const cardFgSeed = mixHex(anchor, "#141118", 0.52);
+    const richPocket = mixHex(cardBgSeed, cardFgSeed, 0.35);
 
     if (isDark) {
       const baseSurface = isAmoled ? "#141518" : theme.colors.surfaceContainer;
-      const recessedBase = isAmoled
-        ? "#0F1012"
-        : mixHex(baseSurface, "#000000", 0.24);
-      const liftedBase = isAmoled
-        ? "#17181B"
-        : mixHex(baseSurface, "#FFFFFF", 0.05);
-      const richFlap = mixHex(swatch.background, swatch.foreground, 0.32);
-      const richPocket = mixHex(swatch.background, swatch.foreground, 0.35);
-
       const backSleeve = folderTonal
-        ? mixHex(recessedBase, richFlap, isAmoled ? 0.56 : 0.58)
+        ? tone.card
         : isAmoled
           ? "#111214"
           : mixHex(baseSurface, "#000000", 0.22);
       const frontPocket = folderTonal
-        ? mixHex(liftedBase, richPocket, isAmoled ? 0.44 : 0.42)
+        ? tone.pocket
         : isAmoled
           ? "#1B1C1F"
           : mixHex(baseSurface, "#FFFFFF", 0.06);
@@ -437,13 +434,11 @@ function PeekingFolderCardComponent({
         creaseOpacity: isAmoled ? 0.28 : 0.2,
         badgeBg: hexToRgba(
           folderTonal
-            ? mixHex(swatch.background, swatch.foreground, 0.42)
+            ? tone.iconContainer
             : mixHex(frontPocket, tone.frontPocket, 0.36),
           0.92
         ),
-        badgeInk: folderTonal
-          ? mixHex("#FFFFFF", swatch.background, 0.55)
-          : tone.icon,
+        badgeInk: tone.icon,
         paperFill: isAmoled ? "#24262A" : mixHex(baseSurface, "#FFFFFF", 0.12),
         paperSecondaryFill: isAmoled
           ? "#1B1D21"
@@ -454,8 +449,8 @@ function PeekingFolderCardComponent({
           ? mixHex("#1E2024", richPocket, 0.22)
           : mixHex(baseSurface, richPocket, 0.2),
         slipBorder: "rgba(255, 255, 255, 0.12)",
-        slipAccent: hexToRgba(swatch.background, 0.55),
-        slipLine: hexToRgba(swatch.background, 0.34),
+        slipAccent: hexToRgba(cardBgSeed, 0.55),
+        slipLine: hexToRgba(cardBgSeed, 0.34),
         thumbBorder: "rgba(255, 255, 255, 0.12)",
         thumbPlaceholder: isAmoled
           ? "#1F2024"
@@ -468,13 +463,11 @@ function PeekingFolderCardComponent({
       };
     }
 
-    // Light mode (#FFFFFF canvas) — bright, clean swatch-matched backplate & pocket
+    // Light mode (#FFFFFF canvas) — restored bright, swatch-matched backplate & pocket
     const backSleeve = folderTonal
-      ? mixHex(swatch.background, swatch.foreground, 0.16)
+      ? tone.card
       : mixHex(theme.colors.surfaceContainer, "#C9CCD3", 0.28);
-    const frontPocket = folderTonal
-      ? mixHex("#FFFFFF", swatch.background, 0.72)
-      : "#F7F7F8";
+    const frontPocket = folderTonal ? tone.pocket : "#F7F7F8";
 
     return {
       backSleeve,
@@ -488,11 +481,11 @@ function PeekingFolderCardComponent({
       creaseOpacity: 0.06,
       badgeBg: hexToRgba(
         folderTonal
-          ? mixHex(swatch.background, swatch.foreground, 0.06)
+          ? tone.iconContainer
           : mixHex("#FFFFFF", tone.frontPocket, 0.42),
         0.94
       ),
-      badgeInk: folderTonal ? swatch.foreground : tone.icon,
+      badgeInk: tone.icon,
       paperFill: "#F5F2EA",
       paperSecondaryFill: "#EBE7DD",
       paperBorder: "rgba(0, 0, 0, 0.08)",

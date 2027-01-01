@@ -20,7 +20,7 @@ import type {
   BookmarkSortMode,
   PreviewStatus,
 } from "@/features/bookmarks/types";
-import { isFolderColorKey, type FolderColorKey } from "@/theme/colors";
+import { resolveFolderColorKey, type FolderColorKey } from "@/theme/colors";
 import {
   deleteVaultFolderSafe,
   movePublicBookmarkToVaultSafe,
@@ -82,7 +82,7 @@ function mapFolder(row: FolderRow): Folder {
     id: row.id,
     name: row.name,
     iconKey: row.iconKey,
-    colorKey: isFolderColorKey(row.colorKey) ? row.colorKey : null,
+    colorKey: resolveFolderColorKey(row.colorKey),
     isPrivate: true,
     sortOrder: row.sortOrder,
     lastOpenedAt: row.lastOpenedAt,

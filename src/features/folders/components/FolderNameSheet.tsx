@@ -567,7 +567,9 @@ export function FolderNameSheet({
                 options={FOLDER_SWATCH_OPTIONS}
                 selectedKey={colorKey}
                 onSelect={setColorKey}
-                columns={5}
+                columns={6}
+                swatchSize={40}
+                gap={spacing[2]}
               />
             </View>
 
