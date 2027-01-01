@@ -929,3 +929,310 @@ test("pickPreferredImageSource prefers lazy-loading URLs over theme/pixel placeh
     null
   );
 });
+
+test("extractRichBlocksFromHtml preserves images, captions, headings, and rich inline tags inside <ul>/<ol> layout lists", () => {
+  const articleSrc = readFileSync(
+    new URL("../src/features/reader/services/articleService.ts", import.meta.url),
+    "utf8"
+  );
+  assert.match(
+    articleSrc,
+    /if \(tag === "ul" \|\| tag === "ol"\) \{[\s\S]{0,450}if \(\/<\(\?:article\|figure\|img\|video\|h\[1-6\]\|blockquote\)\\b\/i\.test\(inner\)\) \{[\s\S]{0,160}extractRichBlocksFromContainer\([\s\S]{0,80}inner, baseUrl, seenImages, depth \+ 1/
+  );
+});
+
+test("JSON-LD fallback priority prefers rich HTML and upgrades Refresh preview pipeline", async () => {
+  const { readFileSync: readFs, existsSync } = await import("node:fs");
+  const { registerHooks } = await import("node:module");
+  const path = await import("node:path");
+  const { fileURLToPath, pathToFileURL } = await import("node:url");
+
+  const SRC_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../src");
+  const SHIM_PREFIX = "paperclip-test-shim:";
+  const SHIMS = {
+    "expo/fetch": "export async function fetch() { throw new Error('no network in unit test'); }",
+    "@/core/database/database": "export async function getDatabase() { return { getFirstAsync: async () => null, runAsync: async () => {} }; }",
+    "@/core/database/privacyWriteLock": "export async function withPrivacyWriteLock(fn) { return await fn(); }",
+    "@/core/database/privateVault": "export async function getVaultSetting() { return null; } export async function setVaultSetting() {}",
+    "@/core/database/privateVaultRepository": "export async function getBookmarkPrivacy() { return 'public'; } export async function getVaultArticle() { return null; } export async function saveVaultArticle() {}",
+    "@/core/preferences/appSettingsRepository": "export async function getSetting() { return null; } export async function setSetting() {}",
+    "@/features/reader/services/annotationService": "export function contentAnnotationKey() { return 'stub'; }",
+    "@/features/reader/utils/paginate": "export function stableBlockKey(id, occ = 0) { return `${id}#${occ}`; }",
+    "@/features/bookmarks/data/bookmarkRepository": "export async function getReadableBookmarkById() { return null; } export async function updateBookmarkMetadata() {}",
+    "@/features/bookmarks/services/bookmarkEvents": "export function emitBookmarkChanged() {}",
+    "@/core/files/previewFileStore": "export function beginArticleImagePublication() { return () => {}; } export async function cacheArticleImage() { return null; } export function resolvePreviewImageUri() { return null; }",
+  };
+
+  registerHooks({
+    resolve(specifier, context, nextResolve) {
+      if (Object.hasOwn(SHIMS, specifier)) {
+        return { url: `${SHIM_PREFIX}${encodeURIComponent(specifier)}`, shortCircuit: true };
+      }
+      if (specifier.startsWith("@/")) {
+        const base = path.join(SRC_ROOT, specifier.slice(2));
+        for (const cand of [base, `${base}.ts`, `${base}.tsx`, path.join(base, "index.ts")]) {
+          if (existsSync(cand)) return { url: pathToFileURL(cand).href, shortCircuit: true };
+        }
+      }
+      if (
+        (specifier.startsWith("./") || specifier.startsWith("../")) &&
+        context.parentURL?.startsWith("file://") &&
+        !path.extname(specifier)
+      ) {
+        const parentDir = path.dirname(fileURLToPath(context.parentURL));
+        const base = path.resolve(parentDir, specifier);
+        for (const cand of [base, `${base}.ts`, `${base}.tsx`, path.join(base, "index.ts")]) {
+          if (existsSync(cand)) return { url: pathToFileURL(cand).href, shortCircuit: true };
+        }
+      }
+      return nextResolve(specifier, context);
+    },
+    load(url, context, nextLoad) {
+      if (url.startsWith(SHIM_PREFIX)) {
+        const key = decodeURIComponent(url.slice(SHIM_PREFIX.length));
+        return { format: "module", source: SHIMS[key], shortCircuit: true };
+      }
+      return nextLoad(url, context);
+    },
+  });
+
+  const { extractRichBlocksFromHtml, shouldPreferJsonLdFallback } = await import(
+    "../src/features/reader/services/articleService.ts"
+  );
+
+  // Rich HTML always wins over JSON-LD once it meets valid article threshold unless severely paywall-truncated.
+  assert.equal(shouldPreferJsonLdFallback(240, 260), false);
+  assert.equal(shouldPreferJsonLdFallback(450, 800), false);
+  assert.equal(shouldPreferJsonLdFallback(80, 500), true);
+  assert.equal(shouldPreferJsonLdFallback(160, 900), true);
+  assert.equal(shouldPreferJsonLdFallback(200, 0), false);
+
+  // Separate h2 + figure/figcaption + body paragraph + bold-italic Q&A + ul/li + blockquote + a[href] + pre.
+  const sampleHtml = `
+    <article>
+      <h2>The Nightingale (March 19)</h2>
+      <figure>
+        <img src="https://cdn.example.com/nightingale.jpg" alt="Nightingale still" />
+        <figcaption>Image Credit: <em>Courtesy of Sony Pictures</em></figcaption>
+      </figure>
+      <p><span style="font-weight:700; font-style:italic;">How did the shoot go?</span> We shot on location with <a href="https://deadline.com/interview" style="color:red">full practical lighting</a> every single night.</p>
+      <h3>Production Highlights</h3>
+      <blockquote>A remarkable collaboration from beginning to end across every department involved.</blockquote>
+      <ul><li><strong>Lighting:</strong> Natural twilight setups</li><li><em>Sound:</em> Live acoustic capture</li></ul>
+      <pre>scene_count = 42</pre>
+      <script>window.track()</script>
+    </article>
+  `;
+  const blocks = extractRichBlocksFromHtml(sampleHtml, "https://deadline.com/story");
+  assert.equal(blocks[0]?.type, "heading");
+  assert.equal(blocks[0]?.level, 2);
+  assert.equal(blocks[0]?.text, "The Nightingale (March 19)");
+  assert.equal(blocks[1]?.type, "image");
+  assert.equal(blocks[1]?.caption, "Image Credit: Courtesy of Sony Pictures");
+  assert.equal(blocks[1]?.captionHtml, "Image Credit: <em>Courtesy of Sony Pictures</em>");
+  assert.equal(blocks[2]?.type, "paragraph");
+  assert.ok(blocks[2]?.html?.includes("<strong><em>How did the shoot go?</em></strong>"));
+  assert.ok(blocks[2]?.html?.includes('<a href="https://deadline.com/interview" data-external="1">full practical lighting</a>'));
+  assert.equal(blocks[2]?.html?.includes("style="), false);
+  assert.equal(blocks[3]?.type, "heading");
+  assert.equal(blocks[3]?.level, 3);
+  assert.equal(blocks[4]?.type, "quote");
+  assert.equal(blocks[5]?.type, "list");
+  assert.equal(blocks[5]?.items.length, 2);
+  assert.ok(blocks[5]?.items[0]?.html?.includes("<strong>Lighting:</strong>"));
+  assert.equal(blocks[6]?.type, "code");
+  assert.equal(blocks[6]?.text, "scene_count = 42");
+
+  // Refresh preview calls loadArticle(bookmarkId, true) and cache version was bumped.
+  const previewSrc = readFs(
+    new URL("../src/features/bookmarks/services/previewService.ts", import.meta.url),
+    "utf8"
+  );
+  assert.match(previewSrc, /loadArticle\(bookmarkId,\s*true\)/);
+
+  const articleSrc = readFs(
+    new URL("../src/features/reader/services/articleService.ts", import.meta.url),
+    "utf8"
+  );
+  assert.match(articleSrc, /const ARTICLE_CACHE_VERSION = 6;/);
+});
+
+test("3-layer recirculation pruning strips mid-article Variety Related Stories & trailing unlabeled card feeds while preserving listicles and inline links", async () => {
+  const { existsSync } = await import("node:fs");
+  const { registerHooks } = await import("node:module");
+  const path = await import("node:path");
+  const { fileURLToPath, pathToFileURL } = await import("node:url");
+
+  const SRC_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../src");
+  const SHIM_PREFIX = "paperclip-recirc-shim:";
+  const SHIMS = {
+    "expo/fetch": "export async function fetch() { throw new Error('no network'); }",
+    "@/core/database/database": "export async function getDatabase() { return { getFirstAsync: async () => null, runAsync: async () => {} }; }",
+    "@/core/database/privacyWriteLock": "export async function withPrivacyWriteLock(fn) { return await fn(); }",
+    "@/core/database/privateVault": "export async function getVaultSetting() { return null; } export async function setVaultSetting() {}",
+    "@/core/database/privateVaultRepository": "export async function getBookmarkPrivacy() { return 'public'; } export async function getVaultArticle() { return null; } export async function saveVaultArticle() {}",
+    "@/core/preferences/appSettingsRepository": "export async function getSetting() { return null; } export async function setSetting() {}",
+    "@/features/reader/services/annotationService": "export function contentAnnotationKey() { return 'stub'; }",
+    "@/features/reader/utils/paginate": "export function stableBlockKey(id, occ = 0) { return `${id}#${occ}`; }",
+    "@/features/bookmarks/data/bookmarkRepository": "export async function getReadableBookmarkById() { return null; } export async function updateBookmarkMetadata() {}",
+    "@/features/bookmarks/services/bookmarkEvents": "export function emitBookmarkChanged() {}",
+    "@/core/files/previewFileStore": "export function beginArticleImagePublication() { return () => {}; } export async function cacheArticleImage() { return null; } export function resolvePreviewImageUri() { return null; }",
+  };
+
+  registerHooks({
+    resolve(specifier, context, nextResolve) {
+      if (Object.hasOwn(SHIMS, specifier)) {
+        return { url: `${SHIM_PREFIX}${encodeURIComponent(specifier)}`, shortCircuit: true };
+      }
+      if (specifier.startsWith("@/")) {
+        const base = path.join(SRC_ROOT, specifier.slice(2));
+        for (const cand of [base, `${base}.ts`, `${base}.tsx`, path.join(base, "index.ts")]) {
+          if (existsSync(cand)) return { url: pathToFileURL(cand).href, shortCircuit: true };
+        }
+      }
+      if (
+        (specifier.startsWith("./") || specifier.startsWith("../")) &&
+        context.parentURL?.startsWith("file://") &&
+        !path.extname(specifier)
+      ) {
+        const parentDir = path.dirname(fileURLToPath(context.parentURL));
+        const base = path.resolve(parentDir, specifier);
+        for (const cand of [base, `${base}.ts`, `${base}.tsx`, path.join(base, "index.ts")]) {
+          if (existsSync(cand)) return { url: pathToFileURL(cand).href, shortCircuit: true };
+        }
+      }
+      return nextResolve(specifier, context);
+    },
+    load(url, context, nextLoad) {
+      if (url.startsWith(SHIM_PREFIX)) {
+        const key = decodeURIComponent(url.slice(SHIM_PREFIX.length));
+        return { format: "module", source: SHIMS[key], shortCircuit: true };
+      }
+      return nextLoad(url, context);
+    },
+  });
+
+  const { extractRichBlocksFromHtml } = await import(
+    "../src/features/reader/services/articleService.ts"
+  );
+
+  // 1. Variety-style mid-article "Related Stories" box with 2 thumbnails + wire alts + links
+  const varietyHtml = `
+    <article>
+      <p>First real article paragraph describing the upcoming fall festival lineup and the filmmakers who spent years developing these ambitious theatrical projects.</p>
+      <div class="pmc-related-widget">
+        <h3>Related Stories</h3>
+        <div class="story-card">
+          <img src="https://variety.com/thumb1.jpg" alt="LOS ANGELES, CALIFORNIA - Director attends the premiere (Photo by Wire Service / Getty Images)" />
+          <p><a href="https://variety.com/related-1">Director Reveals Secret Sequel Details Ahead of Summer Release</a></p>
+        </div>
+        <div class="story-card">
+          <img src="https://variety.com/thumb2.jpg" alt="NEW YORK, NEW YORK - Actor poses on red carpet (Photo by AP Photo)" />
+          <p><a href="https://variety.com/related-2">Box Office Report: Indie Drama Tops Weekend Charts Worldwide</a></p>
+        </div>
+      </div>
+      <p>Second real article paragraph continuing the main story with plenty of rich editorial analysis and direct quotes from the producers.</p>
+    </article>
+  `;
+  const varietyBlocks = extractRichBlocksFromHtml(varietyHtml, "https://variety.com/story");
+  assert.equal(varietyBlocks.length, 2);
+  assert.equal(varietyBlocks[0]?.type, "paragraph");
+  assert.match(varietyBlocks[0]?.text ?? "", /First real article paragraph/);
+  assert.equal(varietyBlocks[1]?.type, "paragraph");
+  assert.match(varietyBlocks[1]?.text ?? "", /Second real article paragraph/);
+  assert.equal(varietyBlocks.some((b) => b.type === "image"), false);
+
+  // 2. Unlabeled mid-article heading-anchored box (obfuscated class name!)
+  const obfuscatedMidHtml = `
+    <article>
+      <p>Opening paragraph with genuine editorial prose explaining why theaters are investing heavily in large-format screens this year.</p>
+      <section class="x9f1k">
+        <h4>Related Stories</h4>
+        <figure><img src="https://cdn.example.com/r1.jpg" alt="Wire photo 1" /><figcaption><a href="https://example.com/r1">Another Big Headline About Streaming Wars</a></figcaption></figure>
+        <figure><img src="https://cdn.example.com/r2.jpg" alt="Wire photo 2" /><figcaption><a href="https://example.com/r2">Second Unrelated Headline About Awards Season</a></figcaption></figure>
+      </section>
+      <p>Closing paragraph returning cleanly to the main narrative with full context about audience attendance trends.</p>
+    </article>
+  `;
+  const obfBlocks = extractRichBlocksFromHtml(obfuscatedMidHtml, "https://example.com/story");
+  assert.equal(obfBlocks.length, 2);
+  assert.equal(obfBlocks.some((b) => b.type === "image"), false);
+
+  // 3. End-of-article unlabeled repeating [image + caption + full-link headline] cluster (5 cards)
+  const trailingCards = Array.from({ length: 5 }, (_, i) => `
+    <figure>
+      <img src="https://cdn.example.com/card-${i}.jpg" alt="Thumbnail ${i}" />
+      <figcaption>Courtesy Photo ${i}</figcaption>
+    </figure>
+    <p><a href="https://example.com/more-${i}">Recommended Story Number ${i + 1} That You Should Read Next</a></p>
+  `).join("\n");
+  const trailingHtml = `
+    <article>
+      <p>This is the final genuine paragraph of the article wrapping up the reporting and summarizing what comes next for the industry.</p>
+      ${trailingCards}
+    </article>
+  `;
+  const trailingBlocks = extractRichBlocksFromHtml(trailingHtml, "https://example.com/story");
+  assert.equal(trailingBlocks.length, 1);
+  assert.equal(trailingBlocks[0]?.type, "paragraph");
+  assert.match(trailingBlocks[0]?.text ?? "", /final genuine paragraph/);
+
+  // 4. Negative guardrail: legitimate listicle (h2 + img + unlinked prose) + inline-linked paragraph
+  const listicleHtml = `
+    <article>
+      <p><a href="https://example.com/lana">Lana Del Rey</a> kept her promise that she would reveal the complete tracklist before the end of the spring tour.</p>
+      <h2>The Nightingale (March 19)</h2>
+      <figure>
+        <img src="https://cdn.example.com/nightingale.jpg" alt="Film still" />
+        <figcaption>Image Credit: Courtesy of Sony Pictures</figcaption>
+      </figure>
+      <p>Two sisters navigate occupied France during World War II in this sweeping adaptation based on Kristin Hannah's bestselling novel.</p>
+      <h2>Dune: Part Three (December 18)</h2>
+      <figure>
+        <img src="https://cdn.example.com/dune.jpg" alt="Desert still" />
+        <figcaption>Image Credit: Warner Bros.</figcaption>
+      </figure>
+      <p>Denis Villeneuve returns to Arrakis to conclude Paul Atreides' journey with an ensemble cast led by Timothee Chalamet.</p>
+    </article>
+  `;
+  const listicleBlocks = extractRichBlocksFromHtml(listicleHtml, "https://example.com/listicle");
+  assert.equal(listicleBlocks.length, 7);
+  assert.match(listicleBlocks[0]?.text ?? "", /^Lana Del Rey kept her promise/);
+  assert.equal(listicleBlocks[1]?.type, "heading");
+  assert.equal(listicleBlocks[2]?.type, "image");
+  assert.equal(listicleBlocks[3]?.type, "paragraph");
+  assert.equal(listicleBlocks[4]?.type, "heading");
+  assert.equal(listicleBlocks[5]?.type, "image");
+  assert.equal(listicleBlocks[6]?.type, "paragraph");
+
+  // 5. Root-protection guardrail: container whose class contains "related" holding >45% of unlinked prose survives
+  const protectedHtml = `
+    <article>
+      <div class="related-essay-body">
+        <p>This substantial essay paragraph contains far more than forty-five percent of the entire document's unlinked prose words and must never be removed by Layer 1 attribute matching.</p>
+        <p>A second lengthy paragraph keeps pushing the unlinked word share even higher inside this container wrapper.</p>
+      </div>
+      <div class="related-stories">
+        <p><a href="https://example.com/other">Promo Story Link</a></p>
+      </div>
+    </article>
+  `;
+  const protectedBlocks = extractRichBlocksFromHtml(protectedHtml, "https://example.com/essay");
+  assert.equal(protectedBlocks.length, 2);
+  assert.match(protectedBlocks[0]?.text ?? "", /substantial essay paragraph/);
+  assert.match(protectedBlocks[1]?.text ?? "", /second lengthy paragraph/);
+
+  // 6. Clean <aside> pull quote survives while recirculation <aside> is stripped
+  const asideHtml = `
+    <article>
+      <p>Lead paragraph introducing the interview subject and setting the scene for the conversation ahead.</p>
+      <aside><blockquote>Cinema is at its strongest when it trusts the audience to sit quietly with ambiguity.</blockquote></aside>
+      <aside class="recirc-box"><p><a href="https://example.com/promo">Read Another Story Right Now</a></p></aside>
+      <p>Closing paragraph bringing the essay to a thoughtful conclusion with final observations.</p>
+    </article>
+  `;
+  const asideBlocks = extractRichBlocksFromHtml(asideHtml, "https://example.com/interview");
+  assert.equal(asideBlocks.length, 3);
+  assert.equal(asideBlocks[1]?.type, "quote");
+  assert.match(asideBlocks[1]?.text ?? "", /Cinema is at its strongest/);
+});

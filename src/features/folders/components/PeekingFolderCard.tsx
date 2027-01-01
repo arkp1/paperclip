@@ -201,8 +201,6 @@ type PocketPalette = {
   sleeveBottomOpacity: number;
   sheenTopOpacity: number;
   sheenHeight: number;
-  frontLip: string;
-  frontLipHeight: number;
   outerHairline: string;
   creaseOpacity: number;
   badgeBg: string;
@@ -411,12 +409,12 @@ function PeekingFolderCardComponent({
         : mixHex(baseSurface, "#FFFFFF", 0.05);
 
       const backSleeve = folderTonal
-        ? mixHex(recessedBase, tone.backFlap, 0.26)
+        ? mixHex(recessedBase, tone.backFlap, 0.36)
         : isAmoled
           ? "#111214"
           : mixHex(baseSurface, "#000000", 0.22);
       const frontPocket = folderTonal
-        ? mixHex(liftedBase, tone.frontPocket, isAmoled ? 0.24 : 0.22)
+        ? mixHex(liftedBase, tone.frontPocket, isAmoled ? 0.32 : 0.3)
         : isAmoled
           ? "#1B1C1F"
           : mixHex(baseSurface, "#FFFFFF", 0.06);
@@ -427,18 +425,14 @@ function PeekingFolderCardComponent({
         sleeveTopOpacity: isAmoled ? 0.6 : 0.58,
         sleeveMidOpacity: isAmoled ? 0.87 : 0.86,
         sleeveBottomOpacity: isAmoled ? 0.93 : 0.92,
-        sheenTopOpacity: 0.08,
+        sheenTopOpacity: 0,
         sheenHeight: 14,
-        frontLip: isAmoled
-          ? "rgba(255, 255, 255, 0.2)"
-          : "rgba(255, 255, 255, 0.18)",
-        frontLipHeight: 1,
         outerHairline: isAmoled
           ? "rgba(255, 255, 255, 0.09)"
           : "rgba(255, 255, 255, 0.08)",
         creaseOpacity: isAmoled ? 0.28 : 0.2,
         badgeBg: hexToRgba(
-          mixHex(frontPocket, tone.frontPocket, folderTonal ? 0.36 : 0.26),
+          mixHex(frontPocket, tone.frontPocket, folderTonal ? 0.46 : 0.32),
           0.9
         ),
         badgeInk: tone.icon,
@@ -468,10 +462,10 @@ function PeekingFolderCardComponent({
 
     // Light mode (#FFFFFF canvas) — pastel backplate, softer lighter pocket, crisp 5% hairline
     const backSleeve = folderTonal
-      ? mixHex(theme.colors.surfaceContainer, tone.backFlap, 0.36)
+      ? mixHex(theme.colors.surfaceContainer, tone.backFlap, 0.46)
       : mixHex(theme.colors.surfaceContainer, "#C9CCD3", 0.28);
     const frontPocket = folderTonal
-      ? mixHex("#FFFFFF", tone.frontPocket, 0.22)
+      ? mixHex("#FFFFFF", tone.frontPocket, 0.3)
       : "#F7F7F8";
 
     return {
@@ -480,14 +474,12 @@ function PeekingFolderCardComponent({
       sleeveTopOpacity: 0.6,
       sleeveMidOpacity: 0.84,
       sleeveBottomOpacity: 0.9,
-      sheenTopOpacity: 0.28,
+      sheenTopOpacity: 0,
       sheenHeight: 16,
-      frontLip: "rgba(255, 255, 255, 0.9)",
-      frontLipHeight: 1.25,
       outerHairline: "rgba(0, 0, 0, 0.06)",
       creaseOpacity: 0.06,
       badgeBg: hexToRgba(
-        mixHex("#FFFFFF", tone.frontPocket, folderTonal ? 0.52 : 0.34),
+        mixHex("#FFFFFF", tone.frontPocket, folderTonal ? 0.62 : 0.38),
         0.9
       ),
       badgeInk: tone.icon,
@@ -987,18 +979,6 @@ function PeekingFolderCardComponent({
             </Svg>
           </View>
 
-          {/* Crisp specular frosted top rim */}
-          <View
-            pointerEvents="none"
-            style={[
-              styles.pocketLip,
-              {
-                height: palette.frontLipHeight,
-                backgroundColor: palette.frontLip,
-              },
-            ]}
-          />
-
           <View style={[styles.pocketHeaderRow, { gap: metrics.titleGap }]}>
             <View
               style={[
@@ -1417,13 +1397,6 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     overflow: "hidden",
     zIndex: 10,
-  },
-  pocketLip: {
-    position: "absolute",
-    top: 0,
-    left: 1,
-    right: 1,
-    height: 1,
   },
   pocketHeaderRow: {
     flexDirection: "row",

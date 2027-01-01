@@ -673,3 +673,947 @@ export function pickPreferredImageSource(attributes: string): string | null {
   }
   return null;
 }
+
+const ALLOWED_INLINE_TAGS = new Set([
+  "strong",
+  "b",
+  "em",
+  "i",
+  "u",
+  "s",
+  "code",
+  "sup",
+  "sub",
+  "a",
+  "br",
+]);
+
+const ALLOWED_BLOCK_TAGS = new Set([
+  "p",
+  "h2",
+  "h3",
+  "h4",
+  "blockquote",
+  "ul",
+  "ol",
+  "li",
+  "pre",
+  "figure",
+  "figcaption",
+  "hr",
+  "img",
+]);
+
+const DROP_WITH_CONTENT_TAGS = new Set([
+  "script",
+  "style",
+  "iframe",
+  "object",
+  "embed",
+  "noscript",
+  "nav",
+  "header",
+  "footer",
+  "aside",
+  "form",
+  "button",
+  "svg",
+  "canvas",
+  "input",
+  "textarea",
+  "select",
+]);
+
+const SHARE_OVERLAY_CLASS_PATTERN =
+  /(?:^|[\s_-])(?:social[-_]?share|share[-_]?(?:bar|buttons|tools|links|overlay|menu|modal|widget|actions)|sharing[-_]?(?:bar|buttons|tools|menu)|follow[-_]?us)(?:$|[\s_-])/i;
+
+const BLOCK_BOUNDARY_CLOSE_PATTERN =
+  /<\/(?:h[1-6]|p|blockquote|li|ul|ol|pre|figure|figcaption|div|section|article|main|tr|td|th)\s*>/gi;
+
+const BLOCK_BOUNDARY_OPEN_PATTERN =
+  /<(?:h[1-6]|p|blockquote|li|ul|ol|pre|figure|figcaption|div|section|article|main|tr|td|th)(?=\s|>|\/)[^>]*>/gi;
+
+const NAMED_DECODE_MAP: Record<string, string> = {
+  nbsp: " ",
+  amp: "&",
+  quot: '"',
+  apos: "'",
+  lt: "<",
+  gt: ">",
+  mdash: "—",
+  ndash: "–",
+  hellip: "…",
+  lsquo: "‘",
+  rsquo: "’",
+  ldquo: "“",
+  rdquo: "”",
+  copy: "©",
+  reg: "®",
+  trade: "™",
+  middot: "·",
+  bull: "•",
+  laquo: "«",
+  raquo: "»",
+};
+
+function safeDecodeCodePoint(code: number): string {
+  if (
+    !Number.isInteger(code) ||
+    code < 0 ||
+    code > 0x10ffff ||
+    (code >= 0xd800 && code <= 0xdfff)
+  ) {
+    return "\uFFFD";
+  }
+  try {
+    return String.fromCodePoint(code);
+  } catch {
+    return "\uFFFD";
+  }
+}
+
+export function decodeHtmlEntitiesBasic(value: string): string {
+  if (!value || value.indexOf("&") === -1) {
+    return value;
+  }
+  return value
+    .replace(/&#(\d+);/g, (_, code: string) =>
+      safeDecodeCodePoint(Number.parseInt(code, 10))
+    )
+    .replace(/&#x([0-9a-f]+);/gi, (_, code: string) =>
+      safeDecodeCodePoint(Number.parseInt(code, 16))
+    )
+    .replace(/&([a-zA-Z]+);/g, (match, name: string) => {
+      const mapped = NAMED_DECODE_MAP[name.toLowerCase()];
+      return mapped !== undefined ? mapped : match;
+    });
+}
+
+function escapeHtmlText(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
+function escapeHtmlAttr(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/"/g, "&quot;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
+function resolveSafeHref(rawHref: string, baseUrl?: string): string | null {
+  const decoded = decodeHtmlEntitiesBasic(rawHref).trim();
+  if (!decoded || decoded.startsWith("#")) {
+    return null;
+  }
+  if (/^(?:javascript|data|vbscript|file):/i.test(decoded)) {
+    return null;
+  }
+  if (/^https?:\/\//i.test(decoded)) {
+    try {
+      const parsed = new URL(decoded);
+      if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+        return parsed.href;
+      }
+    } catch {
+      return null;
+    }
+    return null;
+  }
+  if (baseUrl) {
+    try {
+      const resolved = new URL(decoded, baseUrl);
+      if (resolved.protocol === "http:" || resolved.protocol === "https:") {
+        return resolved.href;
+      }
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+function parseSpanEmphasis(style: string | null): { bold: boolean; italic: boolean } {
+  if (!style) {
+    return { bold: false, italic: false };
+  }
+  const normalized = style.toLowerCase();
+  const boldMatch = normalized.match(
+    /(?:^|;)\s*font-weight\s*:\s*([^;!]+)/i
+  );
+  let bold = false;
+  if (boldMatch?.[1]) {
+    const val = boldMatch[1].trim();
+    if (val === "bold" || val === "bolder") {
+      bold = true;
+    } else {
+      const weight = Number.parseInt(val, 10);
+      if (Number.isFinite(weight) && weight >= 600 && weight <= 900) {
+        bold = true;
+      }
+    }
+  }
+
+  const italicMatch = normalized.match(
+    /(?:^|;)\s*font-style\s*:\s*([^;!]+)/i
+  );
+  const italic = Boolean(
+    italicMatch?.[1] && /\b(?:italic|oblique)\b/i.test(italicMatch[1])
+  );
+  return { bold, italic };
+}
+
+function isSocialShareOverlay(tag: string, attrs: string): boolean {
+  if (PROTECTED_MEDIA_TAGS.has(tag)) {
+    return false;
+  }
+  const classAttr = readAttr(attrs, "class") ?? "";
+  const idAttr = readAttr(attrs, "id") ?? "";
+  const combined = `${classAttr} ${idAttr}`;
+  return Boolean(combined.trim()) && SHARE_OVERLAY_CLASS_PATTERN.test(combined);
+}
+
+/**
+ * Strips social-share bars/overlays (only when they don't wrap real article
+ * media) alongside hidden accessibility elements and noise tags.
+ */
+export function stripSocialShareOverlays(html: string): string {
+  const tagPattern = /<(\/?)([a-zA-Z][a-zA-Z0-9-]*)\b([^>]*)>/g;
+  const parts: string[] = [];
+  let cursor = 0;
+  let match: RegExpExecArray | null;
+
+  while ((match = tagPattern.exec(html))) {
+    if (match[1] === "/") {
+      continue;
+    }
+    const tag = (match[2] ?? "").toLowerCase();
+    const attrs = match[3] ?? "";
+    const selfClosing = attrs.trimEnd().endsWith("/") || VOID_TAGS.has(tag);
+
+    if (!isSocialShareOverlay(tag, attrs)) {
+      continue;
+    }
+
+    if (selfClosing) {
+      parts.push(html.slice(cursor, match.index));
+      cursor = tagPattern.lastIndex;
+      continue;
+    }
+
+    let depth = 1;
+    const innerStart = tagPattern.lastIndex;
+    const nestedPattern = new RegExp(`<(/?)(${tag})\\b([^>]*)>`, "gi");
+    nestedPattern.lastIndex = innerStart;
+    let innerEnd = innerStart;
+    let endIndex = -1;
+    let nestedMatch: RegExpExecArray | null;
+    while ((nestedMatch = nestedPattern.exec(html))) {
+      const nestedClosing = nestedMatch[1] === "/";
+      const nestedAttrs = nestedMatch[3] ?? "";
+      if (nestedAttrs.trimEnd().endsWith("/") || VOID_TAGS.has(tag)) {
+        continue;
+      }
+      if (nestedClosing) {
+        depth -= 1;
+        if (depth === 0) {
+          innerEnd = nestedMatch.index;
+          endIndex = nestedPattern.lastIndex;
+          break;
+        }
+      } else {
+        depth += 1;
+      }
+    }
+
+    if (endIndex < 0) {
+      continue;
+    }
+
+    const innerHtml = html.slice(innerStart, innerEnd);
+    if (/<(?:img|figure|picture|video|p)\b/i.test(innerHtml)) {
+      // Never drop a container that holds real paragraphs or media.
+      continue;
+    }
+    parts.push(html.slice(cursor, match.index));
+    cursor = endIndex;
+    tagPattern.lastIndex = endIndex;
+  }
+
+  if (cursor === 0) {
+    return html;
+  }
+  parts.push(html.slice(cursor));
+  return parts.join("");
+}
+
+/**
+ * Strips comments, dangerous/non-content containers, social share overlays,
+ * and hidden screen-reader nodes while keeping inline `style` attributes intact
+ * so `convertInlineStyledSpans` can promote bold/italic spans first.
+ */
+export function stripArticleNoisePreservingInlineStyles(html: string): string {
+  const withoutCommentsAndNoise = html
+    .replace(/<!--[\s\S]*?-->/g, " ")
+    .replace(
+      /<(script|style|iframe|object|embed|noscript|nav|header|footer|aside|form|button|svg|canvas)(?=\s|>)[\s\S]*?<\/\1\s*>/gi,
+      " "
+    );
+  return stripSocialShareOverlays(stripHiddenElements(withoutCommentsAndNoise));
+}
+
+/**
+ * Extracts clean plain text from an HTML fragment without inserting spaces
+ * inside inline formatting tags (e.g. `<em>un</em>believable` -> `unbelievable`),
+ * while turning block boundaries and `<br>` into clean spaces.
+ */
+export function extractPlainTextFromHtml(html: string): string {
+  if (!html) {
+    return "";
+  }
+  const spaced = html
+    .replace(/<(script|style)(?=\s|>)[\s\S]*?<\/\1\s*>/gi, " ")
+    .replace(/<br\s*\/?>/gi, " ")
+    .replace(/<hr\s*\/?>/gi, " ")
+    .replace(BLOCK_BOUNDARY_CLOSE_PATTERN, " ")
+    .replace(BLOCK_BOUNDARY_OPEN_PATTERN, " ")
+    .replace(/<[^>]*>/g, "");
+  return cleanExtractedText(decodeHtmlEntitiesBasic(spaced));
+}
+
+function normalizeInlineHtmlWhitespace(html: string): string {
+  return html
+    .replace(/[\t\r\n]+/g, " ")
+    .replace(/ {2,}/g, " ")
+    .replace(/ +([,.;:!?])/g, "$1")
+    .replace(/\(\s+/g, "(")
+    .replace(/\s+\)/g, ")")
+    .replace(/<(?:br\s*\/?)>\s*$/i, "")
+    .replace(/^\s*<(?:br\s*\/?)>/i, "")
+    .replace(/<(strong|b|em|i|u|s|code|sup|sub)>\s*<\/\1>/gi, "")
+    .trim();
+}
+
+type OpenInlineFrame = {
+  origTag: string;
+  emittedTags: string[];
+};
+
+/**
+ * Strict allowlist sanitizer for inline semantic HTML inside a single block
+ * (`p`, `h2`–`h4`, `blockquote`, `li`, `figcaption`).
+ * - Converts `<span style="...font-weight: bold/600-900...">` -> `<strong>`
+ * - Converts `<span style="...font-style: italic...">` -> `<em>`
+ * - Supports combined bold+italic spans (`<strong><em>...</em></strong>`)
+ * - Preserves `strong`, `b`, `em`, `i`, `u`, `s`, `code`, `sup`, `sub`, `a[href]`, `br`
+ * - Strips all `style`, `class`, `id`, `<font>`, `on*`, and unsafe URLs
+ * - Balances emitted open/close tags so markup is always valid.
+ */
+export function sanitizeInlineSemanticHtml(
+  rawHtml: string,
+  baseUrl?: string
+): string {
+  if (!rawHtml) {
+    return "";
+  }
+  const cleaned = stripArticleNoisePreservingInlineStyles(rawHtml);
+  const tokenPattern = /<(\/?)([a-zA-Z][a-zA-Z0-9-]*)\b([^>]*)>|([^<]+)|</g;
+  const out: string[] = [];
+  const stack: OpenInlineFrame[] = [];
+  let match: RegExpExecArray | null;
+
+  const closeMatching = (origTag: string) => {
+    let foundIdx = -1;
+    for (let i = stack.length - 1; i >= 0; i -= 1) {
+      if (stack[i]!.origTag === origTag) {
+        foundIdx = i;
+        break;
+      }
+    }
+    if (foundIdx < 0) {
+      return;
+    }
+    while (stack.length > foundIdx) {
+      const frame = stack.pop()!;
+      for (let t = frame.emittedTags.length - 1; t >= 0; t -= 1) {
+        out.push(`</${frame.emittedTags[t]}>`);
+      }
+    }
+  };
+
+  while ((match = tokenPattern.exec(cleaned))) {
+    if (match[4] !== undefined) {
+      const decoded = decodeHtmlEntitiesBasic(match[4]);
+      out.push(escapeHtmlText(decoded));
+      continue;
+    }
+    if (match[2] === undefined) {
+      out.push("&lt;");
+      continue;
+    }
+
+    const isClosing = match[1] === "/";
+    const tag = match[2].toLowerCase();
+    const attrs = match[3] ?? "";
+    const selfClosing = attrs.trimEnd().endsWith("/") || VOID_TAGS.has(tag);
+
+    if (tag === "br") {
+      if (!isClosing) {
+        out.push("<br />");
+      }
+      continue;
+    }
+
+    if (isClosing) {
+      if (tag === "span" || ALLOWED_INLINE_TAGS.has(tag)) {
+        closeMatching(tag);
+      } else if (
+        tag === "p" ||
+        tag === "div" ||
+        tag === "li" ||
+        tag === "blockquote" ||
+        /^h[1-6]$/.test(tag)
+      ) {
+        out.push(" ");
+      }
+      continue;
+    }
+
+    if (tag === "span") {
+      const { bold, italic } = parseSpanEmphasis(readAttr(attrs, "style"));
+      const emitted: string[] = [];
+      if (bold) emitted.push("strong");
+      if (italic) emitted.push("em");
+      if (emitted.length > 0 && !selfClosing) {
+        for (const t of emitted) {
+          out.push(`<${t}>`);
+        }
+        stack.push({ origTag: "span", emittedTags: emitted });
+      }
+      continue;
+    }
+
+    if (tag === "a") {
+      const rawHref = readAttr(attrs, "href");
+      const safeHref = rawHref ? resolveSafeHref(rawHref, baseUrl) : null;
+      if (safeHref && !selfClosing) {
+        out.push(`<a href="${escapeHtmlAttr(safeHref)}" data-external="1">`);
+        stack.push({ origTag: "a", emittedTags: ["a"] });
+      }
+      continue;
+    }
+
+    if (ALLOWED_INLINE_TAGS.has(tag) && !selfClosing) {
+      out.push(`<${tag}>`);
+      stack.push({ origTag: tag, emittedTags: [tag] });
+      continue;
+    }
+
+    if (
+      tag === "p" ||
+      tag === "div" ||
+      tag === "li" ||
+      tag === "blockquote" ||
+      /^h[1-6]$/.test(tag)
+    ) {
+      out.push(" ");
+    }
+    // Disallowed tags such as <font>, <mark>, <small> are cleanly unwrapped.
+  }
+
+  // Close any unclosed inline frames in LIFO order.
+  while (stack.length > 0) {
+    const frame = stack.pop()!;
+    for (let t = frame.emittedTags.length - 1; t >= 0; t -= 1) {
+      out.push(`</${frame.emittedTags[t]}>`);
+    }
+  }
+
+  return normalizeInlineHtmlWhitespace(out.join(""));
+}
+
+/**
+ * Full safe semantic HTML sanitizer (inline + block allowlist).
+ * Preserves semantic structure and emphasis while stripping publisher fonts,
+ * styles, classes, IDs, scripts, embeds, and social share overlays.
+ */
+export function sanitizeSemanticHtml(rawHtml: string, baseUrl?: string): string {
+  if (!rawHtml) {
+    return "";
+  }
+  const cleaned = stripArticleNoisePreservingInlineStyles(rawHtml);
+  const tokenPattern = /<(\/?)([a-zA-Z][a-zA-Z0-9-]*)\b([^>]*)>|([^<]+)|</g;
+  const out: string[] = [];
+  const stack: OpenInlineFrame[] = [];
+  let skipDepth = 0;
+  let skipTag = "";
+  let match: RegExpExecArray | null;
+
+  const closeMatching = (origTag: string) => {
+    let foundIdx = -1;
+    for (let i = stack.length - 1; i >= 0; i -= 1) {
+      if (stack[i]!.origTag === origTag) {
+        foundIdx = i;
+        break;
+      }
+    }
+    if (foundIdx < 0) {
+      return;
+    }
+    while (stack.length > foundIdx) {
+      const frame = stack.pop()!;
+      for (let t = frame.emittedTags.length - 1; t >= 0; t -= 1) {
+        out.push(`</${frame.emittedTags[t]}>`);
+      }
+    }
+  };
+
+  while ((match = tokenPattern.exec(cleaned))) {
+    if (match[4] !== undefined) {
+      if (skipDepth === 0) {
+        out.push(escapeHtmlText(decodeHtmlEntitiesBasic(match[4])));
+      }
+      continue;
+    }
+    if (match[2] === undefined) {
+      if (skipDepth === 0) {
+        out.push("&lt;");
+      }
+      continue;
+    }
+
+    const isClosing = match[1] === "/";
+    const rawTag = match[2].toLowerCase();
+    const attrs = match[3] ?? "";
+    const selfClosing = attrs.trimEnd().endsWith("/") || VOID_TAGS.has(rawTag);
+
+    if (skipDepth > 0) {
+      if (rawTag === skipTag && !selfClosing) {
+        skipDepth += isClosing ? -1 : 1;
+        if (skipDepth === 0) skipTag = "";
+      }
+      continue;
+    }
+
+    if (DROP_WITH_CONTENT_TAGS.has(rawTag)) {
+      if (!isClosing && !selfClosing) {
+        skipTag = rawTag;
+        skipDepth = 1;
+      }
+      continue;
+    }
+
+    const mappedTag = rawTag === "h1" ? "h2" : rawTag;
+
+    if (mappedTag === "br") {
+      if (!isClosing) out.push("<br />");
+      continue;
+    }
+    if (mappedTag === "hr") {
+      if (!isClosing) out.push("<hr />");
+      continue;
+    }
+    if (mappedTag === "img") {
+      if (!isClosing) {
+        const src = pickPreferredImageSource(attrs);
+        const safeSrc = src ? resolveSafeHref(src, baseUrl) : null;
+        if (safeSrc) {
+          const alt = cleanExtractedText(
+            decodeHtmlEntitiesBasic(readAttr(attrs, "alt") ?? "")
+          );
+          out.push(
+            `<img src="${escapeHtmlAttr(safeSrc)}"${alt ? ` alt="${escapeHtmlAttr(alt)}"` : ""} />`
+          );
+        }
+      }
+      continue;
+    }
+
+    if (isClosing) {
+      if (
+        mappedTag === "span" ||
+        ALLOWED_INLINE_TAGS.has(mappedTag) ||
+        ALLOWED_BLOCK_TAGS.has(mappedTag)
+      ) {
+        closeMatching(mappedTag);
+      }
+      continue;
+    }
+
+    if (mappedTag === "span") {
+      const { bold, italic } = parseSpanEmphasis(readAttr(attrs, "style"));
+      const emitted: string[] = [];
+      if (bold) emitted.push("strong");
+      if (italic) emitted.push("em");
+      if (emitted.length > 0 && !selfClosing) {
+        for (const t of emitted) out.push(`<${t}>`);
+        stack.push({ origTag: "span", emittedTags: emitted });
+      }
+      continue;
+    }
+
+    if (mappedTag === "a") {
+      const rawHref = readAttr(attrs, "href");
+      const safeHref = rawHref ? resolveSafeHref(rawHref, baseUrl) : null;
+      if (safeHref && !selfClosing) {
+        out.push(`<a href="${escapeHtmlAttr(safeHref)}" data-external="1">`);
+        stack.push({ origTag: "a", emittedTags: ["a"] });
+      }
+      continue;
+    }
+
+    if (
+      (ALLOWED_INLINE_TAGS.has(mappedTag) || ALLOWED_BLOCK_TAGS.has(mappedTag)) &&
+      !selfClosing
+    ) {
+      out.push(`<${mappedTag}>`);
+      stack.push({ origTag: mappedTag, emittedTags: [mappedTag] });
+    }
+  }
+
+  while (stack.length > 0) {
+    const frame = stack.pop()!;
+    for (let t = frame.emittedTags.length - 1; t >= 0; t -= 1) {
+      out.push(`</${frame.emittedTags[t]}>`);
+    }
+  }
+
+  return out.join("").trim();
+}
+
+export function hasRichInlineFormatting(html: string): boolean {
+  return /<(?:strong|b|em|i|u|s|code|sup|sub|a)\b/i.test(html);
+}
+
+export function isShortBoilerplateText(text: string): boolean {
+  return /\b(?:advertisement|sponsored|subscribe|sign\s*up|follow\s+us|read\s+more|share\s+this|cookie\s+policy|privacy\s+policy|all\s+rights\s+reserved|terms\s+of\s+service|related\s+stor(?:y|ies)|trending\s+now)\b/i.test(
+    text
+  );
+}
+
+// --- 3-Layer Recirculation & Boilerplate Pruning ---
+
+const RECIRC_ATTR_PATTERN =
+  /(?<![a-z0-9])(?:related|recirc|recommended|read[-_]?more|readmore|read[-_]?next|up[-_]?next|more[-_]?stories|more[-_]?from|more[-_]?articles|most[-_]?popular|popular[-_]?on|trending|also[-_]?read|see[-_]?also|keep[-_]?reading|further[-_]?reading|don['’]?t[-_]?miss|inline[-_]?promo|promo[-_]?box|story[-_]?card|newsletter|subscribe[-_]?box|signup|outbrain|taboola|pmc[-_]?related|c[-_]?related|a[-_]?related)(?![a-z0-9])/i;
+
+const RECIRC_HEADING_PATTERN =
+  /^(?:related\s+stories|related\s+articles|related\s+content|related|read\s+more|read\s+next|up\s+next|more\s+stories|more\s+from\s+.+|popular\s+on\s+.+|most\s+popular|trending|recommended|recommended\s+for\s+you|you\s+might\s+also\s+like|you\s+may\s+also\s+like|also\s+read|see\s+also|further\s+reading|don['’]t\s+miss|latest\s+news|more\s+in\s+.+):?$/i;
+
+const RECIRC_CONTAINER_TAGS = new Set([
+  "div",
+  "section",
+  "aside",
+  "nav",
+  "footer",
+  "ul",
+  "ol",
+  "article",
+]);
+
+function countWordsSimple(text: string): number {
+  const trimmed = text.trim();
+  return trimmed ? trimmed.split(/\s+/).length : 0;
+}
+
+/**
+ * Computes link-aware text metrics for an HTML fragment so pruning layers can
+ * distinguish genuine unlinked editorial prose from recirculation link cards.
+ */
+export function measureHtmlLinkMetrics(html: string): {
+  totalTextLen: number;
+  linkedTextLen: number;
+  unlinkedWords: number;
+  linkCount: number;
+} {
+  if (!html) {
+    return { totalTextLen: 0, linkedTextLen: 0, unlinkedWords: 0, linkCount: 0 };
+  }
+  const stripped = html
+    .replace(/<(script|style|noscript|svg|button|form)(?=\s|>)[\s\S]*?<\/\1\s*>/gi, " ")
+    .replace(/<figcaption(?=\s|>)[\s\S]*?<\/figcaption\s*>/gi, " ");
+  let linkCount = 0;
+  let linkedTextLen = 0;
+  const withoutLinks = stripped.replace(/<a(?=\s|>)[^>]*>([\s\S]*?)<\/a\s*>/gi, (_, inner: string) => {
+    const t = extractPlainTextFromHtml(inner);
+    if (t.length > 0) {
+      linkCount += 1;
+      linkedTextLen += t.length;
+    }
+    return " ";
+  });
+  const unlinkedText = extractPlainTextFromHtml(withoutLinks);
+  const unlinkedWords = countWordsSimple(unlinkedText);
+  const totalTextLen = unlinkedText.length + linkedTextLen;
+  return { totalTextLen, linkedTextLen, unlinkedWords, linkCount };
+}
+
+export function isRecirculationHeadingText(text: string): boolean {
+  const trimmed = text.replace(/\s+/g, " ").trim();
+  if (!trimmed || trimmed.length >= 60) {
+    return false;
+  }
+  return RECIRC_HEADING_PATTERN.test(trimmed);
+}
+
+function hasRecirculationAttr(attrs: string): boolean {
+  const candidates = [
+    readAttr(attrs, "class"),
+    readAttr(attrs, "id"),
+    readAttr(attrs, "aria-label"),
+    readAttr(attrs, "data-component"),
+    readAttr(attrs, "data-module"),
+    readAttr(attrs, "data-testid"),
+  ];
+  for (const val of candidates) {
+    if (val && RECIRC_ATTR_PATTERN.test(val)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function findMatchingTagEnd(html: string, tag: string, openIndex: number): { innerEnd: number; endIndex: number } | null {
+  let depth = 0;
+  const nestedPattern = new RegExp(`<(/?)(${tag})(?=\\s|>|/)[^>]*>`, "gi");
+  nestedPattern.lastIndex = openIndex;
+  let m: RegExpExecArray | null;
+  while ((m = nestedPattern.exec(html))) {
+    const isClosing = m[1] === "/";
+    const selfClosing = !isClosing && m[0].trimEnd().endsWith("/>");
+    if (selfClosing) continue;
+    if (isClosing) {
+      depth -= 1;
+      if (depth === 0) {
+        return { innerEnd: m.index, endIndex: nestedPattern.lastIndex };
+      }
+    } else {
+      depth += 1;
+    }
+  }
+  return null;
+}
+
+/**
+ * Layer 1 — Pre-sanitize attribute/container pruning.
+ * Runs on the isolated article root INNER HTML *before* `class`, `id`,
+ * `aria-label`, and `data-*` attributes are stripped.
+ *
+ * Root-protection guardrail: NEVER removes any container holding > 45% of the
+ * article's total unlinked prose words (continues scanning inside instead so
+ * smaller child recirculation widgets are still pruned).
+ */
+export function stripRecirculationContainers(articleInnerHtml: string): string {
+  if (!articleInnerHtml) {
+    return "";
+  }
+  // Remove comments and hard non-content tags first (keep <aside>/<footer>/<nav>
+  // for balanced scanning below so genuine <blockquote> inside <aside> can be preserved).
+  const preCleaned = stripHiddenElements(
+    articleInnerHtml
+      .replace(/<!--[\s\S]*?-->/g, " ")
+      .replace(
+        /<(script|style|iframe|object|embed|noscript|form|button|svg|canvas)(?=\s|>)[\s\S]*?<\/\1\s*>/gi,
+        " "
+      )
+  );
+  const totalUnlinkedWords = measureHtmlLinkMetrics(preCleaned).unlinkedWords;
+
+  const scan = (html: string, depth: number): string => {
+    if (depth > 8 || !html) {
+      return html;
+    }
+    const tagPattern = /<(\/?)(div|section|aside|nav|footer|ul|ol|article)(?=\s|>|\/)([^>]*)>/gi;
+    const out: string[] = [];
+    let cursor = 0;
+    let match: RegExpExecArray | null;
+
+    while ((match = tagPattern.exec(html))) {
+      if (match[1] === "/") {
+        continue;
+      }
+      const tag = (match[2] ?? "").toLowerCase();
+      const attrs = match[3] ?? "";
+      if (attrs.trimEnd().endsWith("/") || !RECIRC_CONTAINER_TAGS.has(tag)) {
+        continue;
+      }
+
+      const bounds = findMatchingTagEnd(html, tag, match.index);
+      if (!bounds) {
+        continue;
+      }
+      const innerStart = tagPattern.lastIndex;
+      const innerHtml = html.slice(innerStart, bounds.innerEnd);
+      const isStructuralChrome = tag === "aside" || tag === "nav" || tag === "footer";
+      const isAttrWidget = hasRecirculationAttr(attrs);
+
+      if (isStructuralChrome || isAttrWidget) {
+        const metrics = measureHtmlLinkMetrics(innerHtml);
+        const holdsMajorityProse =
+          totalUnlinkedWords > 0 &&
+          metrics.unlinkedWords / totalUnlinkedWords > 0.45;
+
+        if (!holdsMajorityProse) {
+          // Preserve genuine <blockquote> pull quotes wrapped in <aside> when
+          // it isn't flagged as a recirculation widget.
+          if (
+            tag === "aside" &&
+            !isAttrWidget &&
+            /<blockquote\b/i.test(innerHtml) &&
+            metrics.unlinkedWords >= 6 &&
+            metrics.totalTextLen > 0 &&
+            metrics.linkedTextLen / metrics.totalTextLen < 0.5
+          ) {
+            const quotes = innerHtml.match(/<blockquote(?=\s|>)[^>]*>[\s\S]*?<\/blockquote\s*>/gi);
+            if (quotes && quotes.length > 0) {
+              out.push(html.slice(cursor, match.index));
+              out.push(quotes.join("\n"));
+              cursor = bounds.endIndex;
+              tagPattern.lastIndex = bounds.endIndex;
+              continue;
+            }
+          }
+
+          out.push(html.slice(cursor, match.index));
+          out.push(" ");
+          cursor = bounds.endIndex;
+          tagPattern.lastIndex = bounds.endIndex;
+          continue;
+        }
+      }
+
+      // If this container stays (either normal wrapper or protected >45% root),
+      // keep scanning inside it for smaller nested widgets.
+      if (/<(?:div|section|aside|nav|footer|ul|ol|article)\b/i.test(innerHtml)) {
+        const cleanedInner = scan(innerHtml, depth + 1);
+        if (cleanedInner !== innerHtml) {
+          out.push(html.slice(cursor, innerStart));
+          out.push(cleanedInner);
+          out.push(html.slice(bounds.innerEnd, bounds.endIndex));
+          cursor = bounds.endIndex;
+        }
+      }
+      tagPattern.lastIndex = bounds.endIndex;
+    }
+
+    if (cursor === 0) {
+      return html;
+    }
+    out.push(html.slice(cursor));
+    return out.join("");
+  };
+
+  return stripSocialShareOverlays(scan(preCleaned, 0));
+}
+
+/**
+ * Layer 2 (DOM wrapper pass) — Strips `<section>`, `<div>`, or `<ul>`/`<ol>`
+ * containers anchored by a short recirculation heading (`Related Stories`,
+ * `Read More`, `More from ...`, `Popular on ...`, etc.) when the remaining
+ * content is predominantly links/images (low unlinked prose) and never exceeds
+ * 45% of the article's unlinked prose words.
+ */
+export function stripHeadingAnchoredRecirculation(articleInnerHtml: string): string {
+  if (!articleInnerHtml) {
+    return "";
+  }
+  const totalUnlinkedWords = measureHtmlLinkMetrics(articleInnerHtml).unlinkedWords;
+
+  const scan = (html: string, depth: number): string => {
+    if (depth > 8 || !html) {
+      return html;
+    }
+    const tagPattern = /<(\/?)(section|div)(?=\s|>|\/)([^>]*)>/gi;
+    const out: string[] = [];
+    let cursor = 0;
+    let match: RegExpExecArray | null;
+
+    while ((match = tagPattern.exec(html))) {
+      if (match[1] === "/") {
+        continue;
+      }
+      const tag = (match[2] ?? "").toLowerCase();
+      const attrs = match[3] ?? "";
+      if (attrs.trimEnd().endsWith("/")) {
+        continue;
+      }
+      const bounds = findMatchingTagEnd(html, tag, match.index);
+      if (!bounds) {
+        continue;
+      }
+      const innerStart = tagPattern.lastIndex;
+      const innerHtml = html.slice(innerStart, bounds.innerEnd);
+
+      // Check the first heading/label tag inside this container (within leading markup).
+      const leadingSlice = innerHtml.slice(0, 600);
+      const labelMatch = leadingSlice.match(
+        /^\s*(?:<(?:div|span|header)(?=\s|>)[^>]*>\s*)*<(h[2-6]|p|div|span)(?=\s|>)[^>]*>([\s\S]*?)<\/\1\s*>/i
+      );
+      if (labelMatch?.[2]) {
+        const labelText = extractPlainTextFromHtml(labelMatch[2]);
+        if (isRecirculationHeadingText(labelText)) {
+          const restHtml = innerHtml.slice((labelMatch.index ?? 0) + labelMatch[0].length);
+          const restMetrics = measureHtmlLinkMetrics(restHtml);
+          const holdsMajorityProse =
+            totalUnlinkedWords > 0 &&
+            restMetrics.unlinkedWords / totalUnlinkedWords > 0.45;
+          const isMostlyLinksOrCards =
+            restMetrics.linkCount >= 1 &&
+            (restMetrics.unlinkedWords < 25 ||
+              (restMetrics.totalTextLen > 0 &&
+                restMetrics.linkedTextLen / restMetrics.totalTextLen >= 0.55));
+          const isEmptyRecircHeader =
+            restMetrics.totalTextLen === 0 && /<(?:img|figure|a)\b/i.test(restHtml);
+          if (!holdsMajorityProse && (isMostlyLinksOrCards || isEmptyRecircHeader)) {
+            out.push(html.slice(cursor, match.index));
+            out.push(" ");
+            cursor = bounds.endIndex;
+            tagPattern.lastIndex = bounds.endIndex;
+            continue;
+          }
+        }
+      }
+
+      if (/<(?:section|div)\b/i.test(innerHtml)) {
+        const cleanedInner = scan(innerHtml, depth + 1);
+        if (cleanedInner !== innerHtml) {
+          out.push(html.slice(cursor, innerStart));
+          out.push(cleanedInner);
+          out.push(html.slice(bounds.innerEnd, bounds.endIndex));
+          cursor = bounds.endIndex;
+        }
+      }
+      tagPattern.lastIndex = bounds.endIndex;
+    }
+
+    if (cursor === 0) {
+      return html;
+    }
+    out.push(html.slice(cursor));
+    return out.join("");
+  };
+
+  return scan(articleInnerHtml, 0);
+}
+
+/**
+ * Returns true when an `alt` string looks like a long raw wire-service photo
+ * description or agency credit rather than a concise editorial caption.
+ */
+export function isWireServiceAltText(alt: string | null | undefined): boolean {
+  if (!alt) {
+    return false;
+  }
+  const trimmed = alt.trim();
+  if (!trimmed || trimmed === "Article image") {
+    return false;
+  }
+  if (trimmed.length > 90) {
+    return true;
+  }
+  return /\b(?:getty\s+images|shutterstock|ap\s+photo|associated\s+press|reuters|afp|wireimage|filmmagic|alamy|corbis|photo\s+by|courtesy\s+of|via\s+getty|epa-efe)\b/i.test(
+    trimmed
+  );
+}

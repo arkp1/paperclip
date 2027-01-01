@@ -15,6 +15,7 @@ import type { PreviewStatus } from "@/features/bookmarks/types";
 import { emitBookmarkChanged } from "@/features/bookmarks/services/bookmarkEvents";
 import { runWithConcurrency } from "@/shared/utils/runWithConcurrency";
 import { fetchLinkMetadata } from "@/features/save-link/services/metadataService";
+import { loadArticle } from "@/features/reader/services/articleService";
 import {
   downloadPreviewImage,
   writePreviewImageBytes,
@@ -163,6 +164,10 @@ export async function refreshBookmarkPreview(bookmarkId: string): Promise<void> 
     }
     emitBookmarkChanged(bookmarkId);
   });
+
+  // Re-run the rich-HTML article extractor and persist updated blocks so
+  // tapping "Refresh preview" upgrades already-saved articles in one tap.
+  await loadArticle(bookmarkId, true).catch(() => undefined);
 }
 
 export async function deleteBookmarkWithAssets(bookmarkId: string): Promise<void> {

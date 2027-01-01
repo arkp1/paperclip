@@ -26,13 +26,21 @@ import {
   convertDoubleBrToParagraphs,
   extractNyTimesPreloadedBlocks,
   extractOuterTagHtml,
+  extractPlainTextFromHtml,
+  hasRichInlineFormatting,
   isAccessCheckBoilerplate,
   isBotChallengeHtml,
   isNyTimesHost,
+  isRecirculationHeadingText,
+  isShortBoilerplateText,
   isShortlinkHost,
+  measureHtmlLinkMetrics,
   pickPreferredImageSource,
+  sanitizeInlineSemanticHtml,
   shouldRejectRootLandingPage,
-  stripHiddenElements,
+  stripArticleNoisePreservingInlineStyles,
+  stripHeadingAnchoredRecirculation,
+  stripRecirculationContainers,
 } from "@/features/reader/utils/cleanArticleHtml";
 import { isVideoMediaUrl } from "@/features/reader/utils/readerWebViewHtml";
 import type { WebViewExtractionPayload } from "@/features/reader/utils/webViewExtractionScript";
@@ -53,18 +61,46 @@ import {
 } from "@/core/files/previewFileStore";
 import { runWithConcurrency } from "@/shared/utils/runWithConcurrency";
 
+export type ArticleListItem = {
+  text: string;
+  html?: string;
+};
+
 export type ArticleBlock =
   | {
       type: "heading" | "paragraph" | "quote";
       text: string;
+      /** Optional sanitized safe semantic inline HTML (`<strong>`, `<em>`, `<a>`, etc.). */
+      html?: string;
+      /** Heading level mapped to Reader hierarchy (`h1`/`h2` -> 2, `h3` -> 3, `h4` -> 4). */
+      level?: 2 | 3 | 4;
       sourceKey?: string;
       /** UTF-16 start offset within the unpaginated original block text. */
       sourceOffset?: number;
     }
   | {
+      type: "list";
+      ordered?: boolean;
+      items: ArticleListItem[];
+      /** Plain-text concatenation of list items for word count, TTS, and annotations. */
+      text: string;
+      sourceKey?: string;
+    }
+  | {
+      type: "code";
+      text: string;
+      sourceKey?: string;
+    }
+  | {
+      type: "hr";
+      sourceKey?: string;
+    }
+  | {
       type: "image";
       src: string;
       alt: string;
+      caption?: string;
+      captionHtml?: string;
       localSrc?: string;
       poster?: string;
       mediaType?: "image" | "video";
@@ -86,7 +122,7 @@ export type CachedArticle = {
 };
 
 const CACHE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
-const ARTICLE_CACHE_VERSION = 4;
+const ARTICLE_CACHE_VERSION = 6;
 const MAX_ARTICLE_IMAGES = 20;
 const MAX_HTML_CHARACTERS = 1_500_000;
 const MAX_HTML_BYTES = 3_000_000;
@@ -215,6 +251,9 @@ function normalizeBlockSignature(block: ArticleBlock): string {
   if (block.type === "image") {
     return `image:${block.src}`;
   }
+  if (block.type === "hr") {
+    return "hr";
+  }
   return `${block.type}:${block.text.toLowerCase().replace(/[^a-z0-9]+/g, "")}`;
 }
 
@@ -224,7 +263,9 @@ function computeStableKeys(blocks: ArticleBlock[]): string[] {
     const identity =
       block.type === "image"
         ? `image:${block.src}:${block.alt}`
-        : `${block.type}:${block.text}`;
+        : block.type === "hr"
+          ? "hr"
+          : `${block.type}:${block.text}`;
     const occurrence = occurrences.get(identity) ?? 0;
     occurrences.set(identity, occurrence + 1);
     return stableBlockKey(identity, occurrence);
@@ -261,7 +302,7 @@ async function migrateAnnotationKeysLocked(
   const nextKeys = computeStableKeys(nextBlocks);
   const nextBySig = new Map<string, string[]>();
   nextBlocks.forEach((block, index) => {
-    if (block.type === "image") return;
+    if (block.type === "image" || block.type === "hr") return;
     const sig = normalizeBlockSignature(block);
     const list = nextBySig.get(sig);
     if (list) {
@@ -275,7 +316,7 @@ async function migrateAnnotationKeysLocked(
   const remap = new Map<string, string>();
   const oldSigOccurrences = new Map<string, number>();
   oldBlocks.forEach((block, index) => {
-    if (block.type === "image") return;
+    if (block.type === "image" || block.type === "hr") return;
     const sig = normalizeBlockSignature(block);
     const occ = oldSigOccurrences.get(sig) ?? 0;
     oldSigOccurrences.set(sig, occ + 1);
@@ -394,7 +435,7 @@ function countArticleWords(blocks: ArticleBlock[]): number {
   return blocks.reduce(
     (count, block) =>
       count +
-      (block.type === "image"
+      (block.type === "image" || block.type === "hr"
         ? 0
         : block.text.trim()
           ? block.text.trim().split(/\s+/).length
@@ -520,14 +561,9 @@ function extractJsonLdArticle(
 }
 
 function sanitizeExtractedHtml(rawHtml: string): string {
-  return stripHiddenElements(
-    rawHtml
-      .replace(/<!--[\s\S]*?-->/g, " ")
-      .replace(
-        /<(script|style|iframe|object|embed|noscript|nav|header|footer|aside|form|svg|button)(?=\s|>)[\s\S]*?<\/\1\s*>/gi,
-        " "
-      )
-      .replace(/\s+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "")
+  return stripArticleNoisePreservingInlineStyles(rawHtml).replace(
+    /\s+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi,
+    ""
   );
 }
 
@@ -720,7 +756,7 @@ async function fetchArticle(
     );
 
     const htmlBlocks = extractBlocks(html, finalUrl).filter((block) =>
-      block.type === "image"
+      block.type === "image" || block.type === "hr"
         ? true
         : !(isNyTimes && isAccessCheckBoilerplate(block.text))
     );
@@ -754,7 +790,7 @@ async function fetchArticle(
       const convertedHtml = convertDoubleBrToParagraphs(html);
       if (convertedHtml !== html) {
         const brBlocks = extractBlocks(convertedHtml, finalUrl).filter((block) =>
-          block.type === "image"
+          block.type === "image" || block.type === "hr"
             ? true
             : !(isNyTimes && isAccessCheckBoilerplate(block.text))
         );
@@ -767,10 +803,19 @@ async function fetchArticle(
       }
     }
 
-    if (wordCount < MIN_ARTICLE_WORDS) {
-      const jsonLd = extractJsonLdArticle(html, finalUrl);
-      if (jsonLd && jsonLd.wordCount > wordCount) {
-        blocks = jsonLd.blocks;
+    const jsonLd = extractJsonLdArticle(html, finalUrl);
+    if (shouldPreferJsonLdFallback(wordCount, jsonLd?.wordCount ?? 0)) {
+      if (jsonLd) {
+        const existingMedia = htmlBlocks.filter(
+          (block) => block.type === "image"
+        );
+        const jsonLdHasMedia = jsonLd.blocks.some(
+          (block) => block.type === "image"
+        );
+        blocks =
+          !jsonLdHasMedia && existingMedia.length > 0
+            ? [...existingMedia, ...jsonLd.blocks]
+            : jsonLd.blocks;
         wordCount = jsonLd.wordCount;
         extractionMethod = "json-ld";
       }
@@ -825,136 +870,743 @@ function assertFetchableArticleUrl(rawUrl: string): void {
   }
 }
 
-function extractBlocks(html: string, baseUrl: string): ArticleBlock[] {
-  const cleaned = stripHiddenElements(
-    html
-      .replace(/<!--[\s\S]*?-->/g, " ")
-      .replace(
-        /<(script|style|nav|header|footer|aside|form|svg|noscript)(?=\s|>)[\s\S]*?<\/\1\s*>/gi,
-        " "
-      )
+/**
+ * Determines whether plain-text JSON-LD `articleBody` should replace HTML DOM
+ * extraction. Rich semantic HTML ALWAYS wins once it clears the valid article
+ * threshold unless HTML appears severely truncated by a paywall stub while
+ * JSON-LD carries substantially more text.
+ */
+export function shouldPreferJsonLdFallback(
+  htmlWordCount: number,
+  jsonLdWordCount: number
+): boolean {
+  if (jsonLdWordCount <= 0) {
+    return false;
+  }
+  if (htmlWordCount < MIN_ARTICLE_WORDS) {
+    return jsonLdWordCount > htmlWordCount;
+  }
+  return (
+    jsonLdWordCount > htmlWordCount * 2.5 &&
+    jsonLdWordCount - htmlWordCount >= 250
   );
+}
 
-  const article =
-    extractOuterTagHtml(cleaned, "article") ??
-    extractOuterTagHtml(cleaned, "main") ??
-    cleaned;
-
-  const entries: { index: number; block: ArticleBlock }[] = [];
-  const blockPattern =
-    /<(h[1-4]|p|li|blockquote)(?=\s|>)[^>]*>([\s\S]*?)<\/\1\s*>/gi;
-  let match: RegExpExecArray | null;
-
-  while ((match = blockPattern.exec(article))) {
-    const tag = (match[1] ?? "").toLowerCase();
-    const text = normalizeText(decodeEntities(stripTags(match[2] ?? "")));
-    if (!text) {
+function findBalancedClosingTag(
+  html: string,
+  tagName: string,
+  openIndex: number,
+  innerStart: number
+): { innerEnd: number; endIndex: number } | null {
+  const tagPattern = new RegExp(`<(\\/?)(${tagName})(?=\\s|>|\\/)[^>]*>`, "gi");
+  tagPattern.lastIndex = openIndex;
+  let depth = 0;
+  let m: RegExpExecArray | null;
+  while ((m = tagPattern.exec(html))) {
+    const isClosing = m[1] === "/";
+    const selfClosing = !isClosing && m[0].trimEnd().endsWith("/>");
+    if (selfClosing) {
       continue;
     }
+    if (isClosing) {
+      depth -= 1;
+      if (depth === 0) {
+        return { innerEnd: m.index, endIndex: tagPattern.lastIndex };
+      }
+    } else {
+      depth += 1;
+    }
+  }
+  return { innerEnd: html.length, endIndex: html.length };
+}
 
-    const isHeading = tag.startsWith("h");
-    if (!isHeading && text.length < 40) {
+function buildImageBlockFromAttrs(
+  attributes: string,
+  baseUrl: string,
+  seenImages: Set<string>,
+  caption?: string,
+  captionHtml?: string
+): ArticleBlock | null {
+  const declaredWidth = Number.parseInt(
+    readAttribute(attributes, "width") ?? "",
+    10
+  );
+  const declaredHeight = Number.parseInt(
+    readAttribute(attributes, "height") ?? "",
+    10
+  );
+  if (
+    (Number.isFinite(declaredWidth) && declaredWidth > 0 && declaredWidth < 120) ||
+    (Number.isFinite(declaredHeight) && declaredHeight > 0 && declaredHeight < 120)
+  ) {
+    return null;
+  }
+  const src = pickPreferredImageSource(attributes);
+  const safeSrc = src ? safeImageUrl(src, baseUrl) : null;
+  if (!safeSrc || seenImages.has(safeSrc)) {
+    return null;
+  }
+  const alt = normalizeText(
+    decodeEntities(readAttribute(attributes, "alt") ?? "Article image")
+  );
+  if (
+    /\b(whatsapp|facebook|twitter|instagram|linkedin|pinterest|reddit|telegram|share|icon|logo)\b/i.test(
+      `${alt} ${safeSrc}`
+    )
+  ) {
+    return null;
+  }
+  seenImages.add(safeSrc);
+  return {
+    type: "image",
+    src: safeSrc,
+    alt,
+    ...(caption ? { caption } : {}),
+    ...(captionHtml ? { captionHtml } : {}),
+    ...(isVideoMediaUrl(safeSrc) ? { mediaType: "video" as const } : {}),
+  };
+}
+
+function buildVideoBlockFromTag(
+  attributes: string,
+  inner: string,
+  baseUrl: string,
+  seenImages: Set<string>,
+  caption?: string,
+  captionHtml?: string
+): ArticleBlock | null {
+  const sourceTag = inner.match(/<source(?=\s|>)([^>]*)>/i)?.[1] ?? "";
+  const videoSrc =
+    readAttribute(attributes, "src") ??
+    readAttribute(attributes, "data-src") ??
+    readAttribute(sourceTag, "src") ??
+    readAttribute(sourceTag, "data-src");
+  const safeSrc = videoSrc ? safeImageUrl(videoSrc, baseUrl) : null;
+  if (!safeSrc || seenImages.has(safeSrc)) {
+    return null;
+  }
+  const posterAttr =
+    readAttribute(attributes, "poster") ??
+    readAttribute(attributes, "data-poster");
+  const safePoster = posterAttr ? safeImageUrl(posterAttr, baseUrl) : null;
+  const alt = normalizeText(
+    decodeEntities(
+      readAttribute(attributes, "aria-label") ??
+        readAttribute(attributes, "title") ??
+        "Article image"
+    )
+  );
+  seenImages.add(safeSrc);
+  return {
+    type: "image",
+    src: safeSrc,
+    alt,
+    mediaType: "video",
+    ...(caption ? { caption } : {}),
+    ...(captionHtml ? { captionHtml } : {}),
+    ...(safePoster ? { poster: safePoster } : {}),
+  };
+}
+
+type AnnotatedBlock = {
+  block: ArticleBlock;
+  isPureLinkCard: boolean;
+  isRecircHeading: boolean;
+  isLinkCardList: boolean;
+  linkCardCount: number;
+  unlinkedWords: number;
+  isSubstantialProse: boolean;
+};
+
+function isPureLinkCardMetrics(textLen: number, linkedLen: number, linkCount: number): boolean {
+  if (linkCount <= 0 || textLen <= 0 || textLen >= 240) {
+    return false;
+  }
+  return linkedLen / textLen >= 0.85;
+}
+
+/**
+ * Layer 2 (flat stream) + Layer 3 (structural link-card cluster pruning).
+ * Removes heading-anchored mid-article/tail recirculation sections and
+ * unlabeled repeating `[image + pure link card]` feeds without harming single
+ * inline-linked paragraphs or legitimate listicles (`<h2>` + `<img>` + prose).
+ */
+function pruneAnnotatedBlocks(items: AnnotatedBlock[]): ArticleBlock[] {
+  // --- Layer 2b: Heading-anchored mid-article & tail pruning on flat streams ---
+  const afterHeadingPrune: AnnotatedBlock[] = [];
+  for (let i = 0; i < items.length; i += 1) {
+    const cur = items[i]!;
+    if (!cur.isRecircHeading) {
+      afterHeadingPrune.push(cur);
       continue;
     }
-
-    entries.push({
-      index: match.index,
-      block: {
-        type: isHeading ? "heading" : tag === "blockquote" ? "quote" : "paragraph",
-        text,
-      },
-    });
+    // Check if any substantial unlinked prose paragraph follows this heading.
+    const hasFollowingProse = items
+      .slice(i + 1)
+      .some((entry) => entry.isSubstantialProse);
+    if (!hasFollowingProse) {
+      // End-of-article recirculation section: truncate to the end.
+      break;
+    }
+    // Mid-article flat recirculation section: skip heading and any immediately
+    // following run of link cards / card lists / thumbnails / dividers.
+    let j = i + 1;
+    let skippedCards = 0;
+    while (j < items.length) {
+      const next = items[j]!;
+      if (
+        next.isPureLinkCard ||
+        next.isLinkCardList ||
+        next.isRecircHeading ||
+        next.block.type === "hr"
+      ) {
+        if (next.isPureLinkCard || next.isLinkCardList) {
+          skippedCards += Math.max(1, next.linkCardCount);
+        }
+        j += 1;
+        continue;
+      }
+      if (next.block.type === "image") {
+        // Only swallow an image if a link card / card list follows it in this run.
+        const ahead = items[j + 1];
+        if (ahead && (ahead.isPureLinkCard || ahead.isLinkCardList || ahead.block.type === "image")) {
+          j += 1;
+          continue;
+        }
+      }
+      break;
+    }
+    if (skippedCards > 0) {
+      i = j - 1;
+      continue;
+    }
+    // Drop lone recirculation label even if nothing card-like followed.
+    // (Wait: avoid dropping headings like "Read more" if the next block is just a normal paragraph?
+    // If it strictly matched RECIRC_HEADING_PATTERN, dropping the stray label keeps reading clean.)
   }
 
-  const imagePattern = /<img(?=\s|>)([^>]*)>/gi;
+  // --- Layer 3a: Trailing unlabeled link-card feed truncation ---
+  let end = afterHeadingPrune.length;
+  while (end > 0 && afterHeadingPrune[end - 1]!.block.type === "hr") {
+    end -= 1;
+  }
+  let trailIdx = end - 1;
+  let trailCardCount = 0;
+  let trailHasLinkCardList = false;
+  while (trailIdx >= 0) {
+    const entry = afterHeadingPrune[trailIdx]!;
+    if (entry.isPureLinkCard) {
+      trailCardCount += 1;
+      trailIdx -= 1;
+      continue;
+    }
+    if (entry.isLinkCardList) {
+      trailCardCount += Math.max(2, entry.linkCardCount);
+      trailHasLinkCardList = true;
+      trailIdx -= 1;
+      continue;
+    }
+    if (entry.block.type === "hr") {
+      trailIdx -= 1;
+      continue;
+    }
+    if (entry.block.type === "image" && trailCardCount > 0) {
+      trailIdx -= 1;
+      continue;
+    }
+    break;
+  }
+  const trimmedTail =
+    trailCardCount >= 2 || trailHasLinkCardList
+      ? afterHeadingPrune.slice(0, trailIdx + 1)
+      : afterHeadingPrune;
+
+  // --- Layer 3b: Mid-article link-card cluster & link-card list pruning ---
+  const finalBlocks: ArticleBlock[] = [];
+  for (let i = 0; i < trimmedTail.length; i += 1) {
+    const cur = trimmedTail[i]!;
+    if (cur.isLinkCardList) {
+      continue;
+    }
+    if (
+      cur.isPureLinkCard ||
+      (cur.block.type === "image" &&
+        i + 1 < trimmedTail.length &&
+        (trimmedTail[i + 1]!.isPureLinkCard || trimmedTail[i + 1]!.isLinkCardList))
+    ) {
+      let j = i;
+      let cardCount = 0;
+      let hasCardList = false;
+      while (j < trimmedTail.length) {
+        const entry = trimmedTail[j]!;
+        if (entry.isPureLinkCard) {
+          cardCount += 1;
+          j += 1;
+          continue;
+        }
+        if (entry.isLinkCardList) {
+          cardCount += Math.max(2, entry.linkCardCount);
+          hasCardList = true;
+          j += 1;
+          continue;
+        }
+        if (entry.block.type === "image") {
+          // Consume thumbnail only if another link card follows (or it's paired inside the run).
+          const ahead = trimmedTail[j + 1];
+          if (ahead && (ahead.isPureLinkCard || ahead.isLinkCardList)) {
+            j += 1;
+            continue;
+          }
+          break;
+        }
+        break;
+      }
+      if (cardCount >= 2 || hasCardList) {
+        i = j - 1;
+        continue;
+      }
+    }
+    finalBlocks.push(cur.block);
+  }
+
+  // Drop leading/trailing <hr> dividers.
+  while (finalBlocks.length > 0 && finalBlocks[0]!.type === "hr") {
+    finalBlocks.shift();
+  }
+  while (finalBlocks.length > 0 && finalBlocks[finalBlocks.length - 1]!.type === "hr") {
+    finalBlocks.pop();
+  }
+  return finalBlocks;
+}
+
+/**
+ * Extracts structured semantic blocks from HTML while running 3-layer
+ * recirculation/boilerplate pruning and keeping safe inline formatting
+ * (`<strong>`, `<em>`, nested bold-italic, `<a>`, `<code>`, etc.),
+ * heading levels (`h2`–`h4`), `<blockquote>`, `<ul>`/`<ol>`/`<li>`, `<pre>`,
+ * `<figcaption>` attached to `<figure>` media, and `<hr>`.
+ * Exported for deterministic unit testing.
+ */
+export function extractRichBlocksFromHtml(
+  html: string,
+  baseUrl: string
+): ArticleBlock[] {
+  // Isolate the outer article root BEFORE attribute pruning so root classes
+  // never trigger false positives and word-count ratios reflect article body only.
+  const withoutComments = html
+    .replace(/<!--[\s\S]*?-->/g, " ")
+    .replace(
+      /<(script|style|iframe|object|embed|noscript|form|button|svg|canvas)(?=\s|>)[\s\S]*?<\/\1\s*>/gi,
+      " "
+    );
+  const rootInner =
+    extractOuterTagHtml(withoutComments, "article") ??
+    extractOuterTagHtml(withoutComments, "main") ??
+    withoutComments;
+
+  // Layer 1: Pre-sanitize container/attribute pruning (BEFORE stripping class/id/data-*).
+  const layer1 = stripRecirculationContainers(rootInner);
+  // Layer 2a: Heading-anchored wrapper pruning.
+  const layer2 = stripHeadingAnchoredRecirculation(layer1);
+  // Preserve inline style attributes for bold/italic <span> promotion.
+  const cleaned = stripArticleNoisePreservingInlineStyles(layer2);
+
   const seenImages = new Set<string>();
-  while ((match = imagePattern.exec(article))) {
-    const attributes = match[1] ?? "";
-    const declaredWidth = Number.parseInt(
-      readAttribute(attributes, "width") ?? "",
-      10
+  const annotated = extractRichBlocksFromContainer(cleaned, baseUrl, seenImages, 0);
+
+  // Layer 2b + Layer 3: Flat-stream heading pruning & link-card cluster pruning.
+  const pruned = pruneAnnotatedBlocks(annotated);
+
+  return pruned.slice(0, 400);
+}
+
+function extractRichBlocksFromContainer(
+  article: string,
+  baseUrl: string,
+  seenImages: Set<string>,
+  depth: number
+): AnnotatedBlock[] {
+  if (depth > 4) {
+    return [];
+  }
+  const blocks: AnnotatedBlock[] = [];
+  const topPattern =
+    /<(figure|blockquote|ul|ol|pre|h[1-6]|p|img|video|hr)(?=\s|>|\/)([^>]*)>/gi;
+
+  const pushInlineBlock = (
+    type: "heading" | "paragraph" | "quote",
+    innerHtml: string,
+    baseTag?: string
+  ) => {
+    const safeHtml = sanitizeInlineSemanticHtml(innerHtml, baseUrl);
+    const text = extractPlainTextFromHtml(safeHtml);
+    if (!text) {
+      return;
+    }
+    const metrics = measureHtmlLinkMetrics(safeHtml);
+    const isRecircHeading =
+      (type === "heading" || (type === "paragraph" && text.length < 60 && metrics.linkCount === 0)) &&
+      isRecirculationHeadingText(text);
+    const isPureLinkCard = isPureLinkCardMetrics(
+      metrics.totalTextLen || text.length,
+      metrics.linkedTextLen,
+      metrics.linkCount
     );
-    const declaredHeight = Number.parseInt(
-      readAttribute(attributes, "height") ?? "",
-      10
-    );
-    if (
-      (Number.isFinite(declaredWidth) && declaredWidth > 0 && declaredWidth < 120) ||
-      (Number.isFinite(declaredHeight) && declaredHeight > 0 && declaredHeight < 120)
-    ) {
+
+    if (type === "heading") {
+      if (isRecircHeading) {
+        blocks.push({
+          block: { type: "heading", text, level: 3 },
+          isPureLinkCard: false,
+          isRecircHeading: true,
+          isLinkCardList: false,
+          linkCardCount: 0,
+          unlinkedWords: 0,
+          isSubstantialProse: false,
+        });
+        return;
+      }
+      const levelNum = Number.parseInt(baseTag?.slice(1) ?? "2", 10);
+      if (levelNum >= 5 && !isPureLinkCard) {
+        return;
+      }
+      const level: 2 | 3 | 4 =
+        levelNum <= 2 ? 2 : levelNum === 3 ? 3 : 4;
+      blocks.push({
+        block: {
+          type: "heading",
+          text,
+          level,
+          ...(hasRichInlineFormatting(safeHtml) ? { html: safeHtml } : {}),
+        },
+        isPureLinkCard,
+        isRecircHeading: false,
+        isLinkCardList: false,
+        linkCardCount: isPureLinkCard ? 1 : 0,
+        unlinkedWords: metrics.unlinkedWords,
+        isSubstantialProse: false,
+      });
+      return;
+    }
+
+    if (isRecircHeading) {
+      blocks.push({
+        block: { type: "heading", text, level: 3 },
+        isPureLinkCard: false,
+        isRecircHeading: true,
+        isLinkCardList: false,
+        linkCardCount: 0,
+        unlinkedWords: 0,
+        isSubstantialProse: false,
+      });
+      return;
+    }
+
+    const isRichShort =
+      text.length >= 8 &&
+      hasRichInlineFormatting(safeHtml) &&
+      !isShortBoilerplateText(text);
+    if (text.length < 40 && !isRichShort && !isPureLinkCard) {
+      return;
+    }
+    blocks.push({
+      block: {
+        type,
+        text,
+        ...(hasRichInlineFormatting(safeHtml) || /<br\s*\/?>/i.test(safeHtml)
+          ? { html: safeHtml }
+          : {}),
+      },
+      isPureLinkCard,
+      isRecircHeading: false,
+      isLinkCardList: false,
+      linkCardCount: isPureLinkCard ? 1 : 0,
+      unlinkedWords: metrics.unlinkedWords,
+      isSubstantialProse: !isPureLinkCard && metrics.unlinkedWords >= 12,
+    });
+  };
+
+  let match: RegExpExecArray | null;
+  while ((match = topPattern.exec(article))) {
+    const tag = (match[1] ?? "").toLowerCase();
+    const attrs = match[2] ?? "";
+    const openIndex = match.index;
+    const innerStart = topPattern.lastIndex;
+
+    if (tag === "hr") {
+      const prev = blocks[blocks.length - 1];
+      if (prev && prev.block.type !== "hr") {
+        blocks.push({
+          block: { type: "hr" },
+          isPureLinkCard: false,
+          isRecircHeading: false,
+          isLinkCardList: false,
+          linkCardCount: 0,
+          unlinkedWords: 0,
+          isSubstantialProse: false,
+        });
+      }
       continue;
     }
 
-    const src = pickPreferredImageSource(attributes);
-    const safeSrc = src ? safeImageUrl(src, baseUrl) : null;
-    if (!safeSrc || seenImages.has(safeSrc)) {
+    if (tag === "img") {
+      const imgBlock = buildImageBlockFromAttrs(attrs, baseUrl, seenImages);
+      if (imgBlock) {
+        blocks.push({
+          block: imgBlock,
+          isPureLinkCard: false,
+          isRecircHeading: false,
+          isLinkCardList: false,
+          linkCardCount: 0,
+          unlinkedWords: 0,
+          isSubstantialProse: false,
+        });
+      }
       continue;
     }
-    const alt = normalizeText(
-      decodeEntities(readAttribute(attributes, "alt") ?? "Article image")
-    );
-    if (
-      /\b(whatsapp|facebook|twitter|instagram|linkedin|pinterest|reddit|telegram|share|icon|logo)\b/i.test(
-        `${alt} ${safeSrc}`
+
+    const bounds = findBalancedClosingTag(article, tag, openIndex, innerStart);
+    if (!bounds) {
+      continue;
+    }
+    const inner = article.slice(innerStart, bounds.innerEnd);
+    topPattern.lastIndex = bounds.endIndex;
+
+    if (tag === "video") {
+      const videoBlock = buildVideoBlockFromTag(
+        attrs,
+        inner,
+        baseUrl,
+        seenImages
+      );
+      if (videoBlock) {
+        blocks.push({
+          block: videoBlock,
+          isPureLinkCard: false,
+          isRecircHeading: false,
+          isLinkCardList: false,
+          linkCardCount: 0,
+          unlinkedWords: 0,
+          isSubstantialProse: false,
+        });
+      }
+      continue;
+    }
+
+    if (tag === "figure") {
+      const capMatch = inner.match(
+        /<figcaption(?=\s|>)[^>]*>([\s\S]*?)<\/figcaption\s*>/i
+      );
+      const captionHtmlRaw = capMatch?.[1] ?? "";
+      const captionHtmlSanitized = captionHtmlRaw
+        ? sanitizeInlineSemanticHtml(captionHtmlRaw, baseUrl)
+        : "";
+      const captionText = captionHtmlSanitized
+        ? extractPlainTextFromHtml(captionHtmlSanitized)
+        : "";
+      const capMetrics = captionHtmlSanitized
+        ? measureHtmlLinkMetrics(captionHtmlSanitized)
+        : { totalTextLen: 0, linkedTextLen: 0, unlinkedWords: 0, linkCount: 0 };
+      const captionIsPureLinkCard = isPureLinkCardMetrics(
+        capMetrics.totalTextLen,
+        capMetrics.linkedTextLen,
+        capMetrics.linkCount
+      );
+      const hasCaptionRich =
+        Boolean(captionHtmlSanitized) &&
+        hasRichInlineFormatting(captionHtmlSanitized);
+
+      const finalCaption = captionIsPureLinkCard ? undefined : (captionText || undefined);
+      const finalCaptionHtml = captionIsPureLinkCard
+        ? undefined
+        : (hasCaptionRich ? captionHtmlSanitized : undefined);
+
+      const videoMatch = inner.match(
+        /<video(?=\s|>)([^>]*)>([\s\S]*?)<\/video\s*>/i
+      );
+      if (videoMatch) {
+        const videoBlock = buildVideoBlockFromTag(
+          videoMatch[1] ?? "",
+          videoMatch[2] ?? "",
+          baseUrl,
+          seenImages,
+          finalCaption,
+          finalCaptionHtml
+        );
+        if (videoBlock) {
+          blocks.push({
+            block: videoBlock,
+            isPureLinkCard: false,
+            isRecircHeading: false,
+            isLinkCardList: false,
+            linkCardCount: 0,
+            unlinkedWords: 0,
+            isSubstantialProse: false,
+          });
+          if (captionIsPureLinkCard) {
+            pushInlineBlock("paragraph", captionHtmlRaw);
+          }
+          continue;
+        }
+      }
+
+      const imgMatch = inner.match(/<img(?=\s|>)([^>]*)>/i);
+      if (imgMatch) {
+        const imgBlock = buildImageBlockFromAttrs(
+          imgMatch[1] ?? "",
+          baseUrl,
+          seenImages,
+          finalCaption,
+          finalCaptionHtml
+        );
+        if (imgBlock) {
+          blocks.push({
+            block: imgBlock,
+            isPureLinkCard: false,
+            isRecircHeading: false,
+            isLinkCardList: false,
+            linkCardCount: 0,
+            unlinkedWords: 0,
+            isSubstantialProse: false,
+          });
+          if (captionIsPureLinkCard) {
+            pushInlineBlock("paragraph", captionHtmlRaw);
+          }
+          continue;
+        }
+      }
+
+      // Non-media figure (e.g. pull quote wrapped in <figure><blockquote>).
+      const figQuote = inner.match(
+        /<blockquote(?=\s|>)[^>]*>([\s\S]*?)<\/blockquote\s*>/i
+      );
+      if (figQuote?.[1]) {
+        pushInlineBlock("quote", figQuote[1]);
+      }
+      continue;
+    }
+
+    if (tag === "blockquote") {
+      // Preserve paragraph breaks inside multi-paragraph blockquotes.
+      const normalizedInner = inner
+        .replace(/<\/p\s*>\s*<p(?=\s|>)[^>]*>/gi, "<br /><br />")
+        .replace(/<\/?(?:p|div)(?=\s|>)[^>]*>/gi, "");
+      pushInlineBlock("quote", normalizedInner);
+      continue;
+    }
+
+    if (tag === "ul" || tag === "ol") {
+      // Layout/content lists (e.g. PMC movie/ranked lists where <li> wraps an
+      // <article>, <figure>, <img>, <video>, or heading) must recurse as rich
+      // blocks so inline images, captions, and headings survive instead of
+      // being flattened away by sanitizeInlineSemanticHtml().
+      if (/<(?:article|figure|img|video|h[1-6]|blockquote)\b/i.test(inner)) {
+        blocks.push(
+          ...extractRichBlocksFromContainer(inner, baseUrl, seenImages, depth + 1)
+        );
+        continue;
+      }
+      const items: ArticleListItem[] = [];
+      let pureLinkItems = 0;
+      let totalUnlinkedWords = 0;
+      const liPattern = /<li(?=\s|>)[^>]*>([\s\S]*?)<\/li\s*>/gi;
+      let liMatch: RegExpExecArray | null;
+      while ((liMatch = liPattern.exec(inner))) {
+        const itemHtml = sanitizeInlineSemanticHtml(liMatch[1] ?? "", baseUrl);
+        const itemText = extractPlainTextFromHtml(itemHtml);
+        if (!itemText) {
+          continue;
+        }
+        const m = measureHtmlLinkMetrics(itemHtml);
+        if (isPureLinkCardMetrics(m.totalTextLen || itemText.length, m.linkedTextLen, m.linkCount)) {
+          pureLinkItems += 1;
+        }
+        totalUnlinkedWords += m.unlinkedWords;
+        items.push({
+          text: itemText,
+          ...(hasRichInlineFormatting(itemHtml) ? { html: itemHtml } : {}),
+        });
+      }
+      if (items.length > 0) {
+        const joinedText = items.map((item) => item.text).join("\n");
+        const isLinkCardList =
+          items.length >= 2 && pureLinkItems / items.length >= 0.8;
+        if (items.length >= 2 || joinedText.length >= 20) {
+          blocks.push({
+            block: {
+              type: "list",
+              ordered: tag === "ol",
+              items,
+              text: joinedText,
+            },
+            isPureLinkCard: false,
+            isRecircHeading: false,
+            isLinkCardList,
+            linkCardCount: isLinkCardList ? pureLinkItems : 0,
+            unlinkedWords: totalUnlinkedWords,
+            isSubstantialProse: !isLinkCardList && totalUnlinkedWords >= 12,
+          });
+        }
+      }
+      continue;
+    }
+
+    if (tag === "pre") {
+      const codeText = decodeEntities(
+        inner
+          .replace(/<br\s*\/?>/gi, "\n")
+          .replace(/<[^>]*>/g, "")
       )
-    ) {
+        .replace(/^\n+|\n+$/g, "")
+        .trimEnd();
+      if (codeText.trim().length > 0) {
+        blocks.push({
+          block: { type: "code", text: codeText },
+          isPureLinkCard: false,
+          isRecircHeading: false,
+          isLinkCardList: false,
+          linkCardCount: 0,
+          unlinkedWords: codeText.trim().split(/\s+/).length,
+          isSubstantialProse: true,
+        });
+      }
       continue;
     }
-    seenImages.add(safeSrc);
-    entries.push({
-      index: match.index,
-      block: {
-        type: "image",
-        src: safeSrc,
-        alt,
-        ...(isVideoMediaUrl(safeSrc) ? { mediaType: "video" as const } : {}),
-      },
-    });
+
+    if (tag.startsWith("h")) {
+      pushInlineBlock("heading", inner, tag);
+      continue;
+    }
+
+    // <p> — may occasionally contain an inline hero/body <img> without <figure>.
+    const inlineImgPattern = /<img(?=\s|>)([^>]*)>/gi;
+    let inlineImgMatch: RegExpExecArray | null;
+    while ((inlineImgMatch = inlineImgPattern.exec(inner))) {
+      const imgBlock = buildImageBlockFromAttrs(
+        inlineImgMatch[1] ?? "",
+        baseUrl,
+        seenImages
+      );
+      if (imgBlock) {
+        blocks.push({
+          block: imgBlock,
+          isPureLinkCard: false,
+          isRecircHeading: false,
+          isLinkCardList: false,
+          linkCardCount: 0,
+          unlinkedWords: 0,
+          isSubstantialProse: false,
+        });
+      }
+    }
+    pushInlineBlock("paragraph", inner);
   }
 
-  // Preserve ambient / looping hero and inline cinemagraph <video> elements.
-  const videoPattern = /<video(?=\s|>)([^>]*)>([\s\S]*?)<\/video>/gi;
-  while ((match = videoPattern.exec(article))) {
-    const attributes = match[1] ?? "";
-    const inner = match[2] ?? "";
-    const sourceTag = inner.match(/<source(?=\s|>)([^>]*)>/i)?.[1] ?? "";
-    const videoSrc =
-      readAttribute(attributes, "src") ??
-      readAttribute(attributes, "data-src") ??
-      readAttribute(sourceTag, "src") ??
-      readAttribute(sourceTag, "data-src");
-    const safeSrc = videoSrc ? safeImageUrl(videoSrc, baseUrl) : null;
-    if (!safeSrc || seenImages.has(safeSrc)) {
-      continue;
-    }
-    const posterAttr =
-      readAttribute(attributes, "poster") ??
-      readAttribute(attributes, "data-poster");
-    const safePoster = posterAttr ? safeImageUrl(posterAttr, baseUrl) : null;
-    const alt = normalizeText(
-      decodeEntities(
-        readAttribute(attributes, "aria-label") ??
-          readAttribute(attributes, "title") ??
-          "Article image"
-      )
-    );
-    seenImages.add(safeSrc);
-    entries.push({
-      index: match.index,
-      block: {
-        type: "image",
-        src: safeSrc,
-        alt,
-        mediaType: "video",
-        ...(safePoster ? { poster: safePoster } : {}),
-      },
-    });
-  }
+  return blocks;
+}
 
-  return entries
-    .sort((left, right) => left.index - right.index)
-    .slice(0, 400)
-    .map((entry) => entry.block);
+function extractBlocks(html: string, baseUrl: string): ArticleBlock[] {
+  return extractRichBlocksFromHtml(html, baseUrl);
 }
 
 function extractHeroMediaMeta(
@@ -1137,6 +1789,10 @@ function isArticleBlock(value: unknown): value is ArticleBlock {
     return false;
   }
 
+  if (value.type === "hr") {
+    return true;
+  }
+
   if (value.type === "image") {
     return (
       "src" in value &&
@@ -1144,6 +1800,19 @@ function isArticleBlock(value: unknown): value is ArticleBlock {
       typeof value.src === "string" &&
       typeof value.alt === "string"
     );
+  }
+
+  if (value.type === "list") {
+    return (
+      "text" in value &&
+      typeof value.text === "string" &&
+      "items" in value &&
+      Array.isArray(value.items)
+    );
+  }
+
+  if (value.type === "code") {
+    return "text" in value && typeof value.text === "string";
   }
 
   return (

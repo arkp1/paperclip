@@ -12,6 +12,11 @@ import {
   isVideoMediaUrl,
   splitTextIntoLinkParts,
 } from "../src/features/reader/utils/readerWebViewHtml.ts";
+import {
+  extractPlainTextFromHtml,
+  sanitizeInlineSemanticHtml,
+  sanitizeSemanticHtml,
+} from "../src/features/reader/utils/cleanArticleHtml.ts";
 import { resolveBlockHighlightRanges } from "../src/features/reader/utils/selection.ts";
 
 const BASE_STYLE = {
@@ -283,4 +288,186 @@ test("buildReaderDocumentHtml renders looping muted video cinemagraphs and respe
     highlights: [],
   });
   assert.ok(gifHtml.includes('<img class="pc-image" src="https://example.com/loop.gif"'));
+});
+
+test("semantic HTML sanitizer preserves rich tags & converts styled spans while stripping noise and publisher styles", () => {
+  const rawInline =
+    '<span style="font-family: Georgia; font-weight: 700; color: red;"><span style="font-style: italic">Question:</span></span> ' +
+    'Read <a href="/story/42" class="link" onclick="evil()" style="color:#00f"><strong>this</strong> <em>piece</em></a>, ' +
+    'or <a href="javascript:alert(1)">unsafe link</a>, with <font face="Comic Sans"><code>inlineCode()</code></font>, ' +
+    '<u>under</u>, <s>strike</s>, <sup>2</sup>, <sub>0</sub><script>alert(1)</script>' +
+    '<span class="sr-only">, external</span>!';
+
+  const cleaned = sanitizeInlineSemanticHtml(rawInline, "https://example.com/news/post");
+  assert.ok(cleaned.includes("<strong><em>Question:</em></strong>"));
+  assert.ok(cleaned.includes('<a href="https://example.com/story/42" data-external="1"><strong>this</strong> <em>piece</em></a>'));
+  assert.equal(cleaned.includes("javascript:"), false);
+  assert.ok(cleaned.includes("unsafe link"));
+  assert.ok(cleaned.includes("<code>inlineCode()</code>"));
+  assert.ok(cleaned.includes("<u>under</u>"));
+  assert.ok(cleaned.includes("<s>strike</s>"));
+  assert.ok(cleaned.includes("<sup>2</sup>"));
+  assert.ok(cleaned.includes("<sub>0</sub>"));
+  assert.equal(cleaned.includes("style="), false);
+  assert.equal(cleaned.includes("class="), false);
+  assert.equal(cleaned.includes("<font"), false);
+  assert.equal(cleaned.includes("<script"), false);
+  assert.equal(cleaned.includes(", external"), false);
+
+  // Combined bold + italic on a single <span> converts to nested <strong><em>...</em></strong>.
+  const combo = sanitizeInlineSemanticHtml(
+    '<span style="color:#111; font-weight: bold; font-style: italic;">Bold Italic Lead</span>'
+  );
+  assert.equal(combo, "<strong><em>Bold Italic Lead</em></strong>");
+
+  // Full semantic block sanitizer keeps block hierarchy and strips overlays/scripts/styles.
+  const rawBlock =
+    '<div class="article-body">' +
+    '<h2 id="sec-1" class="hed" style="font-size:40px">The Nightingale (March 19)</h2>' +
+    '<figure class="hero"><img src="https://cdn.example.com/pic.jpg" class="img" alt="Film still" /><figcaption class="cap">Image Credit: <em>Sony Pictures</em></figcaption></figure>' +
+    '<p class="graf"><span style="font-weight:600">Opening</span> paragraph with <em>emphasis</em>.</p>' +
+    '<blockquote class="pull">A memorable quote.</blockquote>' +
+    '<ul class="list"><li>First item</li><li>Second item</li></ul>' +
+    '<pre class="code">const x = 1;</pre>' +
+    '<div class="social-share-bar"><button>Share</button></div>' +
+    '<iframe src="https://ads.example.com"></iframe>' +
+    '<script>bad()</script>' +
+    '</div>';
+  const sanitized = sanitizeSemanticHtml(rawBlock, "https://example.com/");
+  assert.ok(sanitized.includes("<h2>The Nightingale (March 19)</h2>"));
+  assert.ok(sanitized.includes('<figure><img src="https://cdn.example.com/pic.jpg" alt="Film still" /><figcaption>Image Credit: <em>Sony Pictures</em></figcaption></figure>'));
+  assert.ok(sanitized.includes("<p><strong>Opening</strong> paragraph with <em>emphasis</em>.</p>"));
+  assert.ok(sanitized.includes("<blockquote>A memorable quote.</blockquote>"));
+  assert.ok(sanitized.includes("<ul><li>First item</li><li>Second item</li></ul>"));
+  assert.ok(sanitized.includes("<pre>const x = 1;</pre>"));
+  assert.equal(sanitized.includes("social-share"), false);
+  assert.equal(sanitized.includes("<iframe"), false);
+  assert.equal(sanitized.includes("<script"), false);
+  assert.equal(sanitized.includes("style="), false);
+  assert.equal(sanitized.includes("class="), false);
+  assert.equal(sanitized.includes("id="), false);
+
+  // Plain-text extraction preserves inline word integrity and breaks across block boundaries.
+  assert.equal(
+    extractPlainTextFromHtml("<h2>The Nightingale</h2><p>It was <em>un</em>believable.</p>"),
+    "The Nightingale It was unbelievable."
+  );
+});
+
+test("buildReaderDocumentHtml renders rich semantic formatting and crisp theme-aware CSS across AMOLED/Light/Sepia", () => {
+  const html = buildReaderDocumentHtml({
+    title: "Rich Editorial Test",
+    domain: "deadline.com",
+    wordCount: 600,
+    blocks: [
+      { type: "heading", level: 2, text: "The Nightingale (March 19)", blockKey: "h-2", legacyKey: "h2" },
+      { type: "heading", level: 3, text: "Cast & Crew", blockKey: "h-3", legacyKey: "h3" },
+      { type: "heading", level: 4, text: "Production Notes", blockKey: "h-4", legacyKey: "h4" },
+      {
+        type: "image",
+        src: "https://cdn.example.com/still.jpg",
+        alt: "Still",
+        caption: "Image Credit: Sony Pictures",
+        captionHtml: "Image Credit: <em>Sony Pictures</em>",
+        blockKey: "img-0",
+      },
+      {
+        type: "paragraph",
+        text: "Question: How did it happen? Read more here.",
+        html: '<strong><em>Question:</em></strong> How did it happen? <a href="https://deadline.com/story" data-external="1">Read more here.</a><script>evil()</script>',
+        blockKey: "p-0",
+        legacyKey: "p0",
+      },
+      {
+        type: "quote",
+        text: "A great quote with emphasis.",
+        html: "A great quote with <strong>emphasis</strong>.",
+        blockKey: "q-0",
+        legacyKey: "q0",
+      },
+      {
+        type: "list",
+        ordered: false,
+        text: "Alpha\nBeta",
+        items: [
+          { text: "Alpha", html: "<strong>Alpha</strong> item" },
+          { text: "Beta" },
+        ],
+        blockKey: "ul-0",
+        legacyKey: "ul0",
+      },
+      {
+        type: "code",
+        text: "console.log('hi');",
+        blockKey: "code-0",
+        legacyKey: "code0",
+      },
+      { type: "hr", blockKey: "hr-0" },
+    ],
+    style: BASE_STYLE,
+    highlights: [],
+  });
+
+  // Font synthesis + bold/italic/combo rules present
+  assert.ok(html.includes("font-synthesis: weight style;"));
+  assert.ok(html.includes("strong, b {"));
+  assert.ok(html.includes("em, i {"));
+  assert.ok(html.includes("strong em, em strong"));
+
+  // Theme-aware readable link accent on AMOLED (never jarring #0000EE)
+  const amoledTokens = getReaderWebViewThemeTokens("black");
+  assert.equal(amoledTokens.link.toLowerCase(), "#9cc5f0");
+  assert.ok(html.includes("--link-color: #9CC5F0;"));
+  assert.ok(html.includes("text-decoration-thickness: 1px;"));
+  assert.ok(html.includes("text-underline-offset: 2px;"));
+
+  // Semantic tags preserved and defense-in-depth script stripped
+  assert.ok(html.includes('<h2 class="pc-block pc-heading pc-h2"'));
+  assert.ok(html.includes('<h3 class="pc-block pc-heading pc-h3"'));
+  assert.ok(html.includes('<h4 class="pc-block pc-heading pc-h4"'));
+  assert.ok(html.includes('<figcaption class="pc-caption">Image Credit: <em>Sony Pictures</em></figcaption>'));
+  assert.ok(html.includes("<strong><em>Question:</em></strong>"));
+  assert.ok(html.includes('<a href="https://deadline.com/story" data-external="1">Read more here.</a>'));
+  assert.ok(html.includes('<blockquote class="pc-block pc-quote"'));
+  assert.ok(html.includes('<ul class="pc-list pc-ul"'));
+  assert.ok(html.includes("<li><strong>Alpha</strong> item</li>"));
+  assert.ok(html.includes('<pre class="pc-block pc-pre"'));
+  assert.ok(html.includes('<hr class="pc-hr"'));
+  assert.equal(html.includes("<script>evil()</script>"), false);
+  assert.ok(html.includes("border-left: 3px solid var(--quote-border);"));
+  assert.ok(html.includes("font-size: 0.85em;"));
+});
+
+test("buildReaderDocumentHtml does not promote raw wire-service alt strings into visible figcaption", () => {
+  const html = buildReaderDocumentHtml({
+    title: "Clean Caption Test",
+    domain: "variety.com",
+    wordCount: 300,
+    blocks: [
+      {
+        type: "image",
+        src: "https://variety.com/photo.jpg",
+        alt: "LOS ANGELES, CALIFORNIA - Actor attends the premiere (Photo by Wire Service / Getty Images)",
+        blockKey: "img-wire",
+      },
+      {
+        type: "image",
+        src: "https://variety.com/still.jpg",
+        alt: "A long descriptive alt text string exceeding ninety characters that describes the entire scene in raw wire format for screen readers only",
+        blockKey: "img-long-alt",
+      },
+      {
+        type: "image",
+        src: "https://variety.com/hero.jpg",
+        alt: "Raw wire credit / Getty Images",
+        caption: "Editorial caption",
+        blockKey: "img-cap",
+      },
+    ],
+    style: BASE_STYLE,
+    highlights: [],
+  });
+  assert.equal(html.includes('<figcaption class="pc-caption">LOS ANGELES'), false);
+  assert.equal(html.includes('<figcaption class="pc-caption">A long descriptive'), false);
+  assert.ok(html.includes('<figcaption class="pc-caption">Editorial caption</figcaption>'));
 });

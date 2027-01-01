@@ -6,12 +6,51 @@ import type {
   ReaderWidth,
 } from "@/features/reader/hooks/useReaderPreferences";
 
+function isWireServiceAltText(alt: string): boolean {
+  const trimmed = alt.trim();
+  if (!trimmed || trimmed === "Article image") {
+    return false;
+  }
+  if (trimmed.length > 90) {
+    return true;
+  }
+  return /\b(?:getty\s+images|shutterstock|ap\s+photo|associated\s+press|reuters|afp|wireimage|filmmagic|alamy|corbis|photo\s+by|courtesy\s+of|via\s+getty|epa-efe)\b/i.test(
+    trimmed
+  );
+}
+
+export type ReaderWebViewListItem = {
+  text: string;
+  html?: string;
+};
+
 export type ReaderWebViewBlock =
   | {
       type: "heading" | "paragraph" | "quote";
       text: string;
+      /** Optional pre-sanitized safe semantic inline HTML. */
+      html?: string;
+      level?: 2 | 3 | 4;
       blockKey: string;
       legacyKey: string;
+    }
+  | {
+      type: "list";
+      ordered?: boolean;
+      items: ReaderWebViewListItem[];
+      text: string;
+      blockKey: string;
+      legacyKey: string;
+    }
+  | {
+      type: "code";
+      text: string;
+      blockKey: string;
+      legacyKey: string;
+    }
+  | {
+      type: "hr";
+      blockKey: string;
     }
   | {
       type: "image";
@@ -20,6 +59,8 @@ export type ReaderWebViewBlock =
       poster?: string;
       mediaType?: "image" | "video";
       alt: string;
+      caption?: string;
+      captionHtml?: string;
       blockKey: string;
     };
 
@@ -73,6 +114,11 @@ export type ReaderWebViewThemeTokens = {
   background: string;
   text: string;
   muted: string;
+  link: string;
+  linkDecoration: string;
+  codeBg: string;
+  hrColor: string;
+  quoteBorder: string;
   isDark: boolean;
   highlightInk: string;
   tints: Record<HighlightColor, { background: string; border: string }>;
@@ -87,6 +133,11 @@ export function getReaderWebViewThemeTokens(
         background: "#F4ECD8",
         text: "#3B3023",
         muted: "#756550",
+        link: "#6B4C2A",
+        linkDecoration: "rgba(107, 76, 42, 0.45)",
+        codeBg: "rgba(59, 48, 35, 0.09)",
+        hrColor: "rgba(59, 48, 35, 0.18)",
+        quoteBorder: "rgba(117, 101, 80, 0.48)",
         isDark: false,
         highlightInk: "#1B1916",
         tints: {
@@ -101,6 +152,11 @@ export function getReaderWebViewThemeTokens(
         background: "#303234",
         text: "#ECE9E4",
         muted: "#B9B4AD",
+        link: "#9CC5F0",
+        linkDecoration: "rgba(156, 197, 240, 0.50)",
+        codeBg: "rgba(255, 255, 255, 0.10)",
+        hrColor: "rgba(236, 233, 228, 0.18)",
+        quoteBorder: "rgba(185, 180, 173, 0.50)",
         isDark: true,
         highlightInk: "#F6F3EC",
         tints: {
@@ -115,6 +171,11 @@ export function getReaderWebViewThemeTokens(
         background: "#000000",
         text: "#E8E5DD",
         muted: "rgba(232,229,221,0.58)",
+        link: "#9CC5F0",
+        linkDecoration: "rgba(156, 197, 240, 0.50)",
+        codeBg: "rgba(255, 255, 255, 0.11)",
+        hrColor: "rgba(232, 229, 221, 0.20)",
+        quoteBorder: "rgba(232, 229, 221, 0.36)",
         isDark: true,
         highlightInk: "#F6F3EC",
         tints: {
@@ -130,6 +191,11 @@ export function getReaderWebViewThemeTokens(
         background: "#FFFFFF",
         text: "#1B1B1B",
         muted: "#5D5A57",
+        link: "#2E5B9A",
+        linkDecoration: "rgba(46, 91, 154, 0.45)",
+        codeBg: "rgba(0, 0, 0, 0.06)",
+        hrColor: "rgba(27, 27, 27, 0.14)",
+        quoteBorder: "rgba(27, 27, 27, 0.28)",
         isDark: false,
         highlightInk: "#1B1916",
         tints: {
@@ -267,6 +333,70 @@ export function splitTextIntoLinkParts(text: string): TextLinkPart[] {
   return parts;
 }
 
+const RENDER_SAFE_INLINE_TAGS = new Set([
+  "strong",
+  "b",
+  "em",
+  "i",
+  "u",
+  "s",
+  "code",
+  "sup",
+  "sub",
+  "a",
+  "br",
+]);
+
+/**
+ * Defense-in-depth sanitizer run right before emitting pre-sanitized inline
+ * HTML into the WebView document so stale/crafted SQLite cache rows can never
+ * inject scripts, event handlers, inline publisher styles, or unsafe URLs.
+ */
+function sanitizeRichInlineForRender(rawHtml: string): string {
+  const tokenPattern = /<(\/?)([a-zA-Z][a-zA-Z0-9-]*)\b([^>]*)>|([^<]+)|</g;
+  const out: string[] = [];
+  let match: RegExpExecArray | null;
+  while ((match = tokenPattern.exec(rawHtml))) {
+    if (match[4] !== undefined) {
+      out.push(
+        match[4]
+          .replace(/&(?!(?:amp|lt|gt|quot|apos|#\d+|#x[0-9a-f]+);)/gi, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+      );
+      continue;
+    }
+    if (match[2] === undefined) {
+      out.push("&lt;");
+      continue;
+    }
+    const isClosing = match[1] === "/";
+    const tag = match[2].toLowerCase();
+    const attrs = match[3] ?? "";
+    if (!RENDER_SAFE_INLINE_TAGS.has(tag)) {
+      continue;
+    }
+    if (tag === "br") {
+      if (!isClosing) out.push("<br />");
+      continue;
+    }
+    if (isClosing) {
+      out.push(`</${tag}>`);
+      continue;
+    }
+    if (tag === "a") {
+      const hrefMatch = attrs.match(/\bhref\s*=\s*(?:"([^"]*)"|'([^']*)')/i);
+      const href = (hrefMatch?.[1] ?? hrefMatch?.[2] ?? "").trim();
+      if (/^https?:\/\//i.test(href)) {
+        out.push(`<a href="${escapeHtml(href.replace(/&amp;/gi, "&"))}" data-external="1">`);
+      }
+      continue;
+    }
+    out.push(`<${tag}>`);
+  }
+  return out.join("");
+}
+
 function renderInlineHtml(text: string): string {
   const parts = splitTextIntoLinkParts(text);
   let out = "";
@@ -285,6 +415,10 @@ function renderBlockHtml(
   block: ReaderWebViewBlock,
   reduceMotion = false
 ): string {
+  if (block.type === "hr") {
+    return `<hr class="pc-hr" data-block-key="${escapeHtml(block.blockKey)}" />`;
+  }
+
   if (block.type === "image") {
     if (!isSafeDisplayImageUri(block.src)) {
       return "";
@@ -294,10 +428,16 @@ function renderBlockHtml(
       block.fallbackSrc && isSafeDisplayImageUri(block.fallbackSrc)
         ? escapeHtml(block.fallbackSrc)
         : "";
-    const altText = block.alt && block.alt !== "Article image" ? block.alt : "";
-    const safeAlt = escapeHtml(block.alt || "Article image");
-    const captionHtml = altText
-      ? `<figcaption class="pc-caption">${escapeHtml(altText)}</figcaption>`
+    const captionInner = block.captionHtml
+      ? sanitizeRichInlineForRender(block.captionHtml)
+      : block.caption
+        ? escapeHtml(block.caption)
+        : block.alt && block.alt !== "Article image" && !isWireServiceAltText(block.alt)
+          ? escapeHtml(block.alt)
+          : "";
+    const safeAlt = escapeHtml(block.alt || block.caption || "Article image");
+    const captionHtml = captionInner
+      ? `<figcaption class="pc-caption">${captionInner}</figcaption>`
       : "";
     const isVideo =
       block.mediaType === "video" || isVideoMediaUrl(block.src);
@@ -313,10 +453,32 @@ function renderBlockHtml(
   }
 
   const attrs = `data-block-key="${escapeHtml(block.blockKey)}" data-legacy-key="${escapeHtml(block.legacyKey)}"`;
-  const inner = renderInlineHtml(block.text);
+
+  if (block.type === "list") {
+    const tag = block.ordered ? "ol" : "ul";
+    const itemsHtml = block.items
+      .map((item) => {
+        const itemInner = item.html
+          ? sanitizeRichInlineForRender(item.html)
+          : renderInlineHtml(item.text);
+        return `<li>${itemInner}</li>`;
+      })
+      .join("");
+    return `<${tag} class="pc-list pc-${tag}" ${attrs}>${itemsHtml}</${tag}>`;
+  }
+
+  if (block.type === "code") {
+    return `<pre class="pc-block pc-pre" ${attrs}><code>${escapeHtml(block.text)}</code></pre>`;
+  }
+
+  const inner = block.html
+    ? sanitizeRichInlineForRender(block.html)
+    : renderInlineHtml(block.text);
 
   if (block.type === "heading") {
-    return `<h2 class="pc-block pc-heading" ${attrs}>${inner}</h2>`;
+    const level: 2 | 3 | 4 =
+      block.level === 3 ? 3 : block.level === 4 ? 4 : 2;
+    return `<h${level} class="pc-block pc-heading pc-h${level}" ${attrs}>${inner}</h${level}>`;
   }
   if (block.type === "quote") {
     return `<blockquote class="pc-block pc-quote" ${attrs}>${inner}</blockquote>`;
@@ -328,8 +490,9 @@ export function buildCssVarsPayload(style: ReaderWebViewStyleConfig) {
   const tokens = getReaderWebViewThemeTokens(style.background);
   const pad = computeReaderSidePadding(style.width, style.viewportWidth);
   const bodyLineHeightPx = Math.round(style.fontSize * style.lineHeightMultiplier);
-  const headingFontSize = style.fontSize + 4;
-  const headingLineHeightPx = Math.round(headingFontSize * style.lineHeightMultiplier);
+  const h2Size = style.fontSize + 6;
+  const h3Size = style.fontSize + 3;
+  const h4Size = style.fontSize + 1;
   const titleFontSize = style.fontSize + 12;
   const titleLineHeightPx = Math.round(titleFontSize * 1.2);
   const safeVw = Math.max(240, Math.round(style.viewportWidth));
@@ -343,11 +506,22 @@ export function buildCssVarsPayload(style: ReaderWebViewStyleConfig) {
       "--bg": tokens.background,
       "--text": tokens.text,
       "--muted": tokens.muted,
+      "--link-color": tokens.link,
+      "--link-decoration": tokens.linkDecoration,
+      "--code-bg": tokens.codeBg,
+      "--hr-color": tokens.hrColor,
+      "--quote-border": tokens.quoteBorder,
       "--font-family": getReaderWebViewFontStack(style.font),
       "--font-size": `${style.fontSize}px`,
       "--line-height": `${bodyLineHeightPx}px`,
-      "--heading-size": `${headingFontSize}px`,
-      "--heading-line-height": `${headingLineHeightPx}px`,
+      "--heading-size": `${h2Size}px`,
+      "--heading-line-height": `${Math.round(h2Size * 1.25)}px`,
+      "--h2-size": `${h2Size}px`,
+      "--h2-line-height": `${Math.round(h2Size * 1.25)}px`,
+      "--h3-size": `${h3Size}px`,
+      "--h3-line-height": `${Math.round(h3Size * 1.28)}px`,
+      "--h4-size": `${h4Size}px`,
+      "--h4-line-height": `${Math.round(h4Size * 1.3)}px`,
       "--title-size": `${titleFontSize}px`,
       "--title-line-height": `${titleLineHeightPx}px`,
       "--paragraph-gap": `${style.paragraphSpacing}px`,
@@ -461,6 +635,7 @@ export function buildReaderDocumentHtml(
     background: var(--bg);
     color: var(--text);
     font-family: var(--font-family);
+    font-synthesis: weight style;
     overscroll-behavior: none;
     -webkit-text-size-adjust: 100%;
     -webkit-touch-callout: none;
@@ -614,23 +789,126 @@ export function buildReaderDocumentHtml(
     -webkit-user-select: text;
   }
   .pc-heading {
-    margin-top: 18px;
-    font-size: var(--heading-size);
-    line-height: var(--heading-line-height);
+    margin-top: 22px;
+    margin-bottom: 10px;
+    font-size: var(--h2-size);
+    line-height: var(--h2-line-height);
     font-weight: 700;
+    letter-spacing: -0.2px;
     text-align: left;
     break-after: avoid;
     -webkit-column-break-after: avoid;
     break-inside: avoid;
     -webkit-column-break-inside: avoid;
   }
+  .pc-h2 {
+    margin-top: 24px;
+    margin-bottom: 10px;
+    font-size: var(--h2-size);
+    line-height: var(--h2-line-height);
+  }
+  .pc-h3 {
+    margin-top: 20px;
+    margin-bottom: 8px;
+    font-size: var(--h3-size);
+    line-height: var(--h3-line-height);
+  }
+  .pc-h4 {
+    margin-top: 16px;
+    margin-bottom: 6px;
+    font-size: var(--h4-size);
+    line-height: var(--h4-line-height);
+  }
   .pc-quote {
     font-style: italic;
+    color: var(--muted);
     margin-left: var(--pad-left);
     margin-right: var(--pad-right);
     padding-left: 16px;
     padding-right: 0;
-    border-left: 2px solid var(--muted);
+    border-left: 3px solid var(--quote-border);
+  }
+  .pc-list {
+    margin: 0 0 var(--paragraph-gap) 0;
+    padding-left: calc(var(--pad-left) + 22px);
+    padding-right: var(--pad-right);
+    font-family: var(--font-family);
+    font-size: var(--font-size);
+    line-height: var(--line-height);
+    font-synthesis: weight style;
+    color: var(--text);
+    text-align: left;
+    user-select: text;
+    -webkit-user-select: text;
+  }
+  .pc-list li {
+    margin: 0 0 8px 0;
+    padding-left: 2px;
+    overflow-wrap: break-word;
+  }
+  .pc-list li:last-child {
+    margin-bottom: 0;
+  }
+  strong, b {
+    font-weight: 700;
+  }
+  em, i {
+    font-style: italic;
+  }
+  strong em, em strong, b i, i b, strong i, i strong, b em, em b {
+    font-weight: 700;
+    font-style: italic;
+  }
+  u {
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 2px;
+  }
+  s {
+    text-decoration: line-through;
+  }
+  sup, sub {
+    font-size: 0.75em;
+    line-height: 0;
+    position: relative;
+    vertical-align: baseline;
+  }
+  sup {
+    top: -0.45em;
+  }
+  sub {
+    bottom: -0.2em;
+  }
+  code {
+    font-family: "JetBrains Mono", "Roboto Mono", ui-monospace, monospace;
+    font-size: 0.88em;
+    background: var(--code-bg);
+    padding: 1px 5px;
+    border-radius: 5px;
+  }
+  .pc-pre {
+    font-family: "JetBrains Mono", "Roboto Mono", ui-monospace, monospace;
+    font-size: 0.85em;
+    line-height: 1.48;
+    background: var(--code-bg);
+    margin: 0 var(--pad-right) var(--paragraph-gap) var(--pad-left);
+    padding: 12px 14px;
+    border-radius: 10px;
+    overflow-x: auto;
+    white-space: pre-wrap;
+    word-break: break-word;
+    text-align: left;
+  }
+  .pc-pre code {
+    background: none;
+    padding: 0;
+    border-radius: 0;
+    font-size: inherit;
+  }
+  .pc-hr {
+    border: none;
+    border-top: 1px solid var(--hr-color);
+    margin: 22px var(--pad-right) 22px var(--pad-left);
   }
   .pc-figure {
     margin: 0 0 var(--paragraph-gap) 0;
@@ -653,24 +931,27 @@ export function buildReaderDocumentHtml(
     pointer-events: auto;
   }
   .pc-caption {
-    margin-top: 8px;
+    margin: 8px 0 0 0;
     font-family: var(--font-family);
-    font-size: 11px;
-    line-height: 16px;
+    font-size: 0.85em;
+    line-height: 1.4;
+    font-synthesis: weight style;
     color: var(--muted);
     user-select: none;
     -webkit-user-select: none;
   }
   #article-body ::selection,
   .pc-block ::selection,
-  .pc-block::selection {
+  .pc-block::selection,
+  .pc-list ::selection {
     background: var(--sel-bg);
     color: var(--sel-ink);
   }
   a {
-    color: var(--text);
+    color: var(--link-color);
     text-decoration: underline;
-    text-decoration-color: var(--muted);
+    text-decoration-thickness: 1px;
+    text-decoration-color: var(--link-decoration);
     text-underline-offset: 2px;
   }
   mark.pc-hl,

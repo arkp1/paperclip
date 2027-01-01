@@ -400,6 +400,36 @@ export function paginate(
       continue;
     }
 
+    if (originalBlock.type === "hr") {
+      const gap = hasPriorChild ? paragraphSpacing : 0;
+      const hrHeight = 24;
+      if (current.length > 0 && usedHeight + gap + hrHeight > usableHeight) {
+        pushPage();
+      }
+      const finalGap = hasPriorChild ? paragraphSpacing : 0;
+      current.push(originalBlock);
+      usedHeight += finalGap + hrHeight;
+      hasPriorChild = true;
+      continue;
+    }
+
+    if (originalBlock.type === "list" || originalBlock.type === "code") {
+      const lines = Math.max(
+        1,
+        estimateWrappedLineCount(originalBlock.text, unitsPerLine, isMonospace || originalBlock.type === "code")
+      );
+      const blockHeight = lines * lineHeight + (originalBlock.type === "code" ? 24 : 0);
+      const gap = hasPriorChild ? paragraphSpacing : 0;
+      if (current.length > 0 && usedHeight + gap + blockHeight > usableHeight) {
+        pushPage();
+      }
+      const finalGap = hasPriorChild ? paragraphSpacing : 0;
+      current.push(originalBlock);
+      usedHeight += finalGap + blockHeight;
+      hasPriorChild = true;
+      continue;
+    }
+
     const activeUnitsPerLine =
       originalBlock.type === "quote" ? quoteUnitsPerLine : unitsPerLine;
     const baseOffset = originalBlock.sourceOffset ?? 0;

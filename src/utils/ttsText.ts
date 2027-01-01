@@ -134,8 +134,37 @@ function looksLikeCodeBlock(text: string): boolean {
   return codeLikeLines.length >= 3 && text.length >= 80;
 }
 
+function stripHtmlForSpeech(input: string): string {
+  if (!input || input.indexOf("<") === -1) {
+    return input;
+  }
+  if (!/<\/?(?:[a-z][a-z0-9]*)\b[^>]*>/i.test(input)) {
+    return input;
+  }
+  return input
+    .replace(/<(script|style)(?=\s|>)[\s\S]*?<\/\1\s*>/gi, " ")
+    .replace(/<br\s*\/?>/gi, " ")
+    .replace(/<hr\s*\/?>/gi, ". ")
+    // Insert a clean sentence/space boundary after block tags so headings and
+    // adjacent paragraphs/quotes/list items are never glued together.
+    .replace(
+      /([^\s.!?…:;—–-])\s*<\/(?:h[1-6]|p|blockquote|li|figcaption|pre|div|tr)\s*>/gi,
+      "$1. "
+    )
+    .replace(
+      /<\/(?:h[1-6]|p|blockquote|li|ul|ol|figcaption|pre|figure|div|tr)\s*>/gi,
+      " "
+    )
+    .replace(
+      /<(?:h[1-6]|p|blockquote|li|ul|ol|figcaption|pre|figure|div|tr)(?=\s|>|\/)[^>]*>/gi,
+      " "
+    )
+    .replace(/<[^>]+>/g, "");
+}
+
 /**
  * Cleans article text for natural TTS speech:
+ * - Strips any raw HTML tags while inserting clean breaks across block tags
  * - Replaces fenced/long code blocks with "Code block skipped."
  * - Converts raw http(s) URLs to their clean domain
  * - Strips citation/footnote brackets like [1], [23], [edit]
@@ -147,7 +176,7 @@ export function cleanSpeechText(raw: string): string {
     return "";
   }
 
-  let text = decodeHtmlEntities(raw);
+  let text = decodeHtmlEntities(stripHtmlForSpeech(raw));
 
   // Replace fenced code blocks (``` ... ``` or ~~~ ... ~~~).
   text = text.replace(/```[\s\S]*?```/g, " Code block skipped. ");

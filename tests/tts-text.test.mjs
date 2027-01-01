@@ -159,6 +159,21 @@ test("sortAndFilterVoices surfaces preferred locale and Enhanced voices first", 
   assert.equal(preferred.some((v) => v.identifier === "fr-fr-std"), false);
 });
 
+test("cleanSpeechText inserts clean breaks across block tags and strips inline HTML", () => {
+  const htmlInput =
+    "<h2>The Nightingale</h2><p>It was an <strong><em>unforgettable</em></strong> night</p><blockquote>We kept rolling</blockquote><ul><li>Scene one</li><li>Scene two</li></ul>";
+  const cleaned = cleanSpeechText(htmlInput);
+  assert.equal(cleaned.includes("<"), false);
+  assert.equal(cleaned.includes(">"), false);
+  assert.equal(
+    cleaned,
+    "The Nightingale. It was an unforgettable night. We kept rolling. Scene one. Scene two."
+  );
+
+  // Generic comparison operators must remain intact (not treated as HTML).
+  assert.equal(cleanSpeechText("Score was 5 < 10 and 20 > 15."), "Score was 5 < 10 and 20 > 15.");
+});
+
 test("Reader WebView HTML includes isolated TTS highlight bridge and dynamic bottom padding", () => {
   const html = buildReaderDocumentHtml({
     title: "TTS Test",
