@@ -128,16 +128,15 @@ test("resolves complete Light, Dark, and AMOLED tonal tokens for all 12 presets"
       assert.match(tone.border, /^rgba\(/);
       cards.add(tone.card);
 
-      // Strong legibility for folder titles (WCAG AA across all modes)
-      // and icon chips (matching the restored original card brightness profile).
+      // Strong legibility for folder titles (WCAG AAA) and icon ink (WCAG AA/UI)
+      // across Light, Dark, and AMOLED editorial glass surfaces.
       assert.ok(
-        contrastRatio(mode.titleInk, tone.pocket) >= 4.5,
+        contrastRatio(mode.titleInk, tone.pocket) >= 7,
         `${mode.name}.${key} title contrast too low`
       );
       assert.ok(
-        contrastRatio(tone.icon, tone.iconContainer) >=
-          (mode.scheme === "light" ? 4.0 : 1.9),
-        `${mode.name}.${key} icon chip contrast too low`
+        contrastRatio(tone.icon, tone.pocket) >= 3.8,
+        `${mode.name}.${key} icon ink contrast too low`
       );
     }
     // Every preset yields a distinct card backplate in each mode

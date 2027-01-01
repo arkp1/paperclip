@@ -60,34 +60,25 @@ export function folderTone(
   const checkInk = folderSwatches[resolvedKey].foreground;
   const isAmoled = isAmoledColor(appBackground);
 
-  // Derive soft pastel card seed matching the original PeekingFolderCard
-  // brightness/saturation profile across Light, Dark, and AMOLED modes.
-  const cardBgSeed = mixHex("#FFFFFF", anchor, 0.36);
-  const cardFgSeed = mixHex(anchor, "#141118", 0.52);
-
   if (scheme === "dark") {
     const darkSurface = surfaceContainer ?? DARK_SURFACE_BASE.surfaceContainer;
-    const recessedBase = isAmoled
-      ? "#0F1012"
-      : mixHex(darkSurface, "#000000", 0.24);
-    const liftedBase = isAmoled
-      ? "#17181B"
-      : mixHex(darkSurface, "#FFFFFF", 0.05);
-    const richFlap = mixHex(cardBgSeed, cardFgSeed, 0.32);
-    const richPocket = mixHex(cardBgSeed, cardFgSeed, 0.35);
+    const backBase = isAmoled ? "#0D0E10" : darkSurface;
+    const pocketBase = isAmoled ? "#0B0C0E" : mixHex(darkSurface, "#000000", 0.14);
+    const chipBase = isAmoled ? "#121316" : mixHex(darkSurface, "#FFFFFF", 0.04);
 
-    const card = mixHex(recessedBase, richFlap, isAmoled ? 0.56 : 0.58);
-    const pocket = mixHex(liftedBase, richPocket, isAmoled ? 0.44 : 0.42);
-    const iconContainer = mixHex(cardBgSeed, cardFgSeed, 0.42);
-    const icon = mixHex("#FFFFFF", cardBgSeed, 0.55);
+    // Rich, jewel-toned dark backplate (~34% anchor) with calm frosted pocket (~20%).
+    const card = mixHex(backBase, anchor, 0.34);
+    const pocket = mixHex(pocketBase, anchor, 0.2);
+    const iconContainer = mixHex(chipBase, anchor, 0.28);
+    const icon = mixHex(anchor, "#FFFFFF", isAmoled ? 0.45 : 0.42);
 
     const result: FolderTone = {
       card,
       pocket,
       border: isAmoled
-        ? "rgba(255, 255, 255, 0.09)"
+        ? "rgba(255, 255, 255, 0.10)"
         : "rgba(255, 255, 255, 0.08)",
-      shadow: "rgba(0, 0, 0, 0.35)",
+      shadow: "rgba(0, 0, 0, 0.38)",
       iconContainer,
       icon,
       backFlap: mixHex(anchor, "#000000", isAmoled ? 0.24 : 0.2),
@@ -102,8 +93,10 @@ export function folderTone(
     return result;
   }
 
-  // Light mode (#FFFFFF canvas) — restored original swatch-matched brightness
-  // & saturation profile for backplate, frosted pocket, and icon badge.
+  // Light mode (#FFFFFF canvas) — rich, saturated backplate & pocket matching
+  // the previous vivid folder brightness profile (no pale wash-out).
+  const cardBgSeed = mixHex("#FFFFFF", anchor, 0.36);
+  const cardFgSeed = mixHex(anchor, "#141118", 0.52);
   const card = mixHex(cardBgSeed, cardFgSeed, 0.16);
   const pocket = mixHex("#FFFFFF", cardBgSeed, 0.72);
   const iconContainer = mixHex(cardBgSeed, cardFgSeed, 0.06);

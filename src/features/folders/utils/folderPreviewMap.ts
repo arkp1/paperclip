@@ -182,8 +182,9 @@ export function resolveFolderPreviewPaths(
  * Formats secondary metadata inside a peeking folder pocket:
  *   - Private & masked count -> "Locked"
  *   - 0 items -> "Empty"
- *   - N items with unread -> "5 saved · 2 unread"
- *   - N items, 0 unread -> "5 saved"
+ *   - 1 item -> "1 link" / "1 link · 1 unread"
+ *   - N items with unread -> "5 links · 2 unread"
+ *   - N items, 0 unread -> "5 links"
  */
 export function formatFolderPocketMeta(
   totalCount: number | null | undefined,
@@ -197,12 +198,13 @@ export function formatFolderPocketMeta(
   if (total === 0) {
     return "Empty";
   }
+  const unit = total === 1 ? "link" : "links";
   const unread =
     typeof unreadCount === "number" && unreadCount > 0
       ? Math.min(total, unreadCount)
       : 0;
   if (unread > 0) {
-    return `${total} saved · ${unread} unread`;
+    return `${total} ${unit} · ${unread} unread`;
   }
-  return `${total} saved`;
+  return `${total} ${unit}`;
 }

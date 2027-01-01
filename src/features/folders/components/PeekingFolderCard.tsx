@@ -26,6 +26,7 @@ import { AppText } from "@/shared/ui/AppText";
 import { ExpressivePressable } from "@/shared/ui/ExpressivePressable";
 import { MaterialCommunityIcons } from "@/shared/ui/icons";
 import type { MenuAnchor } from "@/shared/ui/MenuAnchor";
+import { haptics } from "@/shared/utils/haptics";
 import {
   defaultFolderColorKey,
   folderColors,
@@ -97,19 +98,19 @@ const VARIANT_METRICS: Record<PeekingFolderVariant, VariantMetrics> = {
     pocketHeight: 72,
     creaseHeight: 7,
     thumbRadius: 12,
-    singleTop: 17,
-    pairFrontTop: 21,
-    pairBackTop: 23,
-    triSideTop: 22,
-    triCenterTop: 19,
-    badgeSize: 26,
-    badgeRadius: 8,
-    badgeIconSize: 15,
-    pocketPadX: 13,
-    pocketPadTop: 12,
+    singleTop: 12,
+    pairFrontTop: 15,
+    pairBackTop: 17,
+    triSideTop: 16,
+    triCenterTop: 13,
+    badgeSize: 16,
+    badgeRadius: 0,
+    badgeIconSize: 16,
+    pocketPadX: 14,
+    pocketPadTop: 13,
     pocketPadBottom: 12,
-    rowGap: 6,
-    titleGap: 8,
+    rowGap: 4.5,
+    titleGap: 7,
     titleFontSize: 15,
     titleLineHeight: 19,
     metaFontSize: 12,
@@ -119,7 +120,7 @@ const VARIANT_METRICS: Record<PeekingFolderVariant, VariantMetrics> = {
     emptySpreadX: 15,
     emptyWidthRatio: 0.36,
     emptyHeight: 74,
-    emptyFrontTop: 19,
+    emptyFrontTop: 15,
     compactWidth: 156,
   },
   compact: {
@@ -133,18 +134,18 @@ const VARIANT_METRICS: Record<PeekingFolderVariant, VariantMetrics> = {
     pocketHeight: 68,
     creaseHeight: 6,
     thumbRadius: 10,
-    singleTop: 13,
-    pairFrontTop: 17,
-    pairBackTop: 19,
-    triSideTop: 18,
-    triCenterTop: 15,
-    badgeSize: 24,
-    badgeRadius: 7,
-    badgeIconSize: 14,
+    singleTop: 9,
+    pairFrontTop: 12,
+    pairBackTop: 14,
+    triSideTop: 13,
+    triCenterTop: 10,
+    badgeSize: 16,
+    badgeRadius: 0,
+    badgeIconSize: 16,
     pocketPadX: 12,
-    pocketPadTop: 11,
+    pocketPadTop: 12,
     pocketPadBottom: 11,
-    rowGap: 6,
+    rowGap: 4,
     titleGap: 7,
     titleFontSize: 14,
     titleLineHeight: 17.5,
@@ -155,13 +156,13 @@ const VARIANT_METRICS: Record<PeekingFolderVariant, VariantMetrics> = {
     emptySpreadX: 13,
     emptyWidthRatio: 0.36,
     emptyHeight: 66,
-    emptyFrontTop: 16,
+    emptyFrontTop: 12,
     compactWidth: 156,
   },
 };
 
-const FROSTED_BLUR_RADIUS = 20;
-const BLURRED_SLIP_OPACITY = 0.32;
+const FROSTED_BLUR_RADIUS = 28;
+const BLURRED_SLIP_OPACITY = 0.24;
 
 const PEEK_SIDE_MARGIN = 14;
 const SINGLE_ANGLE_DEG = -1.5;
@@ -202,12 +203,13 @@ type PocketPalette = {
   sleeveTopOpacity: number;
   sleeveMidOpacity: number;
   sleeveBottomOpacity: number;
+  topRimColor: string;
   sheenTopOpacity: number;
   sheenHeight: number;
   outerHairline: string;
   creaseOpacity: number;
-  badgeBg: string;
   badgeInk: string;
+  metaInk: string;
   paperFill: string;
   paperSecondaryFill: string;
   paperBorder: string;
@@ -217,6 +219,7 @@ type PocketPalette = {
   slipAccent: string;
   slipLine: string;
   thumbBorder: string;
+  rearVeilColor: string;
   thumbPlaceholder: string;
   privacySlipFill: string;
   privacySlipBorder: string;
@@ -403,9 +406,6 @@ function PeekingFolderCardComponent({
       theme.colors.surfaceContainer
     );
     const anchor = (folderColors[colorKey] ?? folderColors[defaultFolderColorKey]).anchor;
-    const cardBgSeed = mixHex("#FFFFFF", anchor, 0.36);
-    const cardFgSeed = mixHex(anchor, "#141118", 0.52);
-    const richPocket = mixHex(cardBgSeed, cardFgSeed, 0.35);
 
     if (isDark) {
       const baseSurface = isAmoled ? "#141518" : theme.colors.surfaceContainer;
@@ -423,35 +423,34 @@ function PeekingFolderCardComponent({
       return {
         backSleeve,
         frontPocket,
-        sleeveTopOpacity: isAmoled ? 0.6 : 0.58,
-        sleeveMidOpacity: isAmoled ? 0.87 : 0.86,
-        sleeveBottomOpacity: isAmoled ? 0.93 : 0.92,
-        sheenTopOpacity: 0,
-        sheenHeight: 14,
+        sleeveTopOpacity: isAmoled ? 0.62 : 0.6,
+        sleeveMidOpacity: isAmoled ? 0.9 : 0.88,
+        sleeveBottomOpacity: isAmoled ? 0.97 : 0.96,
+        topRimColor: isAmoled
+          ? "rgba(255, 255, 255, 0.22)"
+          : "rgba(255, 255, 255, 0.20)",
+        sheenTopOpacity: isAmoled ? 0.08 : 0.06,
+        sheenHeight: 10,
         outerHairline: isAmoled
-          ? "rgba(255, 255, 255, 0.09)"
+          ? "rgba(255, 255, 255, 0.10)"
           : "rgba(255, 255, 255, 0.08)",
-        creaseOpacity: isAmoled ? 0.28 : 0.2,
-        badgeBg: hexToRgba(
-          folderTonal
-            ? tone.iconContainer
-            : mixHex(frontPocket, tone.frontPocket, 0.36),
-          0.92
-        ),
+        creaseOpacity: isAmoled ? 0.24 : 0.18,
         badgeInk: tone.icon,
-        paperFill: isAmoled ? "#24262A" : mixHex(baseSurface, "#FFFFFF", 0.12),
+        metaInk: hexToRgba(theme.colors.onSurface, 0.6),
+        paperFill: isAmoled ? "#222428" : mixHex(baseSurface, "#FFFFFF", 0.12),
         paperSecondaryFill: isAmoled
-          ? "#1B1D21"
+          ? "#1A1C20"
           : mixHex(baseSurface, "#FFFFFF", 0.08),
         paperBorder: "rgba(255, 255, 255, 0.12)",
         paperLine: "rgba(255, 255, 255, 0.16)",
         slipFill: isAmoled
-          ? mixHex("#1E2024", richPocket, 0.22)
-          : mixHex(baseSurface, richPocket, 0.2),
+          ? mixHex("#16181B", anchor, 0.14)
+          : mixHex(baseSurface, anchor, 0.14),
         slipBorder: "rgba(255, 255, 255, 0.12)",
-        slipAccent: hexToRgba(cardBgSeed, 0.55),
-        slipLine: hexToRgba(cardBgSeed, 0.34),
-        thumbBorder: "rgba(255, 255, 255, 0.12)",
+        slipAccent: hexToRgba(anchor, 0.55),
+        slipLine: hexToRgba(anchor, 0.34),
+        thumbBorder: "rgba(255, 255, 255, 0.14)",
+        rearVeilColor: "rgba(0, 0, 0, 0.22)",
         thumbPlaceholder: isAmoled
           ? "#1F2024"
           : mixHex(baseSurface, "#FFFFFF", 0.08),
@@ -463,7 +462,7 @@ function PeekingFolderCardComponent({
       };
     }
 
-    // Light mode (#FFFFFF canvas) — restored bright, swatch-matched backplate & pocket
+    // Light mode (#FFFFFF canvas) — matte vellum frosted glass & calm editorial palette
     const backSleeve = folderTonal
       ? tone.card
       : mixHex(theme.colors.surfaceContainer, "#C9CCD3", 0.28);
@@ -472,34 +471,29 @@ function PeekingFolderCardComponent({
     return {
       backSleeve,
       frontPocket,
-      sleeveTopOpacity: 0.6,
-      sleeveMidOpacity: 0.84,
-      sleeveBottomOpacity: 0.9,
-      sheenTopOpacity: 0,
-      sheenHeight: 16,
-      outerHairline: "rgba(0, 0, 0, 0.06)",
-      creaseOpacity: 0.06,
-      badgeBg: hexToRgba(
-        folderTonal
-          ? tone.iconContainer
-          : mixHex("#FFFFFF", tone.frontPocket, 0.42),
-        0.94
-      ),
+      sleeveTopOpacity: 0.64,
+      sleeveMidOpacity: 0.9,
+      sleeveBottomOpacity: 0.97,
+      topRimColor: "rgba(255, 255, 255, 0.92)",
+      sheenTopOpacity: 0.28,
+      sheenHeight: 10,
+      outerHairline: "rgba(0, 0, 0, 0.05)",
+      creaseOpacity: 0.05,
       badgeInk: tone.icon,
+      metaInk: hexToRgba(theme.colors.onSurface, 0.6),
       paperFill: "#F5F2EA",
       paperSecondaryFill: "#EBE7DD",
-      paperBorder: "rgba(0, 0, 0, 0.08)",
-      paperLine: "rgba(60, 52, 42, 0.14)",
-      slipFill: folderTonal
-        ? mixHex("#FFFFFF", tone.frontPocket, 0.14)
-        : "#F3F2EF",
-      slipBorder: "rgba(255, 255, 255, 0.85)",
-      slipAccent: hexToRgba(tone.icon, 0.38),
-      slipLine: hexToRgba(tone.icon, 0.2),
-      thumbBorder: "rgba(255, 255, 255, 0.85)",
+      paperBorder: "rgba(0, 0, 0, 0.06)",
+      paperLine: "rgba(60, 52, 42, 0.13)",
+      slipFill: folderTonal ? mixHex("#FFFFFF", anchor, 0.1) : "#F3F2EF",
+      slipBorder: "rgba(0, 0, 0, 0.06)",
+      slipAccent: hexToRgba(tone.icon, 0.36),
+      slipLine: hexToRgba(tone.icon, 0.18),
+      thumbBorder: "rgba(255, 255, 255, 0.45)",
+      rearVeilColor: "rgba(0, 0, 0, 0.10)",
       thumbPlaceholder: "#EAE6DC",
       privacySlipFill: "#E8EBF0",
-      privacySlipBorder: "rgba(44, 53, 70, 0.12)",
+      privacySlipBorder: "rgba(44, 53, 70, 0.10)",
       privacyLockColor: "#4B5567",
     };
   }, [
@@ -686,6 +680,7 @@ function PeekingFolderCardComponent({
             translateX={pairSpreadX}
             rotateDeg={PAIR_ANGLE_DEG}
             zIndex={1}
+            isRear
             palette={palette}
             isDark={isDark}
             blurred={blurred}
@@ -717,6 +712,7 @@ function PeekingFolderCardComponent({
           translateX={-triSpreadX}
           rotateDeg={-TRI_SIDE_ANGLE_DEG}
           zIndex={1}
+          isRear
           palette={palette}
           isDark={isDark}
           blurred={blurred}
@@ -730,6 +726,7 @@ function PeekingFolderCardComponent({
           translateX={triSpreadX}
           rotateDeg={TRI_SIDE_ANGLE_DEG}
           zIndex={2}
+          isRear
           palette={palette}
           isDark={isDark}
           blurred={blurred}
@@ -760,22 +757,14 @@ function PeekingFolderCardComponent({
     if (!onMore) {
       return undefined;
     }
-    return (event: { nativeEvent: { pageX: number; pageY: number } }) =>
+    return (event: { nativeEvent: { pageX: number; pageY: number } }) => {
+      haptics.light();
       onMore(folder, {
         x: event.nativeEvent.pageX,
         y: event.nativeEvent.pageY,
       });
+    };
   }, [folder, onMore]);
-
-  const handleMorePress = useCallback(
-    (event: { nativeEvent: { pageX: number; pageY: number } }) => {
-      onMore?.(folder, {
-        x: event.nativeEvent.pageX,
-        y: event.nativeEvent.pageY,
-      });
-    },
-    [folder, onMore]
-  );
 
   return (
     <Animated.View
@@ -946,7 +935,7 @@ function PeekingFolderCardComponent({
                     stopOpacity={palette.sleeveTopOpacity}
                   />
                   <Stop
-                    offset="0.5"
+                    offset="0.42"
                     stopColor={palette.frontPocket}
                     stopOpacity={palette.sleeveMidOpacity}
                   />
@@ -979,27 +968,23 @@ function PeekingFolderCardComponent({
                 height={palette.sheenHeight}
                 fill={`url(#${sheenGradientId})`}
               />
+              <Rect
+                x="0"
+                y="0"
+                width={cardWidth}
+                height={1}
+                fill={palette.topRimColor}
+              />
             </Svg>
           </View>
 
           <View style={[styles.pocketHeaderRow, { gap: metrics.titleGap }]}>
-            <View
-              style={[
-                styles.iconBadge,
-                {
-                  width: metrics.badgeSize,
-                  height: metrics.badgeSize,
-                  borderRadius: metrics.badgeRadius,
-                  backgroundColor: palette.badgeBg,
-                },
-              ]}
-            >
-              <MaterialCommunityIcons
-                name={badgeIconName}
-                size={metrics.badgeIconSize}
-                color={palette.badgeInk}
-              />
-            </View>
+            <MaterialCommunityIcons
+              name={badgeIconName}
+              size={metrics.badgeIconSize}
+              color={palette.badgeInk}
+              style={styles.bareIcon}
+            />
 
             <AppText
               numberOfLines={1}
@@ -1020,40 +1005,16 @@ function PeekingFolderCardComponent({
               <MaterialCommunityIcons
                 name="lock-outline"
                 size={variant === "compact" ? 12 : 13}
-                color={theme.colors.onSurfaceVariant}
+                color={palette.metaInk}
                 style={styles.lockGlyph}
               />
-            ) : null}
-
-            {variant === "grid" && onMore ? (
-              <ExpressivePressable
-                accessibilityRole="button"
-                accessibilityLabel={`More actions for ${folder.name}`}
-                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-                rippleVariant="circular"
-                onPress={handleMorePress}
-                style={[
-                  styles.moreButton,
-                  {
-                    width: metrics.moreSize,
-                    height: metrics.moreSize,
-                    borderRadius: metrics.moreSize / 2,
-                  },
-                ]}
-              >
-                <MaterialCommunityIcons
-                  name="dots-vertical"
-                  size={metrics.moreIconSize}
-                  color={theme.colors.onSurfaceVariant}
-                />
-              </ExpressivePressable>
             ) : null}
           </View>
 
           <AppText
             numberOfLines={1}
             ellipsizeMode="tail"
-            color={theme.colors.onSurfaceVariant}
+            color={palette.metaInk}
             style={[
               styles.meta,
               {
@@ -1095,6 +1056,7 @@ const PeekingCardSlot = memo(function PeekingCardSlot({
   translateX,
   rotateDeg,
   zIndex,
+  isRear = false,
   palette,
   isDark,
   blurred,
@@ -1107,6 +1069,7 @@ const PeekingCardSlot = memo(function PeekingCardSlot({
   translateX: number;
   rotateDeg: number;
   zIndex: number;
+  isRear?: boolean;
   palette: PocketPalette;
   isDark: boolean;
   blurred: boolean;
@@ -1120,16 +1083,24 @@ const PeekingCardSlot = memo(function PeekingCardSlot({
       aspectRatio: 1,
       top,
       borderRadius: radius,
-      borderWidth: blurred ? 0 : 1.5,
+      borderWidth: blurred ? 0 : 0.75,
       borderColor: uri ? palette.thumbBorder : palette.slipBorder,
       backgroundColor: uri ? palette.thumbPlaceholder : palette.slipFill,
       opacity: !uri && blurred ? BLURRED_SLIP_OPACITY : 1,
       zIndex,
       shadowColor: "#000000",
-      shadowOpacity: blurred ? 0 : isDark ? 0.36 : 0.14,
-      shadowRadius: blurred ? 0 : 4,
-      shadowOffset: { width: 0, height: blurred ? 0 : 2 },
-      elevation: blurred ? 0 : isDark ? 1 : 2,
+      shadowOpacity: blurred
+        ? 0
+        : isRear
+          ? isDark
+            ? 0.22
+            : 0.08
+          : isDark
+            ? 0.42
+            : 0.18,
+      shadowRadius: blurred ? 0 : isRear ? 3 : 6,
+      shadowOffset: { width: 0, height: blurred ? 0 : isRear ? 1 : 3 },
+      elevation: blurred ? 0 : isRear ? 1 : isDark ? 2 : 4,
       transform: [{ translateX }, { rotate: `${rotateDeg}deg` }],
     },
   ];
@@ -1147,6 +1118,15 @@ const PeekingCardSlot = memo(function PeekingCardSlot({
           style={styles.thumbImage}
           onError={() => onError(uri)}
         />
+        {isRear && !blurred ? (
+          <View
+            pointerEvents="none"
+            style={[
+              StyleSheet.absoluteFill,
+              { backgroundColor: palette.rearVeilColor },
+            ]}
+          />
+        ) : null}
       </View>
     );
   }
@@ -1405,25 +1385,16 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
   },
-  iconBadge: {
-    alignItems: "center",
-    justifyContent: "center",
+  bareIcon: {
     flexShrink: 0,
   },
   lockGlyph: {
-    opacity: 0.78,
-    flexShrink: 0,
-  },
-  moreButton: {
-    marginRight: -4,
-    backgroundColor: "transparent",
-    alignItems: "center",
-    justifyContent: "center",
+    opacity: 0.72,
     flexShrink: 0,
   },
   title: {
     flex: 1,
-    fontWeight: "700",
+    fontWeight: "600",
     letterSpacing: -0.2,
     includeFontPadding: false,
   },

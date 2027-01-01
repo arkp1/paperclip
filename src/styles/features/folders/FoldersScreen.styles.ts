@@ -1,6 +1,6 @@
 import { StyleSheet } from "react-native";
 
-import { shapes, spacing } from "@/theme";
+import { spacing } from "@/theme";
 
 export const styles = StyleSheet.create({
   listContent: {
@@ -22,40 +22,11 @@ export const styles = StyleSheet.create({
   titleBar: {
     paddingHorizontal: spacing[4],
     paddingTop: spacing[4],
-    paddingBottom: spacing[2],
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: spacing[3],
-  },
-  titleRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing[2],
+    paddingBottom: spacing[3],
   },
   screenTitle: {
     fontWeight: "700",
     letterSpacing: -0.4,
-  },
-  countPill: {
-    paddingHorizontal: 10,
-    paddingVertical: 3,
-    borderRadius: shapes.pillRadius,
-  },
-  countPillText: {
-    fontVariant: ["tabular-nums"],
-    fontWeight: "700",
-  },
-  newButton: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 5,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: shapes.pillRadius,
-  },
-  newButtonLabel: {
-    fontWeight: "700",
   },
   sectionHeader: {
     flexDirection: "row",

@@ -34,9 +34,7 @@ import { ErrorState } from "@/shared/ui/ErrorState";
 import { useFloatingNavigationInset } from "@/shared/ui/FloatingBottomNavigation";
 import type { MenuAnchor } from "@/shared/ui/MenuAnchor";
 import { LoadingState } from "@/shared/ui/LoadingState";
-import { ExpressivePressable } from "@/shared/ui/ExpressivePressable";
 import { Screen } from "@/shared/ui/Screen";
-import { MaterialCommunityIcons } from "@/shared/ui/icons";
 import { useReducedMotion } from "@/shared/hooks/useReducedMotion";
 import { LIST_LAYOUT_DURATION } from "@/shared/motion/presets";
 import { haptics } from "@/shared/utils/haptics";
@@ -278,59 +276,15 @@ export function FoldersScreen() {
 
   return (
     <Screen>
-      {/* Expressive Header */}
+      {/* Quiet editorial header */}
       <View style={styles.titleBar}>
-        <View style={styles.titleRow}>
-          <AppText
-            variant="headlineMedium"
-            accessibilityRole="header"
-            style={styles.screenTitle}
-          >
-            Folders
-          </AppText>
-          <View
-            style={[
-              styles.countPill,
-              { backgroundColor: theme.colors.surfaceContainer },
-            ]}
-          >
-            <AppText
-              variant="labelMedium"
-              color={theme.colors.onSurfaceVariant}
-              style={styles.countPillText}
-            >
-              {folders.length}
-            </AppText>
-          </View>
-        </View>
-
-        <ExpressivePressable
-          accessibilityRole="button"
-          accessibilityLabel="New folder"
-          onPress={() => {
-            haptics.light();
-            setCreateVisible(true);
-          }}
-          rippleVariant="circular"
-          onContainerColor={theme.colors.onAccentContainer}
-          style={[
-            styles.newButton,
-            { backgroundColor: theme.colors.accentContainer },
-          ]}
+        <AppText
+          variant="headlineMedium"
+          accessibilityRole="header"
+          style={styles.screenTitle}
         >
-          <MaterialCommunityIcons
-            name="plus"
-            size={16}
-            color={theme.colors.onAccentContainer}
-          />
-          <AppText
-            variant="labelLarge"
-            color={theme.colors.onAccentContainer}
-            style={styles.newButtonLabel}
-          >
-            New
-          </AppText>
-        </ExpressivePressable>
+          Folders
+        </AppText>
       </View>
 
       <Animated.FlatList
