@@ -17,10 +17,12 @@ import {
 } from "../src/theme/colors.ts";
 import {
   buildSmartHeroDeck,
+  compareBookmarksByCreatedDesc,
   countUnreadBookmarks,
   estimateReadTimeMinutes,
   filterHomeBookmarks,
   localDateKey,
+  normalizeTimestampMs,
 } from "../src/features/home/smartHero.ts";
 
 function makeBookmark(overrides) {
@@ -158,13 +160,14 @@ test("buildSmartHeroDeck fills up to 4 rich article cards deterministically per 
   );
 });
 
-test("buildSmartHeroDeck includes Highlight Slip and deduplicates default All inbox", () => {
+test("buildSmartHeroDeck includes Highlight Slip while Recently saved keeps all items in created_at DESC order", () => {
   const bookmarks = [
     makeBookmark({
       id: "continue",
       readingProgress: 0.5,
       readingUpdatedAt: 5_000,
       wordCount: 660,
+      createdAt: 3_000,
     }),
     makeBookmark({
       id: "unread1",
@@ -223,24 +226,144 @@ test("buildSmartHeroDeck includes Highlight Slip and deduplicates default All in
   assert.ok(heroBookmarkIds.has("highlighted"));
 
   const allFiltered = filterHomeBookmarks(bookmarks, "all", heroBookmarkIds);
-  assert.equal(allFiltered.length, 1);
-  assert.ok(
-    allFiltered.every((b) => !heroBookmarkIds.has(b.id)),
-    "Default All inbox must never repeat any bookmark featured in Smart Hero Deck"
+  assert.deepEqual(
+    allFiltered.map((b) => b.id),
+    ["continue", "unread1", "unread2", "highlighted", "inbox-only"],
+    "Recently saved (All) must NOT remove Continue reading or Hero Deck items"
   );
 
   const unreadFiltered = filterHomeBookmarks(bookmarks, "unread", heroBookmarkIds);
-  assert.ok(unreadFiltered.some((b) => b.id === "unread1"));
-  assert.ok(unreadFiltered.some((b) => b.id === "unread2"));
+  assert.deepEqual(
+    unreadFiltered.map((b) => b.id),
+    ["unread1", "unread2", "highlighted", "inbox-only"]
+  );
 
   const quickFiltered = filterHomeBookmarks(bookmarks, "quick", heroBookmarkIds);
   assert.deepEqual(
-    quickFiltered.map((b) => b.id).sort(),
-    ["continue", "highlighted", "inbox-only", "unread1", "unread2"].sort()
+    quickFiltered.map((b) => b.id),
+    ["continue", "unread1", "unread2", "highlighted", "inbox-only"]
   );
   assert.equal(estimateReadTimeMinutes(1500), 7);
   assert.equal(countUnreadBookmarks(bookmarks), 4);
   assert.match(localDateKey(new Date(2026, 11, 26).getTime()), /^2026-12-26$/);
+});
+
+test("Recently saved stays locked to created_at DESC, id DESC across interactions and save paths", () => {
+  const initial = [
+    makeBookmark({ id: "b-newest", createdAt: 5_000, updatedAt: 5_000, wordCount: 800 }),
+    makeBookmark({ id: "b-2", createdAt: 4_000, updatedAt: 4_000, wordCount: 800 }),
+    makeBookmark({ id: "b-3", createdAt: 3_000, updatedAt: 3_000, wordCount: 800 }),
+    makeBookmark({ id: "b-4", createdAt: 2_000, updatedAt: 2_000, wordCount: 800 }),
+    makeBookmark({ id: "b-5", createdAt: 1_000, updatedAt: 1_000, wordCount: 800 }),
+  ];
+
+  const expectedOrder = ["b-newest", "b-2", "b-3", "b-4", "b-5"];
+
+  // Tap row #4 (index 3), bump reading progress + readingUpdatedAt, refresh preview (updatedAt).
+  const afterInteraction = initial.map((item) =>
+    item.id === "b-4"
+      ? {
+          ...item,
+          readingProgress: 0.45,
+          readingUpdatedAt: 99_999,
+          updatedAt: 99_999,
+          title: "Refreshed title",
+          previewImagePath: "refreshed.jpg",
+        }
+      : item
+  );
+
+  const deck = buildSmartHeroDeck(afterInteraction, [], {
+    dateKey: "2026-12-26",
+  });
+  assert.equal(deck.cards[0]?.kind, "continue");
+  assert.equal(deck.cards[0]?.bookmark.id, "b-4");
+
+  for (const filter of ["all", "unread", "quick"]) {
+    const ids = filterHomeBookmarks(afterInteraction, filter, deck.heroBookmarkIds).map(
+      (b) => b.id
+    );
+    if (filter === "unread") {
+      assert.deepEqual(ids, ["b-newest", "b-2", "b-3", "b-5"]);
+    } else {
+      assert.deepEqual(ids, expectedOrder);
+      assert.equal(ids[3], "b-4");
+    }
+  }
+
+  // Accidental tap / near-zero progress must NOT churn Continue reading hero card.
+  const barelyTapped = initial.map((item) =>
+    item.id === "b-2"
+      ? { ...item, readingProgress: 0.02, readingUpdatedAt: 123_456 }
+      : item
+  );
+  const calmDeck = buildSmartHeroDeck(barelyTapped, [], { dateKey: "2026-12-26" });
+  assert.ok(calmDeck.cards.every((card) => card.kind !== "continue"));
+
+  // Save a new link (either in-app or Share Sheet — both write UTC epoch ms via createBookmark).
+  const savedLater = [
+    ...afterInteraction,
+    makeBookmark({ id: "b-share-new", createdAt: 10_000, updatedAt: 10_000 }),
+  ];
+  // Even after background enrichment bumps updatedAt on an older item, newest save stays index 0.
+  const afterEnrichment = savedLater.map((item) =>
+    item.id === "b-5" ? { ...item, updatedAt: 500_000 } : item
+  );
+  assert.equal(
+    filterHomeBookmarks(afterEnrichment, "all", deck.heroBookmarkIds)[0]?.id,
+    "b-share-new"
+  );
+
+  // Mixed legacy timestamp formats normalize cleanly and tie-break by id DESC.
+  assert.equal(normalizeTimestampMs("2026-12-26T00:00:00.000Z"), Date.parse("2026-12-26T00:00:00.000Z"));
+  assert.equal(normalizeTimestampMs("2026-12-26 00:00:00"), Date.parse("2026-12-26T00:00:00Z"));
+  assert.equal(normalizeTimestampMs("5000"), 5000);
+  const mixed = [
+    makeBookmark({ id: "a-tie", createdAt: 5_000 }),
+    makeBookmark({ id: "b-tie", createdAt: "5000" }),
+    makeBookmark({ id: "iso-new", createdAt: "2026-12-26T00:00:00.000Z" }),
+  ].sort(compareBookmarksByCreatedDesc);
+  assert.deepEqual(
+    mixed.map((item) => item.id),
+    ["iso-new", "b-tie", "a-tie"]
+  );
+});
+
+test("save paths share canonical createBookmark timestamp and repositories sort by created_at DESC, id DESC", () => {
+  const repoSource = readFileSync(
+    new URL("../src/features/bookmarks/data/bookmarkRepository.ts", import.meta.url),
+    "utf8"
+  );
+  const homeRepoSource = readFileSync(
+    new URL("../src/features/home/data/homeRepository.ts", import.meta.url),
+    "utf8"
+  );
+  const saveScreenSource = readFileSync(
+    new URL("../src/features/save-link/screens/SaveLinkScreen.tsx", import.meta.url),
+    "utf8"
+  );
+  const quickSaveSource = readFileSync(
+    new URL("../src/features/save-link/services/quickSaveService.ts", import.meta.url),
+    "utf8"
+  );
+  const shareOverlaySource = readFileSync(
+    new URL("../src/features/save-link/components/ShareOverlayRoot.tsx", import.meta.url),
+    "utf8"
+  );
+
+  // Both entry points converge on createBookmark (UTC epoch ms via Date.now()).
+  assert.match(saveScreenSource, /createBookmark\(/);
+  assert.match(quickSaveSource, /createBookmark\(/);
+  assert.match(shareOverlaySource, /quickSaveLink\(/);
+  assert.match(repoSource, /const now = Date\.now\(\);/);
+
+  // No UPDATE statement mutates created_at.
+  assert.doesNotMatch(repoSource, /SET[^;]*created_at\s*=/is);
+
+  // Deterministic tie-breaker and private vault exclusion.
+  assert.match(homeRepoSource, /ORDER BY b\.created_at DESC, b\.id DESC/);
+  assert.match(homeRepoSource, /PUBLIC_BOOKMARKS_FILTER/);
+  assert.match(repoSource, /b\.created_at DESC, b\.id DESC/);
 });
 
 test("mixHex blends endpoints and clamps ratios cleanly", () => {

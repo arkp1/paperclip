@@ -1,9 +1,11 @@
 import { getDatabase } from "@/core/database/database";
 import { PUBLIC_BOOKMARK_TRANSFER_FILTER } from "@/core/database/vaultTransferState";
 import type { BookmarkView, PreviewStatus } from "@/features/bookmarks/types";
-import type {
-  HomeHighlightColor,
-  HomeHighlightItem,
+import {
+  compareBookmarksByCreatedDesc,
+  normalizeTimestampMs,
+  type HomeHighlightColor,
+  type HomeHighlightItem,
 } from "@/features/home/smartHero";
 
 export type HomeBookmarkView = BookmarkView & {
@@ -159,8 +161,8 @@ function mapHomeBookmarkRow(row: HomeBookmarkRow): HomeBookmarkView {
     faviconPath: row.faviconPath,
     previewStatus: toPreviewStatus(row.previewStatus),
     isFavorite: row.isFavorite === 1,
-    createdAt: row.createdAt,
-    updatedAt: row.updatedAt,
+    createdAt: normalizeTimestampMs(row.createdAt),
+    updatedAt: normalizeTimestampMs(row.updatedAt),
     folderName: row.folderName,
     readingProgress: progress,
     readingUpdatedAt: updatedAt,
@@ -180,12 +182,12 @@ export async function listHomePublicBookmarks(
   const rows = await database.getAllAsync<HomeBookmarkRow>(
     `${HOME_BOOKMARK_SELECT}
      WHERE ${PUBLIC_BOOKMARKS_FILTER}
-     ORDER BY b.created_at DESC
+     ORDER BY b.created_at DESC, b.id DESC
      LIMIT ?`,
     limit
   );
 
-  return rows.map(mapHomeBookmarkRow);
+  return rows.map(mapHomeBookmarkRow).sort(compareBookmarksByCreatedDesc);
 }
 
 /**
@@ -213,10 +215,10 @@ export async function listHomeRediscoverCandidates(): Promise<HomeBookmarkView[]
     `${HOME_BOOKMARK_SELECT}
      WHERE ${PUBLIC_BOOKMARKS_FILTER}
        AND ac.word_count >= 150
-     ORDER BY b.created_at DESC`
+     ORDER BY b.created_at DESC, b.id DESC`
   );
 
-  return rows.map(mapHomeBookmarkRow);
+  return rows.map(mapHomeBookmarkRow).sort(compareBookmarksByCreatedDesc);
 }
 
 /**
