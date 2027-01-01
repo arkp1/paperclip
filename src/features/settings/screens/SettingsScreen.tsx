@@ -24,6 +24,7 @@ import { SegmentedListGroup } from "@/shared/ui/SegmentedList";
 import { TopAppBar } from "@/shared/ui/TopAppBar";
 import { styles } from "@/styles/features/settings/SettingsScreen.styles";
 import {
+  accentCheckColor,
   accentOptions,
   accentSwatch,
   getSegmentedItemRadius,
@@ -76,6 +77,7 @@ const ACCENT_SWATCH_OPTIONS: ColorSwatchOption<AccentKey>[] = accentOptions.map(
   (option) => ({
     key: option.key,
     color: accentSwatch(option.key),
+    checkColor: accentCheckColor(option.key),
     accessibilityLabel: `${option.label} accent`,
   })
 );

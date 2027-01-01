@@ -159,10 +159,10 @@ test("sortAndFilterVoices surfaces preferred locale and Enhanced voices first", 
   assert.equal(preferred.some((v) => v.identifier === "fr-fr-std"), false);
 });
 
-test("cleanSpeechText inserts clean breaks across block tags and strips inline HTML", () => {
+test("cleanSpeechText inserts clean breaks across block tags and strips inline HTML only when isHtml is true", () => {
   const htmlInput =
     "<h2>The Nightingale</h2><p>It was an <strong><em>unforgettable</em></strong> night</p><blockquote>We kept rolling</blockquote><ul><li>Scene one</li><li>Scene two</li></ul>";
-  const cleaned = cleanSpeechText(htmlInput);
+  const cleaned = cleanSpeechText(htmlInput, { isHtml: true });
   assert.equal(cleaned.includes("<"), false);
   assert.equal(cleaned.includes(">"), false);
   assert.equal(
@@ -170,8 +170,9 @@ test("cleanSpeechText inserts clean breaks across block tags and strips inline H
     "The Nightingale. It was an unforgettable night. We kept rolling. Scene one. Scene two."
   );
 
-  // Generic comparison operators must remain intact (not treated as HTML).
+  // Plain-text inputs must preserve literal angle brackets and generics.
   assert.equal(cleanSpeechText("Score was 5 < 10 and 20 > 15."), "Score was 5 < 10 and 20 > 15.");
+  assert.equal(cleanSpeechText("Use List<T> here"), "Use List<T> here");
 });
 
 test("Reader WebView HTML includes isolated TTS highlight bridge and dynamic bottom padding", () => {

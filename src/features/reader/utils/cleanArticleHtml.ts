@@ -1126,10 +1126,13 @@ export function getCanonicalImageKey(rawUrl: string): string {
     keptParams.sort((a, b) => a[0].localeCompare(b[0]) || a[1].localeCompare(b[1]));
     const querySuffix =
       keptParams.length > 0
-        ? `?${keptParams.map(([k, v]) => `${k}=${v}`).join("&")}`
+        ? `?${keptParams
+            .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`)
+            .join("&")}`
         : "";
 
-    return `${host}${pathname.toLowerCase()}${querySuffix}`;
+    // Lowercase only the hostname; preserve pathname case for case-sensitive CDNs.
+    return `${host}${pathname}${querySuffix}`;
   } catch {
     return trimmed.toLowerCase();
   }
@@ -1177,6 +1180,23 @@ export function estimateImageResolution(rawUrl: string): number {
     }
 
     const path = decodeURIComponent(parsed.pathname);
+    // Cloudflare Image Resizing (`/cdn-cgi/image/<opts>/...`).
+    const cfMatch = path.match(/\/cdn-cgi\/image\/([^/]+)\//i);
+    if (cfMatch?.[1]) {
+      const cfOpts = cfMatch[1];
+      const cfDprMatch = cfOpts.match(/(?:^|,)dpr=([\d.]+)/i);
+      const cfDprRaw = cfDprMatch?.[1] ? Number.parseFloat(cfDprMatch[1]) : 1;
+      const cfDpr =
+        Number.isFinite(cfDprRaw) && cfDprRaw > 0 ? Math.min(cfDprRaw, 4) : 1;
+      const cfWidthMatch = cfOpts.match(/(?:^|,)(?:width|w)=(\d+)/i);
+      if (cfWidthMatch?.[1]) {
+        const w = Number.parseInt(cfWidthMatch[1], 10);
+        if (Number.isFinite(w) && w > 0) {
+          return Math.round(w * cfDpr);
+        }
+      }
+    }
+
     const pathResize = path.match(/\/(?:resize|fit-in)\/(\d+)x(\d+)(?=\/)/i);
     if (pathResize?.[1]) {
       const w = Number.parseInt(pathResize[1], 10);
@@ -1425,10 +1445,12 @@ export function sanitizeInlineSemanticHtml(
       const emitted: string[] = [];
       if (bold) emitted.push("strong");
       if (italic) emitted.push("em");
-      if (emitted.length > 0 && !selfClosing) {
+      if (!selfClosing) {
         for (const t of emitted) {
           out.push(`<${t}>`);
         }
+        // Always push a frame so a nested plain </span> closes itself instead
+        // of prematurely terminating an ancestor emphasized <span>.
         stack.push({ origTag: "span", emittedTags: emitted });
       }
       continue;
@@ -1586,8 +1608,10 @@ export function sanitizeSemanticHtml(rawHtml: string, baseUrl?: string): string 
       const emitted: string[] = [];
       if (bold) emitted.push("strong");
       if (italic) emitted.push("em");
-      if (emitted.length > 0 && !selfClosing) {
+      if (!selfClosing) {
         for (const t of emitted) out.push(`<${t}>`);
+        // Always push a frame so a nested plain </span> closes itself instead
+        // of prematurely terminating an ancestor emphasized <span>.
         stack.push({ origTag: "span", emittedTags: emitted });
       }
       continue;

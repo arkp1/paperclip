@@ -503,7 +503,7 @@ function renderBlockHtml(
         return `<li>${itemInner}</li>`;
       })
       .join("");
-    return `<${tag} class="pc-list pc-${tag}" ${attrs}>${itemsHtml}</${tag}>`;
+    return `<${tag} class="pc-block pc-list pc-${tag}" ${attrs}>${itemsHtml}</${tag}>`;
   }
 
   if (block.type === "code") {
@@ -2089,6 +2089,24 @@ export function buildReaderDocumentHtml(
       var attr = originalEl.attributes[a];
       clone.setAttribute(attr.name, attr.value);
     }
+    if (tag === 'ol' && blockOffset > 0) {
+      var baseStart = parseInt(originalEl.getAttribute('start') || '1', 10) || 1;
+      var origItems = originalEl.querySelectorAll(':scope > li');
+      var cursor = 0;
+      var skipped = 0;
+      for (var li = 0; li < origItems.length; li++) {
+        var liLen = getPlainText(origItems[li]).length;
+        if (cursor + liLen <= blockOffset) {
+          skipped += 1;
+          cursor += liLen;
+        } else {
+          break;
+        }
+      }
+      if (skipped > 0) {
+        clone.setAttribute('start', String(baseStart + skipped));
+      }
+    }
     clone.setAttribute('data-block-offset', String(blockOffset));
     clone.setAttribute('data-global-offset', String(globalOffset));
     clone.appendChild(rangeContent);
@@ -3011,6 +3029,7 @@ export function buildReaderDocumentHtml(
     if (indicators[removeIdx] && indicators[removeIdx].parentNode) {
       indicators[removeIdx].parentNode.removeChild(indicators[removeIdx]);
     }
+    var blockKey = gallery.getAttribute('data-block-key') || '';
     var remaining = gallery.querySelectorAll('.pc-gallery-slide');
     if (remaining.length === 0) {
       if (gallery.parentNode) gallery.parentNode.removeChild(gallery);
@@ -3019,7 +3038,7 @@ export function buildReaderDocumentHtml(
       if (onlyImg && gallery.parentNode) {
         var fig = document.createElement('figure');
         fig.className = 'pc-figure';
-        fig.setAttribute('data-block-key', gallery.getAttribute('data-block-key') || '');
+        fig.setAttribute('data-block-key', blockKey);
         var singleImg = document.createElement('img');
         singleImg.className = 'pc-image';
         singleImg.src = onlyImg.currentSrc || onlyImg.getAttribute('src') || '';
@@ -3041,6 +3060,62 @@ export function buildReaderDocumentHtml(
       }
       var nextIdx = removeIdx < curIdx ? curIdx - 1 : Math.min(curIdx, remaining.length - 1);
       syncGalleryControls(gallery, nextIdx);
+    }
+    // Persist the slide removal into canonical sourceBodyHtml so pagination
+    // rebuilds do not resurrect the failed slide and loop infinitely.
+    if (blockKey && typeof sourceBodyHtml === 'string') {
+      try {
+        var srcTmp = document.createElement('div');
+        srcTmp.innerHTML = sourceBodyHtml;
+        var srcGallery = null;
+        var srcGalleries = srcTmp.querySelectorAll('.pc-gallery');
+        for (var sg = 0; sg < srcGalleries.length; sg++) {
+          if (srcGalleries[sg].getAttribute('data-block-key') === blockKey) {
+            srcGallery = srcGalleries[sg];
+            break;
+          }
+        }
+        if (srcGallery) {
+          var srcSlides = srcGallery.querySelectorAll('.pc-gallery-slide');
+          if (srcSlides[removeIdx] && srcSlides[removeIdx].parentNode) {
+            srcSlides[removeIdx].parentNode.removeChild(srcSlides[removeIdx]);
+          }
+          var srcInds = srcGallery.querySelectorAll('.pc-gallery-thumb, .pc-gallery-dot');
+          if (srcInds[removeIdx] && srcInds[removeIdx].parentNode) {
+            srcInds[removeIdx].parentNode.removeChild(srcInds[removeIdx]);
+          }
+          var srcRem = srcGallery.querySelectorAll('.pc-gallery-slide');
+          if (srcRem.length === 0) {
+            if (srcGallery.parentNode) srcGallery.parentNode.removeChild(srcGallery);
+          } else if (srcRem.length === 1) {
+            var sOnlyImg = srcRem[0].querySelector('img');
+            if (sOnlyImg && srcGallery.parentNode) {
+              var sFig = document.createElement('figure');
+              sFig.className = 'pc-figure';
+              sFig.setAttribute('data-block-key', blockKey);
+              var sImg = document.createElement('img');
+              sImg.className = 'pc-image';
+              sImg.src = sOnlyImg.getAttribute('src') || '';
+              sImg.alt = sOnlyImg.getAttribute('alt') || 'Article image';
+              sFig.appendChild(sImg);
+              var sCap = srcRem[0].getAttribute('data-caption-html') || '';
+              if (sCap) {
+                var sFc = document.createElement('figcaption');
+                sFc.className = 'pc-caption';
+                sFc.innerHTML = sCap;
+                sFig.appendChild(sFc);
+              }
+              srcGallery.parentNode.replaceChild(sFig, srcGallery);
+            }
+          } else {
+            var sNextInds = srcGallery.querySelectorAll('.pc-gallery-thumb, .pc-gallery-dot');
+            for (var sk = 0; sk < sNextInds.length; sk++) {
+              sNextInds[sk].setAttribute('data-thumb-index', String(sk));
+            }
+          }
+          sourceBodyHtml = srcTmp.innerHTML;
+        }
+      } catch (e) {}
     }
     if (state.paginate) {
       pagesBuiltSignature = '';

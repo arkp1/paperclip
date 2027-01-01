@@ -88,8 +88,9 @@ function getButtonColors(
         disabledContentColor: colors.onSurfaceVariant,
       };
     case "destructive": {
-      // Crisp high-contrast crimson pill with pure white text across all modes.
-      const containerColor = isDark ? "#E53935" : "#C62828";
+      // Crisp high-contrast crimson pill with pure white text across all modes
+      // (#D32F2F achieves ~4.98:1 contrast on dark mode, #C62828 ~5.63:1 on light).
+      const containerColor = isDark ? "#D32F2F" : "#C62828";
       return {
         containerColor,
         contentColor: "#FFFFFF",

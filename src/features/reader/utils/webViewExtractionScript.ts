@@ -178,7 +178,20 @@ export function buildExtractionScript(options: ExtractionScriptOptions): string 
 
     // Layer 1 recirculation/promo pruning with >45% unlinked-prose root protection.
     try {
-      var totalWords = countWords((root.innerText || root.textContent || ""));
+      function countUnlinkedWords(el) {
+        if (!el || !el.cloneNode) return countWords((el && (el.innerText || el.textContent)) || "");
+        try {
+          var clone = el.cloneNode(true);
+          var links = clone.querySelectorAll ? clone.querySelectorAll("a") : [];
+          for (var li = links.length - 1; li >= 0; li--) {
+            if (links[li].parentNode) links[li].parentNode.removeChild(links[li]);
+          }
+          return countWords(clone.textContent || "");
+        } catch (e) {
+          return countWords(el.innerText || el.textContent || "");
+        }
+      }
+      var totalWords = countUnlinkedWords(root);
       var recircAttrRe = /(?:^|[^a-z0-9])(?:related|recirc|recommended|read[-_]?more|readmore|read[-_]?next|up[-_]?next|more[-_]?stories|more[-_]?from|more[-_]?articles|most[-_]?popular|popular[-_]?on|trending|also[-_]?read|see[-_]?also|keep[-_]?reading|further[-_]?reading|don['’]?t[-_]?miss|inline[-_]?promo|promo[-_]?box|story[-_]?card|newsletter|subscribe[-_]?box|signup|outbrain|taboola|pmc[-_]?related|c[-_]?related|a[-_]?related)(?:$|[^a-z0-9])/i;
       var containers = root.querySelectorAll("div, section, aside, ul, ol");
       for (var r = containers.length - 1; r >= 0; r--) {
@@ -195,7 +208,7 @@ export function buildExtractionScript(options: ExtractionScriptOptions): string 
         var isAside = (cEl.tagName || "").toLowerCase() === "aside";
         var isMatch = isAside || (sig.trim() && recircAttrRe.test(sig));
         if (!isMatch) continue;
-        var cWords = countWords(cEl.innerText || cEl.textContent || "");
+        var cWords = countUnlinkedWords(cEl);
         if (totalWords > 0 && cWords / totalWords > 0.45) continue;
         if (isAside && !recircAttrRe.test(sig) && cEl.querySelector && cEl.querySelector("blockquote")) continue;
         cEl.parentNode.removeChild(cEl);

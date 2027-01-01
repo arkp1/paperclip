@@ -171,12 +171,20 @@ function stripHtmlForSpeech(input: string): string {
  * - Decodes stray HTML entities
  * - Collapses redundant symbols and whitespace
  */
-export function cleanSpeechText(raw: string): string {
+export function cleanSpeechText(
+  raw: string,
+  options?: { isHtml?: boolean }
+): string {
   if (!raw) {
     return "";
   }
 
-  let text = decodeHtmlEntities(stripHtmlForSpeech(raw));
+  // Strip HTML tags only when the caller explicitly passes HTML input so
+  // decoded plain text containing literal angle brackets (e.g. `List<T>`)
+  // is preserved verbatim for speech.
+  let text = options?.isHtml
+    ? decodeHtmlEntities(stripHtmlForSpeech(raw))
+    : decodeHtmlEntities(raw);
 
   // Replace fenced code blocks (``` ... ``` or ~~~ ... ~~~).
   text = text.replace(/```[\s\S]*?```/g, " Code block skipped. ");

@@ -480,7 +480,9 @@ function PeekingFolderCardComponent({
       outerHairline: "rgba(0, 0, 0, 0.05)",
       creaseOpacity: 0.05,
       badgeInk: tone.icon,
-      metaInk: hexToRgba(theme.colors.onSurface, 0.6),
+      metaInk: folderTonal
+        ? hexToRgba(theme.colors.onSurface, 0.6)
+        : theme.colors.onSurfaceVariant,
       paperFill: "#F5F2EA",
       paperSecondaryFill: "#EBE7DD",
       paperBorder: "rgba(0, 0, 0, 0.06)",

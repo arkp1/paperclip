@@ -1189,12 +1189,56 @@ function pruneAnnotatedBlocks(items: AnnotatedBlock[]): ArticleBlock[] {
  * `<figcaption>` attached to `<figure>` media, and `<hr>`.
  * Exported for deterministic unit testing.
  */
+function extractOuterRootExcludingChrome(
+  html: string,
+  targetTag: "article" | "main"
+): string | null {
+  const chromeSpans: [number, number][] = [];
+  const chromePattern = /<(aside|nav|header)(?=\s|>)[^>]*>/gi;
+  let chromeMatch: RegExpExecArray | null;
+  while ((chromeMatch = chromePattern.exec(html))) {
+    const cTag = (chromeMatch[1] ?? "").toLowerCase();
+    const bounds = findBalancedClosingTag(
+      html,
+      cTag,
+      chromeMatch.index,
+      chromePattern.lastIndex
+    );
+    if (bounds) {
+      chromeSpans.push([chromeMatch.index, bounds.endIndex]);
+      chromePattern.lastIndex = bounds.endIndex;
+    }
+  }
+  const isInsideChrome = (idx: number) =>
+    chromeSpans.some(([start, end]) => idx >= start && idx < end);
+
+  const openPattern = new RegExp(`<${targetTag}(?=\\s|>)[^>]*>`, "gi");
+  let openMatch: RegExpExecArray | null;
+  while ((openMatch = openPattern.exec(html))) {
+    if (isInsideChrome(openMatch.index)) {
+      continue;
+    }
+    const bounds = findBalancedClosingTag(
+      html,
+      targetTag,
+      openMatch.index,
+      openPattern.lastIndex
+    );
+    if (bounds) {
+      return html.slice(openPattern.lastIndex, bounds.innerEnd);
+    }
+  }
+  return null;
+}
+
 export function extractRichBlocksFromHtml(
   html: string,
   baseUrl: string
 ): ArticleBlock[] {
   // Isolate the outer article root BEFORE attribute pruning so root classes
   // never trigger false positives and word-count ratios reflect article body only.
+  // Exclude <aside>, <nav>, and <header> chrome so sidebar teasers cannot win
+  // over the primary <main>/<article> body.
   const withoutComments = html
     .replace(/<!--[\s\S]*?-->/g, " ")
     .replace(
@@ -1202,6 +1246,8 @@ export function extractRichBlocksFromHtml(
       " "
     );
   const rootInner =
+    extractOuterRootExcludingChrome(withoutComments, "article") ??
+    extractOuterRootExcludingChrome(withoutComments, "main") ??
     extractOuterTagHtml(withoutComments, "article") ??
     extractOuterTagHtml(withoutComments, "main") ??
     withoutComments;
@@ -1411,11 +1457,25 @@ function extractRichBlocksFromContainer(
       const capMetrics = captionHtmlSanitized
         ? measureHtmlLinkMetrics(captionHtmlSanitized)
         : { totalTextLen: 0, linkedTextLen: 0, unlinkedWords: 0, linkCount: 0 };
-      const captionIsPureLinkCard = isPureLinkCardMetrics(
-        capMetrics.totalTextLen,
-        capMetrics.linkedTextLen,
-        capMetrics.linkCount
-      );
+      const captionLooksLikePhotoCredit =
+        capMetrics.linkCount === 1 &&
+        /(?:^|\b)(?:photo|image|credit|courtesy|illustration|source|via|getty|reuters|afp|shutterstock|unsplash|pexels|ap\b)\b/i.test(
+          captionText
+        );
+      const captionLooksLikeRecirc =
+        /(?:read\s+more|related|see\s+also|more\s+from|sign\s+up|subscribe|up\s+next)/i.test(
+          captionText
+        );
+      const captionIsPureLinkCard =
+        isPureLinkCardMetrics(
+          capMetrics.totalTextLen,
+          capMetrics.linkedTextLen,
+          capMetrics.linkCount
+        ) &&
+        !captionLooksLikePhotoCredit &&
+        (capMetrics.linkCount >= 2 ||
+          captionLooksLikeRecirc ||
+          captionText.length > 60);
       const hasCaptionRich =
         Boolean(captionHtmlSanitized) &&
         hasRichInlineFormatting(captionHtmlSanitized);
@@ -1501,13 +1561,53 @@ function extractRichBlocksFromContainer(
 
     if (tag === "ul" || tag === "ol") {
       // Layout/content lists (e.g. PMC movie/ranked lists where <li> wraps an
-      // <article>, <figure>, <img>, <video>, or heading) must recurse as rich
-      // blocks so inline images, captions, and headings survive instead of
-      // being flattened away by sanitizeInlineSemanticHtml().
+      // <article>, <figure>, <img>, <video>, or heading) must preserve BOTH
+      // bare lead-in text inside each <li> AND its rich nested blocks across
+      // every sibling <li> instead of discarding bare text or later items.
       if (/<(?:article|figure|img|video|h[1-6]|blockquote)\b/i.test(inner)) {
-        blocks.push(
-          ...extractRichBlocksFromContainer(inner, baseUrl, seenImages, depth + 1)
-        );
+        const richLiPattern = /<li(?=\s|>)[^>]*>/gi;
+        let richLiMatch: RegExpExecArray | null;
+        let sawAnyLi = false;
+        while ((richLiMatch = richLiPattern.exec(inner))) {
+          const liBounds = findBalancedClosingTag(
+            inner,
+            "li",
+            richLiMatch.index,
+            richLiPattern.lastIndex
+          );
+          if (!liBounds) {
+            continue;
+          }
+          sawAnyLi = true;
+          const liInner = inner.slice(richLiPattern.lastIndex, liBounds.innerEnd);
+          richLiPattern.lastIndex = liBounds.endIndex;
+          const childBlocks = extractRichBlocksFromContainer(
+            liInner,
+            baseUrl,
+            seenImages,
+            depth + 1
+          );
+          // Strip recognized nested rich tags to capture any bare <li> prose.
+          const leftover = liInner
+            .replace(
+              /<(figure|blockquote|ul|ol|pre|h[1-6]|p|video|article)(?=\s|>)[\s\S]*?<\/\1\s*>/gi,
+              " "
+            )
+            .replace(/<img(?=\s|>)[^>]*>/gi, " ")
+            .replace(/<hr(?=\s|>)[^>]*>/gi, " ");
+          const leftoverText = extractPlainTextFromHtml(
+            sanitizeInlineSemanticHtml(leftover, baseUrl)
+          );
+          if (leftoverText) {
+            pushInlineBlock("paragraph", leftover);
+          }
+          blocks.push(...childBlocks);
+        }
+        if (!sawAnyLi) {
+          blocks.push(
+            ...extractRichBlocksFromContainer(inner, baseUrl, seenImages, depth + 1)
+          );
+        }
         continue;
       }
       const items: ArticleListItem[] = [];
@@ -1533,8 +1633,18 @@ function extractRichBlocksFromContainer(
       }
       if (items.length > 0) {
         const joinedText = items.map((item) => item.text).join("\n");
+        const prevEntry = blocks[blocks.length - 1];
+        const hasRecircContext =
+          Boolean(prevEntry?.isRecircHeading) ||
+          /(?:^|[^a-z0-9])(?:related|recirc|recommended|read[-_]?more|up[-_]?next|more[-_]?stories|trending)(?:$|[^a-z0-9])/i.test(
+            attrs
+          );
+        // Require surrounding recirculation context so ordinary 2-item linked
+        // resource lists are never discarded as link-card feeds.
         const isLinkCardList =
-          items.length >= 2 && pureLinkItems / items.length >= 0.8;
+          hasRecircContext &&
+          items.length >= 2 &&
+          pureLinkItems / items.length >= 0.8;
         if (items.length >= 2 || joinedText.length >= 20) {
           blocks.push({
             block: {

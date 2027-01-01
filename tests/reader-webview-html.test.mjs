@@ -434,7 +434,7 @@ test("buildReaderDocumentHtml renders rich semantic formatting and crisp theme-a
   assert.ok(html.includes("<strong><em>Question:</em></strong>"));
   assert.ok(html.includes('<a href="https://deadline.com/story" data-external="1">Read more here.</a>'));
   assert.ok(html.includes('<blockquote class="pc-block pc-quote"'));
-  assert.ok(html.includes('<ul class="pc-list pc-ul"'));
+  assert.ok(html.includes('<ul class="pc-block pc-list pc-ul"'));
   assert.ok(html.includes("<li><strong>Alpha</strong> item</li>"));
   assert.ok(html.includes('<pre class="pc-block pc-pre"'));
   assert.ok(html.includes('<hr class="pc-hr"'));
@@ -642,4 +642,72 @@ test("buildReaderDocumentHtml suppresses raw lowercase SEO alt strings while kee
   const scriptMatch = html.match(/<script>([\s\S]*?)<\/script>/);
   assert.ok(scriptMatch);
   assert.doesNotThrow(() => new Function(scriptMatch[1]));
+});
+
+test("CodeRabbit fixes: list pagination, gallery removal persistence, image URL keys, Cloudflare scoring, and nested spans", () => {
+  // 1. Ordered list carries pc-block class and pagination logic preserves <ol start>
+  const listHtml = buildReaderDocumentHtml({
+    title: "List Pagination",
+    domain: "example.com",
+    wordCount: 300,
+    blocks: [
+      {
+        type: "list",
+        ordered: true,
+        text: "First\nSecond\nThird",
+        items: [{ text: "First" }, { text: "Second" }, { text: "Third" }],
+        blockKey: "ol-0",
+        legacyKey: "ol0",
+      },
+    ],
+    style: { ...BASE_STYLE, paginate: true },
+    highlights: [],
+  });
+  assert.ok(listHtml.includes('<ol class="pc-block pc-list pc-ol"'));
+  assert.ok(listHtml.includes("clone.setAttribute('start', String(baseStart + skipped));"));
+  assert.ok(listHtml.includes("sourceBodyHtml = srcTmp.innerHTML;"));
+
+  // Inline script still compiles cleanly with zero syntax errors
+  const scriptMatch = listHtml.match(/<script>([\s\S]*?)<\/script>/);
+  assert.ok(scriptMatch);
+  assert.doesNotThrow(() => new Function(scriptMatch[1]));
+
+  // 2. Canonical image key preserves pathname case and encodes retained query params
+  assert.notEqual(
+    getCanonicalImageKey("https://CDN.Example.com/Images/Hero.jpg"),
+    getCanonicalImageKey("https://cdn.example.com/images/hero.jpg")
+  );
+  assert.equal(
+    getCanonicalImageKey("https://CDN.Example.com/Images/Hero.jpg?w=400"),
+    "cdn.example.com/Images/Hero.jpg"
+  );
+  assert.notEqual(
+    getCanonicalImageKey("https://cdn.example.com/img.jpg?a=1&b=2"),
+    getCanonicalImageKey("https://cdn.example.com/img.jpg?a=1%26b%3D2")
+  );
+
+  // 3. Cloudflare /cdn-cgi/image/ resize options score by width*dpr
+  assert.equal(
+    estimateImageResolution("https://example.com/cdn-cgi/image/width=600,dpr=2,format=auto/photo.jpg"),
+    1200
+  );
+  assert.equal(
+    estimateImageResolution("https://example.com/cdn-cgi/image/w=400/photo.jpg"),
+    400
+  );
+  assert.equal(estimateImageResolution("https://example.com/photo.jpg"), 5000);
+
+  // 4. Nested plain <span> does not prematurely close an ancestor emphasized <span>
+  assert.equal(
+    sanitizeInlineSemanticHtml(
+      '<span style="font-weight:bold">start <span>mid</span> end</span>'
+    ),
+    "<strong>start mid end</strong>"
+  );
+  assert.equal(
+    sanitizeSemanticHtml(
+      '<p><span style="font-style:italic">a <span>b</span> c</span></p>'
+    ),
+    "<p><em>a b c</em></p>"
+  );
 });

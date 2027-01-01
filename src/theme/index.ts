@@ -27,6 +27,7 @@ export {
 } from "./colorMath";
 export { folderTone, type FolderTone } from "./folderTones";
 export {
+  accentCheckColor,
   accentOptions,
   accentSwatch,
   buildTintedDarkSurfaces,

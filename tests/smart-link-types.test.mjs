@@ -937,7 +937,7 @@ test("extractRichBlocksFromHtml preserves images, captions, headings, and rich i
   );
   assert.match(
     articleSrc,
-    /if \(tag === "ul" \|\| tag === "ol"\) \{[\s\S]{0,450}if \(\/<\(\?:article\|figure\|img\|video\|h\[1-6\]\|blockquote\)\\b\/i\.test\(inner\)\) \{[\s\S]{0,160}extractRichBlocksFromContainer\([\s\S]{0,80}inner, baseUrl, seenImages, depth \+ 1/
+    /if \(tag === "ul" \|\| tag === "ol"\) \{[\s\S]{0,450}if \(\/<\(\?:article\|figure\|img\|video\|h\[1-6\]\|blockquote\)\\b\/i\.test\(inner\)\) \{[\s\S]{0,900}findBalancedClosingTag\([\s\S]{0,120}"li"[\s\S]{0,500}extractRichBlocksFromContainer\(\s*liInner/
   );
 });
 

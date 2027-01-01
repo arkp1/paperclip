@@ -832,7 +832,7 @@ export function BookmarkActionsDialog({
     setError(null);
 
     try {
-      await refreshBookmarkPreview(activeBookmark.id);
+      await refreshBookmarkPreview(activeBookmark.id, { refreshArticle: true });
       haptics.light();
       onChanged();
       closeAll();
